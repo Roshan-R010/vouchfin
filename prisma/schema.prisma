@@ -16,6 +16,7 @@ model users {
   audit_events audit_events[]
   installment_decisions installment_decisions[]
   confirmed_cheques cheques[]
+  uploaded_documents loan_documents[]
 }
 model sessions {
   token_hash String @id
@@ -70,7 +71,24 @@ model accounts {
   receipts receipts[]
   distributions distributions[]
   bounce_reminders bounce_reminders[]
+  documents loan_documents[]
   @@index([type, arrangement])
+}
+
+model loan_documents {
+  id                  String   @id @db.Uuid
+  account_id          String   @db.Uuid
+  category            String   @default("OTHER")
+  original_filename   String
+  storage_path        String   @unique
+  mime_type           String
+  original_size_bytes Int
+  stored_size_bytes   Int
+  uploaded_by         String   @db.Uuid
+  created_at          String
+  account             accounts @relation(fields: [account_id], references: [id])
+  uploader            users    @relation(fields: [uploaded_by], references: [id])
+  @@index([account_id])
 }
 model contributions {
   id String @id @db.Uuid
