@@ -16,7 +16,7 @@ export async function uploadDocument(path: string, buffer: Buffer, mimeType: str
   const response = await fetch(`${supabaseUrl()}/storage/v1/object/${bucket()}/${path}`, {
     method: 'PUT',
     headers: { authorization: `Bearer ${serviceRoleKey()}`, 'content-type': mimeType, 'x-upsert': 'true' },
-    body: buffer,
+    body: new Uint8Array(buffer),
   });
   if (!response.ok) throw new Error(await response.text());
 }
