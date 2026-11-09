@@ -360,6 +360,33 @@ export async function collectionsDetail(d:string) {
   return {date:d,rows};
 }
 
+const DOCUMENT_CATEGORIES = ['AGREEMENT','CHEQUE','BORROWER_DOCUMENT','OTHER'];
+
+export async function listDocuments(accountId:string) {
+  return await all(db,'SELECT * FROM loan_documents WHERE account_id=? ORDER BY created_at DESC',accountId);
+}
+
+export async function createDocumentRecord(accountId:string,data:{category:string;originalFilename:string;storagePath:string;mimeType:string;originalSizeBytes:number;storedSizeBytes:number},actor:string,id?:string) {
+  const category=data.category?data.category:'OTHER';
+  if(!DOCUMENT_CATEGORIES.includes(category))fail('Choose a valid category.');
+  const docId=id??uuid();
+  await run(db,'INSERT INTO loan_documents (id,account_id,category,original_filename,storage_path,mime_type,original_size_bytes,stored_size_bytes,uploaded_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',docId,accountId,category,data.originalFilename,data.storagePath,data.mimeType,data.originalSizeBytes,data.storedSizeBytes,actor,now());
+  await audit(actor,'document',docId,'created',data.originalFilename);
+  return {id:docId};
+}
+
+export async function getDocumentOrFail(accountId:string,docId:string) {
+  const row=await one(db,'SELECT * FROM loan_documents WHERE id=? AND account_id=?',docId,accountId);
+  if(!row)fail('Document not found.',404);
+  return row;
+}
+
+export async function deleteDocumentRecord(accountId:string,docId:string,actor:string) {
+  await getDocumentOrFail(accountId,docId);
+  await run(db,'DELETE FROM loan_documents WHERE id=?',docId);
+  await audit(actor,'document',docId,'deleted');
+}
+
 export async function chequeList(view:string,selectedDate?:string,endDate?:string) {
   const current=today(),yesterday=shiftDate(current,-1),weekEnd=shiftDate(current,7);
   const selected=date(selectedDate||(view==='yesterday'||view==='older'?yesterday:current));
