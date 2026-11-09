@@ -2,12 +2,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './src/prisma-db.ts';
-import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult } from './src/service.prisma.ts';
+import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead } from './src/service.prisma.ts';
 import { makePdf } from './src/pdf.ts';
 import { chequeDepositPdf } from './src/cheque-pdf.ts';
 import { externalManagerRules } from './src/external-managers.ts';
-import { cashSummary, openCash, addCashFund, postDistributionCash } from './src/cash.prisma.ts';
+import { cashSummary, openCash, addCashFund, postDistributionCash, cashStatement } from './src/cash.prisma.ts';
 import { businessAnalytics } from './src/business-analytics.ts';
+import { personalAnalytics } from './src/personal-analytics.ts';
 
 const asset=(name:string)=>new URL(`./public/${name}`,import.meta.url);
 const devMode=process.env.npm_lifecycle_event==='dev';
@@ -50,7 +51,7 @@ async function cachedQuery<T>(key:string,fn:()=>Promise<T>):Promise<T>{
 
 function invalidateCache(){queryCache.clear();}
 
-const staticFiles:Record<string,string>={'/styles.css':'text/css','/responsive.css':'text/css','/design.css':'text/css','/yesterday.css':'text/css','/today.css':'text/css','/new-loan.css':'text/css','/dashboard.css':'text/css','/app.js':'text/javascript'};
+const staticFiles:Record<string,string>={'/styles.css':'text/css','/responsive.css':'text/css','/design.css':'text/css','/yesterday.css':'text/css','/today.css':'text/css','/new-loan.css':'text/css','/dashboard.css':'text/css','/personal.css':'text/css','/app.js':'text/javascript'};
 const assetCache=new Map<string,{content:Buffer|string;etag:string;mtimeMs:number}>();
 
 async function loadStaticAsset(name:string,isText=false){
@@ -81,7 +82,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     return;
   }
   if(devMode&&req.method==='GET'&&path==='/dev.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store'});res.end(`let revision;setInterval(async()=>{try{const r=await fetch('/__dev/revision',{cache:'no-store'});const v=await r.text();if(revision&&revision!==v)location.reload();revision=v;}catch{}},1000);`);return;}
-  if(devMode&&req.method==='GET'&&path==='/__dev/revision'){const files=['index.html','styles.css','responsive.css','design.css','yesterday.css','today.css','new-loan.css','app.js'];const stamps=await Promise.all(files.map(f=>stat(asset(f)).then(x=>x.mtimeMs)));res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(String(Math.max(...stamps)));return;}
+  if(devMode&&req.method==='GET'&&path==='/__dev/revision'){const files=['index.html','styles.css','responsive.css','design.css','yesterday.css','today.css','new-loan.css','personal.css','app.js'];const stamps=await Promise.all(files.map(f=>stat(asset(f)).then(x=>x.mtimeMs)));res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(String(Math.max(...stamps)));return;}
   if(req.method==='GET'&&staticFiles[path]){
     const item=await loadStaticAsset(path.slice(1));
     if(req.headers['if-none-match']===item.etag){res.writeHead(304);res.end();return;}
@@ -135,7 +136,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     const registered=await all(db,"SELECT id,name FROM parties WHERE active=true AND roles ILIKE '%MANAGER%' AND id IN (?,?)",...rules.map(rule=>rule.id));
     return respond(res,200,rules.flatMap(rule=>{const party=registered.find(row=>row.id===rule.id);return party?[{...rule,name:party.name}]:[];}));
   }
-  if(req.method==='GET'&&path==='/api/parties')return respond(res,200,await cachedQuery('parties',()=>all(db,`SELECT p.*,o.name organization_name,(SELECT COUNT(*) FROM accounts a WHERE a.borrower_id=p.id OR a.manager_id=p.id OR EXISTS(SELECT 1 FROM contributions c WHERE c.account_id=a.id AND c.party_id=p.id) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=p.id)) loan_count FROM parties p LEFT JOIN parties o ON o.id=p.organization_id ORDER BY p.name`)));
+  if(req.method==='GET'&&path==='/api/parties')return respond(res,200,await cachedQuery('parties',()=>all(db,`SELECT p.*,o.name organization_name,(SELECT COUNT(*) FROM accounts a WHERE a.borrower_id=p.id OR a.manager_id=p.id OR EXISTS(SELECT 1 FROM contributions c WHERE c.account_id=a.id AND c.party_id=p.id) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=p.id)) loan_count,(SELECT COUNT(*) FROM cheques c2 JOIN accounts a2 ON a2.id=c2.account_id WHERE c2.status='BOUNCED' AND (a2.borrower_id=p.id OR EXISTS(SELECT 1 FROM parties m WHERE m.id=a2.borrower_id AND m.organization_id=p.id))) bounced_cheque_count FROM parties p LEFT JOIN parties o ON o.id=p.organization_id ORDER BY p.name`)));
   if(req.method==='POST'&&path==='/api/schedule/preview'){const data=await readBody(req);return respond(res,200,scheduleInput(data,money(data.face),true));}
   const party=path.match(/^\/api\/parties\/([a-f0-9-]+)$/);
   if(req.method==='GET'&&party){
@@ -263,6 +264,25 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     return respond(res,200,await cachedQuery(`dashboard:analytics:${mode}:${start||''}:${end||''}`,()=>businessAnalytics(mode,today(),start,end)));
   }
   if(req.method==='GET'&&path==='/api/dashboard/personal')return respond(res,200,await cachedQuery(`dashboard:personal:${actor}`,()=>personalDashboard(actor)));
+  if(req.method==='GET'&&path==='/api/dashboard/personal/analytics'){
+    const mode=url.searchParams.get('period')||'current',pStart=url.searchParams.get('start')||undefined,pEnd=url.searchParams.get('end')||undefined;
+    return respond(res,200,await cachedQuery(`dashboard:personal:analytics:${actor}:${mode}:${pStart||''}:${pEnd||''}`,()=>personalAnalytics(actor,mode,pStart,pEnd)));
+  }
+  if(req.method==='GET'&&path==='/api/personal/statement.pdf'){
+    const pStart=url.searchParams.get('start')||undefined,pEnd=url.searchParams.get('end')||undefined;
+    const stmt=await cashStatement(actor,pStart,pEnd);
+    if(!stmt.started)fail('Cash tracking not started.');
+    const inr=(paise:number)=>'INR '+(paise<0?'-':'')+new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Math.abs(paise)/100);
+    const col=(s:string,w:number)=>s.slice(0,w).padEnd(w);
+    return pdf(res,[
+      'Ayyappan Finance — Personal Cash Statement',
+      pStart&&pEnd?`Period: ${pStart} to ${pEnd}`:pStart?`From: ${pStart}`:pEnd?`To: ${pEnd}`:'All transactions',
+      '',`Opening balance: ${inr(stmt.openingBalance)}`,`Total in:        ${inr(stmt.moneyIn)}`,`Total out:       ${inr(stmt.moneyOut)}`,`Closing balance: ${inr(stmt.closingBalance)}`,'',
+      `${'Date'.padEnd(12)}${'Description'.padEnd(32)}${'Type'.padEnd(20)}${'In'.padStart(16)}${'Out'.padStart(16)}${'Balance'.padStart(16)}`,
+      '-'.repeat(112),
+      ...(stmt.rows as any[]).map(r=>`${col(r.effective_date,12)}${col(r.description,32)}${col(r.kind.replace(/_/g,' ').toLowerCase(),20)}${r.personal_delta>0?inr(r.personal_delta).padStart(16):''.padStart(16)}${r.personal_delta<0?inr(-r.personal_delta).padStart(16):''.padStart(16)}${inr(r.personal_balance).padStart(16)}`),
+    ],'personal-statement.pdf');
+  }
   if(req.method==='GET'&&path==='/api/cash')return respond(res,200,await cachedQuery(`cash:${actor}`,()=>cashSummary(actor)));
   if(req.method==='POST'&&path==='/api/cash/opening'){
     const data=await readBody(req);
@@ -275,6 +295,12 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='GET'&&path==='/api/audit')return respond(res,200,await cachedQuery('audit',()=>all(db,'SELECT a.*,u.username FROM audit_events a JOIN users u ON u.id=a.actor_id ORDER BY a.created_at DESC LIMIT 100')));
   const schedulePdf=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/schedule.pdf$/);
   if(req.method==='GET'&&schedulePdf){const v=await accountView(schedulePdf[1]);if(v.account.type==='EXTERNAL')fail('Borrower schedules are for self-managed loans only.');const amount=(paise:number)=>'INR '+new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}).format(paise/100);const displayDate=(value:string)=>{const [year,month,day]=value.split('-');return `${day} ${['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][Number(month)-1]} ${year.slice(-2)}`;};return pdf(res,[`Repayment schedule - ${v.account.reference}`,`Borrower: ${v.account.borrower_name}`,`Agreement date: ${displayDate(v.account.agreement_date)}`,`Total to repay: ${amount(v.account.face_paise)}`,'',...v.installments.map(i=>`${i.sequence_no}.  ${displayDate(i.due_date)}    ${amount(i.amount_paise)}`)],`${v.account.reference}-schedule.pdf`);}
+  if(req.method==='GET'&&path==='/api/bounce-reminders')return respond(res,200,await cachedQuery('bounce-reminders',()=>getBounceReminders()));
+  const collectReminder=path.match(/^\/api\/bounce-reminders\/([a-f0-9-]+)\/collect$/);
+  if(req.method==='PATCH'&&collectReminder){return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await collectBounceReminder(collectReminder[1],actor);invalidateCache();return result;}));}
+  if(req.method==='GET'&&path==='/api/notifications')return respond(res,200,await cachedQuery(`notifications:${actor}`,()=>getNotifications()));
+  const readNotif=path.match(/^\/api\/notifications\/([a-f0-9-]+)\/read$/);
+  if(req.method==='PATCH'&&readNotif){return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await markNotificationRead(readNotif[1]);invalidateCache();return result;}));}
   fail('Not found.',404);
 }
 export function startServer(port=Number(process.env.PORT||3000),host=process.env.HOST||'127.0.0.1'){
