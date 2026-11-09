@@ -371,7 +371,55 @@ export async function confirmChequeResult(id:string,result:string,actor:string) 
   const confirmedOn=today(),stamp=now();
   await run(db,'UPDATE cheques SET status=?,result_confirmed_on=?,result_confirmed_at=?,result_actor_id=?,receipt_id=?,updated_at=? WHERE id=?',result,confirmedOn,stamp,actor,receiptId,stamp,id);
   await audit(actor,'cheque',id,result==='PASSED'?'passed_confirmed':'bounced_confirmed',`Scheduled ${cheque.scheduled_date}; amount ${cheque.amount_paise} paise`);
+  if(result==='BOUNCED'){
+    const account=await one(db,'SELECT borrower_id FROM accounts WHERE id=?',cheque.account_id);
+    const reminderId=uuid();
+    await run(db,`INSERT INTO bounce_reminders (id,cheque_id,account_id,borrower_id,amount_paise,bounce_date,status,created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (cheque_id) DO NOTHING`,reminderId,id,cheque.account_id,account.borrower_id,cheque.amount_paise,confirmedOn,'PENDING',stamp);
+    const inserted=await one(db,'SELECT id FROM bounce_reminders WHERE cheque_id=?',id);
+    if(inserted){
+      await run(db,`INSERT INTO notifications (id,kind,bounce_reminder_id,read_at,created_at) VALUES (?,?,?,NULL,?) ON CONFLICT (bounce_reminder_id) DO NOTHING`,uuid(),'CHEQUE_BOUNCED',inserted.id,stamp);
+    }
+  }
   return {id,status:result,confirmedOn,receiptId};
+}
+
+export async function getBounceReminders() {
+  const pending=await all(db,`SELECT br.id,br.cheque_id,br.account_id,br.borrower_id,br.amount_paise,br.bounce_date,br.status,
+    COALESCE(o.name,p.name) borrower_name
+    FROM bounce_reminders br
+    LEFT JOIN parties p ON p.id=br.borrower_id
+    LEFT JOIN parties o ON o.id=p.organization_id
+    WHERE br.status='PENDING' ORDER BY br.created_at DESC`);
+  return {pending,pending_count:pending.length};
+}
+
+export async function collectBounceReminder(id:string,actor:string) {
+  const existing=await one(db,'SELECT status FROM bounce_reminders WHERE id=?',id);
+  if(!existing)fail('Bounce reminder not found.',404);
+  if(existing.status==='RESOLVED')return {id,ok:true};
+  const stamp=now();
+  await run(db,'UPDATE bounce_reminders SET status=?,resolved_at=?,resolved_by=? WHERE id=? AND status=?','RESOLVED',stamp,actor,id,'PENDING');
+  await run(db,'UPDATE notifications SET read_at=? WHERE bounce_reminder_id=? AND read_at IS NULL',stamp,id);
+  await audit(actor,'bounce_reminder',id,'collected');
+  return {id,ok:true};
+}
+
+export async function getNotifications() {
+  const items=await all(db,`SELECT n.id,n.kind,n.bounce_reminder_id,n.read_at,n.created_at,
+    br.amount_paise,br.bounce_date,
+    COALESCE(o.name,p.name) borrower_name
+    FROM notifications n
+    JOIN bounce_reminders br ON br.id=n.bounce_reminder_id
+    LEFT JOIN parties p ON p.id=br.borrower_id
+    LEFT JOIN parties o ON o.id=p.organization_id
+    ORDER BY n.created_at DESC`);
+  const unread_count=items.filter((x:any)=>!x.read_at).length;
+  return {unread_count,items};
+}
+
+export async function markNotificationRead(id:string) {
+  await run(db,'UPDATE notifications SET read_at=? WHERE id=? AND read_at IS NULL',now(),id);
+  return {id,ok:true};
 }
 
 export async function personalDashboard(actor:string) {
