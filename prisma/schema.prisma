@@ -41,6 +41,7 @@ model parties {
   borrower_accounts accounts[] @relation("Borrower")
   manager_accounts accounts[] @relation("Manager")
   contributions contributions[]
+  bounce_reminders bounce_reminders[]
 }
 model accounts {
   id String @id @db.Uuid
@@ -68,6 +69,7 @@ model accounts {
   cheques cheques[]
   receipts receipts[]
   distributions distributions[]
+  bounce_reminders bounce_reminders[]
   @@index([type, arrangement])
 }
 model contributions {
@@ -174,8 +176,37 @@ model cheques {
   installment installments @relation(fields: [installment_id], references: [id])
   result_actor users? @relation(fields: [result_actor_id], references: [id])
   receipt receipts? @relation("ChequeReceipt", fields: [receipt_id], references: [id])
+  bounce_reminder bounce_reminders?
   @@index([scheduled_date, status])
   @@index([status, scheduled_date])
+}
+
+model bounce_reminders {
+  id           String  @id @db.Uuid
+  cheque_id    String  @unique @db.Uuid
+  account_id   String  @db.Uuid
+  borrower_id  String  @db.Uuid
+  amount_paise BigInt
+  bounce_date  String
+  status       String  @default("PENDING")
+  resolved_at  String?
+  resolved_by  String? @db.Uuid
+  created_at   String
+  cheque       cheques  @relation(fields: [cheque_id], references: [id])
+  account      accounts @relation(fields: [account_id], references: [id])
+  borrower     parties  @relation(fields: [borrower_id], references: [id])
+  notification notifications?
+  @@index([status])
+  @@index([borrower_id])
+}
+
+model notifications {
+  id                 String           @id @db.Uuid
+  kind               String
+  bounce_reminder_id String           @unique @db.Uuid
+  read_at            String?
+  created_at         String
+  bounce_reminder    bounce_reminders @relation(fields: [bounce_reminder_id], references: [id])
 }
 
 model cash_cutover {
