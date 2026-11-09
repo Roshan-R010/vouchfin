@@ -111,6 +111,44 @@ test('notification badge hides when unread count is zero', async () => {
   assert.ok(badgeEl._classes.has('hide'), 'badge has hide class when unread_count is 0');
 });
 
+test('business dashboard shows Bounce Reminders button with pending count', async () => {
+  const { app, context } = makeContext(0);
+  // override bounce-reminders to return 2 pending
+  const origFetch = context.fetch;
+  context.fetch = async (path: string) => {
+    if (path === '/api/bounce-reminders') return { ok: true, json: async () => ({ pending: [], pending_count: 2 }) };
+    return origFetch(path);
+  };
+  const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  runInNewContext(source, context);
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.ok(app.innerHTML.includes('Bounce Reminders'), 'bounce reminders button text present');
+  assert.ok(app.innerHTML.includes('(2)'), 'pending count shown in button');
+});
+
+test('borrowers table has Bounced Cheques column', async () => {
+  const { app, context } = makeContext(0);
+  context.location.hash = '#/parties';
+  context.fetch = async (path: string) => {
+    if (path === '/api/me') return { ok: true, json: async () => ({ username: 'test', ownerId: 'owner-1', csrf: 'csrf-1' }) };
+    if (path === '/api/parties') return { ok: true, json: async () => ([
+      { id: 'p1', name: 'Ram Kumar', phone: '9876543210', roles: 'BORROWER', kind: 'PERSON', active: true, loan_count: 2, bounced_cheque_count: 3 }
+    ]) };
+    if (path === '/api/notifications') return { ok: true, json: async () => ({ unread_count: 0, items: [] }) };
+    if (path === '/api/bounce-reminders') return { ok: true, json: async () => ({ pending: [], pending_count: 0 }) };
+    return { ok: true, json: async () => ({}) };
+  };
+  const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  runInNewContext(source, context);
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.ok(app.innerHTML.includes('Bounced Cheques'), 'Bounced Cheques column header present');
+  assert.ok(app.innerHTML.includes('>3<'), 'borrower bounce count 3 shown in row');
+});
+
 test('notification badge shows count when unread > 0', async () => {
   const { app, context, badgeEl } = makeContext(5);
   const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
