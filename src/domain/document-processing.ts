@@ -20,7 +20,7 @@ export async function compressImage(buffer: Buffer, mimeType: string): Promise<P
 export async function compressPdf(buffer: Buffer): Promise<ProcessedFile> {
   const mimeType = 'application/pdf';
   const text = buffer.toString('latin1');
-  const isSigned = (text.includes('/Type/Sig') || text.includes('/Type /Sig')) && text.includes('/ByteRange');
+  const isSigned = text.includes('/ByteRange'); // /Type /Sig is optional in real signature dictionaries; /ByteRange alone is the reliable marker
   if (isSigned) return { buffer, mimeType };
   try {
     const doc = await PDFDocument.load(buffer);

@@ -27,7 +27,14 @@ export async function deleteDocument(path: string): Promise<void> {
     headers: { authorization: `Bearer ${serviceRoleKey()}` },
   });
   if (response.status === 404) return;
-  if (!response.ok) throw new Error(await response.text());
+  if (!response.ok) {
+    const text = await response.text();
+    try {
+      const body = JSON.parse(text);
+      if (body?.statusCode === '404' || body?.error === 'not_found') return;
+    } catch { /* not JSON — fall through to throw */ }
+    throw new Error(text);
+  }
 }
 
 export async function signDocumentUrl(path: string, expiresInSeconds: number, downloadFilename?: string): Promise<string> {

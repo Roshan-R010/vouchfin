@@ -87,6 +87,13 @@ test('compressPdf leaves a digitally-signed PDF untouched', async () => {
   assert.deepEqual(result.buffer, signed);
 });
 
+test('compressPdf also skips optimization when only /ByteRange is present (/Type is optional in real signature dictionaries)', async () => {
+  const base = await makeMultiPagePdfFixture(1);
+  const signedWithoutTypeMarker = Buffer.concat([base, Buffer.from('\n%/ByteRange [0 1 2 3]\n')]);
+  const result = await compressPdf(signedWithoutTypeMarker);
+  assert.deepEqual(result.buffer, signedWithoutTypeMarker);
+});
+
 test('processDocument dispatches by mime type and rejects unknown types', async () => {
   await assert.rejects(() => processDocument(Buffer.from('x'), 'application/zip'));
 });

@@ -112,7 +112,7 @@ All require the existing session auth; all mutating routes require `x-csrf-token
 ### 5.5 Validation
 
 - `busboy` enforces `fileSize` ≤ `FINFAM_MAX_DOCUMENT_MB` (default 10MB) while streaming — rejected before fully buffering.
-- After buffering, `file-type` sniffs the real MIME from magic bytes. Only `application/pdf`, `image/jpeg`, `image/png`, `image/webp` are accepted; anything else (including a mismatched claimed Content-Type) is rejected with a clear 400.
+- After buffering, `file-type` sniffs the real MIME from magic bytes. The sniffed type is the sole source of truth — a claimed `Content-Type` header or filename extension that disagrees with it is ignored, never trusted and never a rejection reason on its own. Only files whose **sniffed** type is `application/pdf`, `image/jpeg`, `image/png`, or `image/webp` are accepted; anything else sniffs to an unsupported or undetectable type and is rejected with a clear 400.
 - `category` is validated against the four allowed values server-side; invalid/missing defaults to `OTHER`.
 - sharp's built-in pixel-count ceiling rejects pixel-flood decompression bombs before decoding.
 

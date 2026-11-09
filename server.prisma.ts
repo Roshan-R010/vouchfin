@@ -250,11 +250,14 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     }));
   }
   if(req.method==='DELETE'&&account){
-    return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
+    const deleteResult=await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
       const result=await deleteAccount(account[1],actor);
       invalidateCache();
       return result;
-    }));
+    });
+    for(const path of deleteResult.documentStoragePaths||[])await deleteDocument(path).catch(()=>{});
+    const {documentStoragePaths,...publicResult}=deleteResult;
+    return respond(res,200,publicResult);
   }
   const fund=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/fund$/);
   if(req.method==='POST'&&fund){const data=await readBody(req),result=await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const a=await one(db,'SELECT funded_date FROM accounts WHERE id=?',fund[1]);if(!a)fail('Loan not found.',404);if(a.funded_date)fail('Funding already confirmed.');await run(db,'UPDATE accounts SET funded_date=?,updated_at=? WHERE id=?',date(data.fundedDate),now(),fund[1]);await audit(actor,'account',fund[1],'funded');invalidateCache();return{ok:true};});return respond(res,200,result);}
@@ -293,38 +296,47 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     const accountId=documentUpload[1];
     if(!await one(db,'SELECT id FROM accounts WHERE id=?',accountId))fail('Loan not found.',404);
     const data=await parseDocumentUpload(req);
-    return respond(res,201,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
-      const processed=await processDocument(data.buffer,data.mime);
-      const ext=processed.mimeType==='application/pdf'?'pdf':processed.mimeType.split('/')[1];
-      const id=uuid(),storagePath=`${accountId}/${id}.${ext}`;
-      await uploadDocument(storagePath,processed.buffer,processed.mimeType);
-      try{
+    const idempotencyKey=req.headers['idempotency-key'] as string;
+    if(!idempotencyKey||!/^[a-f0-9-]{36}$/.test(idempotencyKey))fail('Idempotency key required.');
+    const cached=await one(db,'SELECT response_json FROM request_keys WHERE key=? AND actor_id=?',idempotencyKey,actor);
+    if(cached)return respond(res,201,JSON.parse(cached.response_json));
+    const processed=await processDocument(data.buffer,data.mime);
+    const ext=processed.mimeType==='application/pdf'?'pdf':processed.mimeType.split('/')[1];
+    const id=uuid(),storagePath=`${accountId}/${id}.${ext}`;
+    await uploadDocument(storagePath,processed.buffer,processed.mimeType);
+    try{
+      const payload={id,originalFilename:data.filename,category:data.category,mimeType:processed.mimeType,originalSizeBytes:data.buffer.length,storedSizeBytes:processed.buffer.length,createdAt:now()};
+      await transaction(db,async()=>{
         await createDocumentRecord(accountId,{category:data.category,originalFilename:data.filename,storagePath,mimeType:processed.mimeType,originalSizeBytes:data.buffer.length,storedSizeBytes:processed.buffer.length},actor,id);
-        invalidateCache();
-        return {id,originalFilename:data.filename,category:data.category,mimeType:processed.mimeType,originalSizeBytes:data.buffer.length,storedSizeBytes:processed.buffer.length,createdAt:now()};
-      }catch(e){
-        await deleteDocument(storagePath).catch(()=>{});
-        throw e;
-      }
-    }));
+        await run(db,'INSERT INTO request_keys VALUES (?,?,?,?)',idempotencyKey,actor,JSON.stringify(payload),now());
+      });
+      invalidateCache();
+      return respond(res,201,payload);
+    }catch(e){
+      await deleteDocument(storagePath).catch(()=>{});
+      throw e;
+    }
   }
   if(req.method==='GET'&&documentUpload)return respond(res,200,await cachedQuery(`documents:${documentUpload[1]}`,()=>listDocuments(documentUpload[1])));
   const documentUrl=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/documents\/([a-f0-9-]+)\/url$/);
   if(req.method==='GET'&&documentUrl){
     const doc=await getDocumentOrFail(documentUrl[1],documentUrl[2]);
     const mode=url.searchParams.get('mode')==='download'?'download':'preview';
-    const signedUrl=await signDocumentUrl(doc.storage_path,60,mode==='download'?doc.original_filename:undefined);
+    const storedExt=doc.mime_type==='application/pdf'?'pdf':doc.mime_type.split('/')[1];
+    const downloadFilename=doc.original_filename.replace(/\.[^./]+$/,'')+'.'+storedExt;
+    const signedUrl=await signDocumentUrl(doc.storage_path,60,mode==='download'?downloadFilename:undefined);
     return respond(res,200,{url:signedUrl,mimeType:doc.mime_type,originalFilename:doc.original_filename});
   }
   const documentDelete=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/documents\/([a-f0-9-]+)$/);
   if(req.method==='DELETE'&&documentDelete){
-    return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
+    const deleteResult=await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
       const doc=await getDocumentOrFail(documentDelete[1],documentDelete[2]);
       await deleteDocumentRecord(documentDelete[1],documentDelete[2],actor);
-      await deleteDocument(doc.storage_path);
       invalidateCache();
-      return {ok:true};
-    }));
+      return {ok:true,storagePath:doc.storage_path};
+    });
+    await deleteDocument(deleteResult.storagePath).catch(()=>{});
+    return respond(res,200,{ok:true});
   }
   if(req.method==='GET'&&path==='/api/dashboard/business')return respond(res,200,await cachedQuery('dashboard:business',()=>businessDashboard()));
   if(req.method==='GET'&&path==='/api/dashboard/collections-forecast')return respond(res,200,await cachedQuery('dashboard:collections-forecast',()=>collectionsForecast()));

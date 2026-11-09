@@ -255,10 +255,12 @@ export async function deleteAccount(id:string,actor:string) {
   await run(db,'DELETE FROM distributions WHERE account_id=?',id);
   await run(db,'DELETE FROM installments WHERE account_id=?',id);
   await run(db,'DELETE FROM contributions WHERE account_id=?',id);
+  const documents=await all(db,'SELECT storage_path FROM loan_documents WHERE account_id=?',id);
+  await run(db,'DELETE FROM loan_documents WHERE account_id=?',id);
   await run(db,'DELETE FROM accounts WHERE id=?',id);
 
   await audit(actor,'account',id,'deleted',`Deleted loan ${account.reference}`);
-  return {id,ok:true};
+  return {id,ok:true,documentStoragePaths:documents.map((d:any)=>d.storage_path)};
 }
 
 export async function deleteParty(id:string,actor:string) {
