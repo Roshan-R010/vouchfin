@@ -2,13 +2,17 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './src/prisma-db.ts';
-import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail } from './src/service.prisma.ts';
+import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord } from './src/service.prisma.ts';
 import { makePdf } from './src/pdf.ts';
 import { chequeDepositPdf } from './src/cheque-pdf.ts';
 import { externalManagerRules } from './src/external-managers.ts';
 import { cashSummary, openCash, addCashFund, postDistributionCash, cashStatement } from './src/cash.prisma.ts';
 import { businessAnalytics } from './src/business-analytics.ts';
 import { personalAnalytics } from './src/personal-analytics.ts';
+import { processDocument } from './src/domain/document-processing.ts';
+import { uploadDocument, deleteDocument, signDocumentUrl } from './src/document-storage.ts';
+import Busboy from 'busboy';
+import { fileTypeFromBuffer } from 'file-type';
 
 const asset=(name:string)=>new URL(`./public/${name}`,import.meta.url);
 const devMode=process.env.npm_lifecycle_event==='dev';
@@ -68,6 +72,32 @@ async function loadStaticAsset(name:string,isText=false){
 }
 
 async function readBody(req:IncomingMessage){let text='';for await(const chunk of req){text+=chunk;if(text.length>128000)fail('Request too large.',413);}try{return JSON.parse(text||'{}');}catch{fail('Invalid JSON.');}}
+
+const ALLOWED_DOCUMENT_MIMES=['application/pdf','image/jpeg','image/png','image/webp'];
+async function parseDocumentUpload(req:IncomingMessage):Promise<{buffer:Buffer;mime:string;category:string;filename:string}>{
+  const maxBytes=Number(process.env.FINFAM_MAX_DOCUMENT_MB||10)*1024*1024;
+  const bb=Busboy({headers:req.headers as any,limits:{fileSize:maxBytes,files:1}});
+  let category='OTHER',filename='',sizeExceeded=false;
+  const chunks:Buffer[]=[];
+  await new Promise<void>((resolve,reject)=>{
+    bb.on('field',(name,value)=>{if(name==='category'&&value)category=value;});
+    bb.on('file',(_name,stream,info)=>{
+      filename=info.filename||'';
+      stream.on('data',(chunk:Buffer)=>chunks.push(chunk));
+      stream.on('limit',()=>{sizeExceeded=true;});
+    });
+    bb.on('close',()=>resolve());
+    bb.on('error',reject);
+    req.pipe(bb);
+  });
+  if(sizeExceeded)fail('File exceeds the maximum upload size.',413);
+  const buffer=Buffer.concat(chunks);
+  if(buffer.length===0)fail('Choose a file to upload.');
+  const detected=await fileTypeFromBuffer(buffer);
+  const mime=detected?.mime;
+  if(!mime||!ALLOWED_DOCUMENT_MIMES.includes(mime))fail('Unsupported file type. Upload a PDF, JPG, PNG, or WebP.',400);
+  return {buffer,mime:mime!,category,filename};
+}
 function checkOrigin(req:IncomingMessage){const origin=req.headers.origin;if(origin&&origin!==`http://${req.headers.host}`&&origin!==`https://${req.headers.host}`)fail('Origin rejected.',403);}
 function pdf(res:ServerResponse,lines:string[],filename:string){res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="${filename}"`,'cache-control':'no-store'});res.end(makePdf(lines));}
 
@@ -258,6 +288,44 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='POST'&&reversal){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await reverseReceipt(reversal[1],data,actor);invalidateCache();return result;}));}
   const distribution=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/distributions$/);
   if(req.method==='POST'&&distribution){const data=await readBody(req),result=await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const c=await one(db,'SELECT * FROM contributions WHERE id=? AND account_id=? AND party_id<>?',data.contributionId,distribution[1],actor);if(!c)fail('Choose an external investor.');const amount=num(money(data.amount)),paid=(await one(db,'SELECT COALESCE(SUM(amount_paise),0) total FROM distributions WHERE contribution_id=?',c.id)).total;if(amount<=0||amount>c.face_paise-paid)fail('Distribution exceeds investor entitlement.');const id=uuid(),paidDate=date(data.paidDate);await run(db,'INSERT INTO distributions VALUES (?,?,?,?,?,?,?)',id,distribution[1],c.id,amount,paidDate,optional(data.reference,120),now());await postDistributionCash(id,distribution[1],c.party_id,amount,paidDate,actor);await audit(actor,'distribution',id,'recorded');invalidateCache();return{id};});return respond(res,201,result);}
+  const documentUpload=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/documents$/);
+  if(req.method==='POST'&&documentUpload){
+    const accountId=documentUpload[1];
+    if(!await one(db,'SELECT id FROM accounts WHERE id=?',accountId))fail('Loan not found.',404);
+    const data=await parseDocumentUpload(req);
+    return respond(res,201,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
+      const processed=await processDocument(data.buffer,data.mime);
+      const ext=processed.mimeType==='application/pdf'?'pdf':processed.mimeType.split('/')[1];
+      const id=uuid(),storagePath=`${accountId}/${id}.${ext}`;
+      await uploadDocument(storagePath,processed.buffer,processed.mimeType);
+      try{
+        await createDocumentRecord(accountId,{category:data.category,originalFilename:data.filename,storagePath,mimeType:processed.mimeType,originalSizeBytes:data.buffer.length,storedSizeBytes:processed.buffer.length},actor,id);
+        invalidateCache();
+        return {id,originalFilename:data.filename,category:data.category,mimeType:processed.mimeType,originalSizeBytes:data.buffer.length,storedSizeBytes:processed.buffer.length,createdAt:now()};
+      }catch(e){
+        await deleteDocument(storagePath).catch(()=>{});
+        throw e;
+      }
+    }));
+  }
+  if(req.method==='GET'&&documentUpload)return respond(res,200,await cachedQuery(`documents:${documentUpload[1]}`,()=>listDocuments(documentUpload[1])));
+  const documentUrl=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/documents\/([a-f0-9-]+)\/url$/);
+  if(req.method==='GET'&&documentUrl){
+    const doc=await getDocumentOrFail(documentUrl[1],documentUrl[2]);
+    const mode=url.searchParams.get('mode')==='download'?'download':'preview';
+    const signedUrl=await signDocumentUrl(doc.storage_path,60,mode==='download'?doc.original_filename:undefined);
+    return respond(res,200,{url:signedUrl,mimeType:doc.mime_type,originalFilename:doc.original_filename});
+  }
+  const documentDelete=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/documents\/([a-f0-9-]+)$/);
+  if(req.method==='DELETE'&&documentDelete){
+    return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
+      const doc=await getDocumentOrFail(documentDelete[1],documentDelete[2]);
+      await deleteDocumentRecord(documentDelete[1],documentDelete[2],actor);
+      await deleteDocument(doc.storage_path);
+      invalidateCache();
+      return {ok:true};
+    }));
+  }
   if(req.method==='GET'&&path==='/api/dashboard/business')return respond(res,200,await cachedQuery('dashboard:business',()=>businessDashboard()));
   if(req.method==='GET'&&path==='/api/dashboard/collections-forecast')return respond(res,200,await cachedQuery('dashboard:collections-forecast',()=>collectionsForecast()));
   if(req.method==='GET'&&path.startsWith('/api/dashboard/collections-forecast/')){const d=path.split('/').pop()!;return respond(res,200,await collectionsDetail(d));}
