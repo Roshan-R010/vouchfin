@@ -6,7 +6,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test tests/domain.test.ts tests/edge.test.ts tests/accounts.test.ts tests/three-loan-types.test.ts tests/dashboard-navigation.test.ts tests/business-analytics.test.ts tests/perf-timing.test.ts tests/loan-filters-status.test.ts tests/edit-loan-and-company-layout.test.ts tests/bounce-reminder-ui.test.ts",
+    "test": "node --test tests/domain.test.ts tests/edge.test.ts tests/accounts.test.ts tests/three-loan-types.test.ts tests/dashboard-navigation.test.ts tests/business-analytics.test.ts tests/perf-timing.test.ts tests/loan-filters-status.test.ts tests/edit-loan-and-company-layout.test.ts tests/bounce-reminder-ui.test.ts tests/document-processing.test.ts",
     "start": "node server.prisma.ts",
     "dev": "node --watch server.prisma.ts",
     "typecheck": "tsc --noEmit",
@@ -20,7 +20,9 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "dotenv": "^18.0.9",
-    "pg": "^8.23.1"
+    "pdf-lib": "^1.17.1",
+    "pg": "^8.23.1",
+    "sharp": "^0.35.5"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
