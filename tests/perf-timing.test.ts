@@ -82,6 +82,8 @@ test('performance optimization: page transitions and API caching operate under 3
       data = { view, date: view === 'yesterday' ? '2026-11-04' : today, today, yesterday: '2026-11-04', weekEnd: '2026-11-12', rows, count: rows.length, amount: rows.reduce((n, r) => n + r.amount_paise, 0) };
     } else if (path === '/api/accounts') data = [];
     else if (path === '/api/parties') data = [];
+    else if (path === '/api/notifications') data = { unread_count: 0, items: [] };
+    else if (path === '/api/bounce-reminders') data = { pending: [], pending_count: 0 };
     else throw Error('Unexpected request ' + path);
     return { ok: true, json: async () => data };
   };

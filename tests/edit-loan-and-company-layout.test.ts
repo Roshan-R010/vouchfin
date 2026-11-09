@@ -160,6 +160,8 @@ test('company names are borrowers and loan contacts are optional display details
         distributions: [],
         collected_paise: 0
       };
+      else if (path === '/api/notifications') data = { unread_count: 0, items: [] };
+      else if (path === '/api/bounce-reminders') data = { pending: [], pending_count: 0 };
       else throw new Error('Unhandled fetch: ' + path);
       return { ok: true, json: async () => data };
     },
@@ -226,7 +228,7 @@ test('company names are borrowers and loan contacts are optional display details
   assert.ok(app.innerHTML.includes('Generate Schedule'));
   assert.ok(!app.innerHTML.includes('Funding is confirmed on the loan page after saving.'));
   assert.ok(!app.innerHTML.includes('<textarea id="customSplit"'));
-  assert.ok(app.innerHTML.includes('<label for="borrowerId">Borrower</label>'), 'Form has one borrower selector');
+  assert.ok(app.innerHTML.includes('id="borrowerLbl"'), 'Form has one borrower selector');
   assert.ok(app.innerHTML.includes('<option value="org-2" >Lakshmi Auto Spares</option>'), 'Existing company is available as borrower');
   assert.ok(!app.innerHTML.includes('<optgroup'), 'Borrowers use one shared selector');
   assert.ok(!app.innerHTML.includes('tab=organisations'), 'Loan form has no separate organisation creation action');

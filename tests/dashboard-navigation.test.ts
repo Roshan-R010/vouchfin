@@ -116,13 +116,23 @@ test('dashboard cards navigate to cheque views and today has no result actions',
     };
     else if (path === '/api/dashboard/personal') data = {
       accounts: [personalAccount],
+      breakdown: [],
+      externalBreakdown: [],
       totals: {
         ownFace: 100000000,        // ₹10L
         ownNetExpected: 90000000,  // ₹9L
         ownNetFunded: 90000000,    // ₹9L
         ownProfitExpected: 10000000,// ₹1L
+        ownCollectedRecorded: 0,
         managedCollected: 0
       }
+    };
+    else if (path.startsWith('/api/dashboard/personal/analytics?')) data = {
+      period: { mode: 'current', start: '2026-11-01', end: '2026-11-30', chartStart: '2025-12-01', chartEnd: '2026-11-30', label: 'Current month' },
+      monthly: [{ month: '2026-11', solo_net: 90000000, joint_net: 0, external_net: 0, solo_count: 1, joint_count: 0, external_count: 0 }],
+      periodInvested: { solo: 90000000, joint: 0, external: 0, total: 90000000, soloCount: 1, jointCount: 0, externalCount: 0 },
+      forecast: [{ month: '2026-12', scheduled: 10000000, confirmed: 0 }],
+      externalUnscheduled: 0
     };
     else if (path.startsWith('/api/cheques?')) {
       const params = new URL(path, 'http://localhost').searchParams;
@@ -132,6 +142,8 @@ test('dashboard cards navigate to cheque views and today has no result actions',
       data = { view, date, endDate: params.get('to') || date, today, yesterday: '2026-11-04', weekEnd: '2026-11-12', rows, count: rows.length, amount: rows.reduce((n, r) => n + r.amount_paise, 0) };
     } else if (path === '/api/accounts') data = [];
     else if (path === '/api/parties') data = [];
+    else if (path === '/api/notifications') data = { unread_count: 0, items: [] };
+    else if (path === '/api/bounce-reminders') data = { pending: [], pending_count: 0 };
     else throw Error('Unexpected request ' + path);
     return { ok: true, json: async () => data };
   };
@@ -171,6 +183,10 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   // 3. Desktop collapse and mobile menu controls
   assert.ok(app.innerHTML.includes('id="menuToggle"'));
   assert.ok(app.innerHTML.includes('id="collapseSidebar"'));
+  assert.ok(app.innerHTML.includes('collapse-sidebar-btn'));
+  assert.ok(app.innerHTML.includes('collapse-icon-wrap'));
+  assert.ok(app.innerHTML.includes('collapse-kbd'));
+  assert.ok(app.innerHTML.includes('aria-expanded='));
   assert.ok(app.innerHTML.includes('id="sidebarScrim"'));
   assert.ok(app.innerHTML.includes('id="logout"'));
 
