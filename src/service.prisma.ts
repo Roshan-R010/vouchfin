@@ -368,18 +368,22 @@ export async function confirmChequeResult(id:string,result:string,actor:string) 
     const receipt=await recordReceipt({amount:(cheque.amount_paise/100).toFixed(2),method:'CHEQUE',installmentId:cheque.installment_id,receivedDate:today(),reference:''},cheque.account_id,actor);
     receiptId=receipt.id;
   }
-  const confirmedOn=today(),stamp=now();
-  await run(db,'UPDATE cheques SET status=?,result_confirmed_on=?,result_confirmed_at=?,result_actor_id=?,receipt_id=?,updated_at=? WHERE id=?',result,confirmedOn,stamp,actor,receiptId,stamp,id);
-  await audit(actor,'cheque',id,result==='PASSED'?'passed_confirmed':'bounced_confirmed',`Scheduled ${cheque.scheduled_date}; amount ${cheque.amount_paise} paise`);
-  if(result==='BOUNCED'){
-    const account=await one(db,'SELECT borrower_id FROM accounts WHERE id=?',cheque.account_id);
-    const reminderId=uuid();
-    await run(db,`INSERT INTO bounce_reminders (id,cheque_id,account_id,borrower_id,amount_paise,bounce_date,status,created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (cheque_id) DO NOTHING`,reminderId,id,cheque.account_id,account.borrower_id,cheque.amount_paise,confirmedOn,'PENDING',stamp);
-    const inserted=await one(db,'SELECT id FROM bounce_reminders WHERE cheque_id=?',id);
-    if(inserted){
-      await run(db,`INSERT INTO notifications (id,kind,bounce_reminder_id,read_at,created_at) VALUES (?,?,?,NULL,?) ON CONFLICT (bounce_reminder_id) DO NOTHING`,uuid(),'CHEQUE_BOUNCED',inserted.id,stamp);
+  let confirmedOn=today();
+  await transaction(db,async()=>{
+    const stamp=now();
+    confirmedOn=today();
+    await run(db,'UPDATE cheques SET status=?,result_confirmed_on=?,result_confirmed_at=?,result_actor_id=?,receipt_id=?,updated_at=? WHERE id=?',result,confirmedOn,stamp,actor,receiptId,stamp,id);
+    await audit(actor,'cheque',id,result==='PASSED'?'passed_confirmed':'bounced_confirmed',`Scheduled ${cheque.scheduled_date}; amount ${cheque.amount_paise} paise`);
+    if(result==='BOUNCED'){
+      const account=await one(db,'SELECT borrower_id FROM accounts WHERE id=?',cheque.account_id);
+      const reminderId=uuid();
+      await run(db,`INSERT INTO bounce_reminders (id,cheque_id,account_id,borrower_id,amount_paise,bounce_date,status,created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (cheque_id) DO NOTHING`,reminderId,id,cheque.account_id,account.borrower_id,cheque.amount_paise,confirmedOn,'PENDING',stamp);
+      const inserted=await one(db,'SELECT id FROM bounce_reminders WHERE cheque_id=?',id);
+      if(inserted){
+        await run(db,`INSERT INTO notifications (id,kind,bounce_reminder_id,read_at,created_at) VALUES (?,?,?,NULL,?) ON CONFLICT (bounce_reminder_id) DO NOTHING`,uuid(),'CHEQUE_BOUNCED',inserted.id,stamp);
+      }
     }
-  }
+  });
   return {id,status:result,confirmedOn,receiptId};
 }
 
@@ -397,10 +401,12 @@ export async function collectBounceReminder(id:string,actor:string) {
   const existing=await one(db,'SELECT status FROM bounce_reminders WHERE id=?',id);
   if(!existing)fail('Bounce reminder not found.',404);
   if(existing.status==='RESOLVED')return {id,ok:true};
-  const stamp=now();
-  await run(db,'UPDATE bounce_reminders SET status=?,resolved_at=?,resolved_by=? WHERE id=? AND status=?','RESOLVED',stamp,actor,id,'PENDING');
-  await run(db,'UPDATE notifications SET read_at=? WHERE bounce_reminder_id=? AND read_at IS NULL',stamp,id);
-  await audit(actor,'bounce_reminder',id,'collected');
+  await transaction(db,async()=>{
+    const stamp=now();
+    await run(db,'UPDATE bounce_reminders SET status=?,resolved_at=?,resolved_by=? WHERE id=? AND status=?','RESOLVED',stamp,actor,id,'PENDING');
+    await run(db,'UPDATE notifications SET read_at=? WHERE bounce_reminder_id=? AND read_at IS NULL',stamp,id);
+    await audit(actor,'bounce_reminder',id,'collected');
+  });
   return {id,ok:true};
 }
 
