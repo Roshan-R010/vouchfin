@@ -327,6 +327,39 @@ export async function businessDashboard() {
   return {today:current,yesterday,weekEnd,metrics:{today:group('today'),yesterday:group('yesterday'),olderPending:group('older'),bounced:group('bounced'),followup:group('followup'),upcoming:group('upcoming')}};
 }
 
+export async function collectionsForecast() {
+  const start=today(),end=shiftDate(start,9);
+  const rows=await all(db,`WITH operational AS (
+    SELECT c.scheduled_date,c.amount_paise,i.amount_paise installment_amount,
+      COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise
+    FROM cheques c JOIN installments i ON i.id=c.installment_id JOIN accounts a ON a.id=c.account_id
+    WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED') AND a.status='ACTIVE'
+      AND c.status='PENDING' AND c.scheduled_date>=? AND c.scheduled_date<=?
+  )
+  SELECT scheduled_date AS date,COALESCE(SUM(amount_paise),0) total
+  FROM operational WHERE paid_paise<installment_amount GROUP BY scheduled_date`,start,end);
+  const byDate=new Map(rows.map((r:any)=>[r.date,Number(r.total)]));
+  const days=Array.from({length:10},(_,i)=>{const d=shiftDate(start,i);return {date:d,total:byDate.get(d)??0};});
+  return {days,grandTotal:days.reduce((n,d)=>n+d.total,0),start,end};
+}
+
+export async function collectionsDetail(d:string) {
+  date(d);
+  const rows=await all(db,`WITH operational AS (
+    SELECT a.reference,a.id account_id,c.amount_paise,
+      COALESCE(org.name,p.name,'') borrower_name,
+      COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise,
+      i.amount_paise installment_amount
+    FROM cheques c JOIN installments i ON i.id=c.installment_id JOIN accounts a ON a.id=c.account_id
+    LEFT JOIN parties p ON p.id=a.borrower_id LEFT JOIN parties org ON org.id=p.organization_id
+    WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED') AND a.status='ACTIVE'
+      AND c.status='PENDING' AND c.scheduled_date=?
+  )
+  SELECT reference,account_id,borrower_name,amount_paise FROM operational
+  WHERE paid_paise<installment_amount ORDER BY borrower_name`,d);
+  return {date:d,rows};
+}
+
 export async function chequeList(view:string,selectedDate?:string,endDate?:string) {
   const current=today(),yesterday=shiftDate(current,-1),weekEnd=shiftDate(current,7);
   const selected=date(selectedDate||(view==='yesterday'||view==='older'?yesterday:current));

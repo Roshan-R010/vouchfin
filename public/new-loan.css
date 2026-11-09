@@ -110,3 +110,12 @@
 @media(max-width:760px){.new-loan-page{padding:18px 16px 36px}.new-loan-layout{grid-template-columns:1fr}.new-loan-review{position:static}.new-loan-review-body{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.new-loan-review-main{grid-column:1/-1;grid-row:1}.new-loan-review-main strong{font-size:25px}}
 @media(max-width:540px){.new-loan-header{align-items:flex-start}.new-loan-header h1{font-size:24px}.new-loan-section{padding:18px 15px}.new-loan-form-grid,.new-loan-terms,.new-loan-schedule{grid-template-columns:1fr}.new-loan-page .partner-row,.new-loan-page .group-row{grid-template-columns:1fr}.new-loan-section-head{flex-wrap:wrap}.new-loan-preview-action details{min-width:100%}.new-loan-page #schedulePreview .table th,.new-loan-page #schedulePreview .table td{padding-left:7px;padding-right:7px}.new-loan-page #schedulePreview .table th:first-child{width:37px}.new-loan-page #schedulePreview .table th:nth-child(2){width:44%}.new-loan-page #schedulePreview .table input{font-size:11px;padding:5px 3px}.new-loan-review-body{display:block}}
 @media(prefers-reduced-motion:reduce){.new-loan-page *{transition:none!important;animation:none!important}}
+/* Borrower autocomplete */
+.ba-wrap{position:relative}
+.ba-input{width:100%;border:1px solid #cfdbd1;border-radius:9px;padding:11px 12px;background:#fff;color:#17342e;font:inherit;font-size:14px;outline:0;box-sizing:border-box}
+.ba-input:focus{border-color:#16845c;box-shadow:0 0 0 3px #d9f0e2}
+.ba-dropdown{position:absolute;top:calc(100% + 4px);left:0;right:0;background:#fff;border:1px solid #cfdbd1;border-radius:9px;box-shadow:0 4px 16px rgba(21,52,46,.12);z-index:200;overflow:hidden;max-height:240px;overflow-y:auto}
+.ba-item{padding:10px 14px;font-size:13px;cursor:pointer;color:#17342e}
+.ba-item:hover,.ba-item.ba-active{background:#f0f8f2}
+.ba-add{color:#176f53;font-weight:700;border-top:1px solid #e8ede8}
+.ba-add:hover,.ba-add.ba-active{background:#e8f5ed}

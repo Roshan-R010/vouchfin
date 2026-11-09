@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './src/prisma-db.ts';
-import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead } from './src/service.prisma.ts';
+import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail } from './src/service.prisma.ts';
 import { makePdf } from './src/pdf.ts';
 import { chequeDepositPdf } from './src/cheque-pdf.ts';
 import { externalManagerRules } from './src/external-managers.ts';
@@ -259,6 +259,8 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   const distribution=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/distributions$/);
   if(req.method==='POST'&&distribution){const data=await readBody(req),result=await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const c=await one(db,'SELECT * FROM contributions WHERE id=? AND account_id=? AND party_id<>?',data.contributionId,distribution[1],actor);if(!c)fail('Choose an external investor.');const amount=num(money(data.amount)),paid=(await one(db,'SELECT COALESCE(SUM(amount_paise),0) total FROM distributions WHERE contribution_id=?',c.id)).total;if(amount<=0||amount>c.face_paise-paid)fail('Distribution exceeds investor entitlement.');const id=uuid(),paidDate=date(data.paidDate);await run(db,'INSERT INTO distributions VALUES (?,?,?,?,?,?,?)',id,distribution[1],c.id,amount,paidDate,optional(data.reference,120),now());await postDistributionCash(id,distribution[1],c.party_id,amount,paidDate,actor);await audit(actor,'distribution',id,'recorded');invalidateCache();return{id};});return respond(res,201,result);}
   if(req.method==='GET'&&path==='/api/dashboard/business')return respond(res,200,await cachedQuery('dashboard:business',()=>businessDashboard()));
+  if(req.method==='GET'&&path==='/api/dashboard/collections-forecast')return respond(res,200,await cachedQuery('dashboard:collections-forecast',()=>collectionsForecast()));
+  if(req.method==='GET'&&path.startsWith('/api/dashboard/collections-forecast/')){const d=path.split('/').pop()!;return respond(res,200,await collectionsDetail(d));}
   if(req.method==='GET'&&path==='/api/dashboard/business/analytics'){
     const mode=url.searchParams.get('period')||'current',start=url.searchParams.get('start')||undefined,end=url.searchParams.get('end')||undefined;
     return respond(res,200,await cachedQuery(`dashboard:analytics:${mode}:${start||''}:${end||''}`,()=>businessAnalytics(mode,today(),start,end)));

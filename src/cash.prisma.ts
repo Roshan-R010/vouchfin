@@ -135,3 +135,21 @@ export async function cashSummary(actor:string){
   const activity=rows.map(row=>{managed+=BigInt(row.managed_in_paise)-BigInt(row.managed_out_paise);personal+=BigInt(row.personal_delta);partnerHeld+=BigInt(row.partner_delta);return {...row,managed_balance:safe(managed),personal_balance:safe(personal)};});
   return {started:true,startedOn:cutover.effective_date,managed:safe(managed),personal:safe(personal),partnerHeld:safe(partnerHeld),activity:activity.reverse().slice(0,100)};
 }
+
+export async function cashStatement(actor:string,start?:string,end?:string){
+  const cutover=await one(db,'SELECT effective_date FROM cash_cutover WHERE id=1');
+  if(!cutover)return{started:false,rows:[],openingBalance:0,closingBalance:0,moneyIn:0,moneyOut:0};
+  const rows=await all(db,`SELECT m.id,m.kind,m.description,m.effective_date,m.created_at,
+    COALESCE(SUM(a.owned_delta_paise) FILTER (WHERE a.party_id=?),0) personal_delta
+    FROM cash_movements m LEFT JOIN cash_allocations a ON a.movement_id=m.id
+    GROUP BY m.id,m.kind,m.description,m.effective_date,m.created_at
+    ORDER BY m.effective_date,m.created_at,m.id`,actor) as Array<{id:string;kind:string;description:string;effective_date:string;created_at:string;personal_delta:number}>;
+  let balance=0n;
+  const withBalance=rows.map(r=>{balance+=BigInt(r.personal_delta);return{...r,personal_balance:safe(balance)};});
+  const openingBalance=start?(withBalance.filter(r=>r.effective_date<start).slice(-1)[0]?.personal_balance??0):0;
+  const filtered=withBalance.filter(r=>(!start||r.effective_date>=start)&&(!end||r.effective_date<=end));
+  const closingBalance=filtered.length?filtered[filtered.length-1].personal_balance:openingBalance;
+  const moneyIn=safe(filtered.filter(r=>r.personal_delta>0).reduce((s,r)=>s+BigInt(r.personal_delta),0n));
+  const moneyOut=safe(filtered.filter(r=>r.personal_delta<0).reduce((s,r)=>s-BigInt(r.personal_delta),0n));
+  return{started:true,rows:filtered,openingBalance,closingBalance,moneyIn,moneyOut};
+}

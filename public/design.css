@@ -259,8 +259,106 @@ button, input, select, textarea { font: inherit; }
 }
 
 /* Collapsible Icon-Only Mode */
-.collapse-icon-closed { display: none; }
+.collapse-icon-closed { display: none !important; }
 .collapse-icon-open { display: inline-flex; }
+
+.collapse-sidebar-btn {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  min-height: 40px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  border-radius: 8px;
+  color: #c4d1c7 !important;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  position: relative;
+  transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  user-select: none;
+}
+
+.collapse-sidebar-btn:hover {
+  background: rgba(255, 255, 255, 0.09) !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  transform: translateY(-1px);
+}
+
+.collapse-sidebar-btn:active {
+  background: rgba(255, 255, 255, 0.14) !important;
+  transform: translateY(0) scale(0.985);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.collapse-sidebar-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-color: var(--accent) !important;
+}
+
+.collapse-icon-wrap {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  flex: none;
+  color: #a4b5a8;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+}
+
+.collapse-sidebar-btn:hover .collapse-icon-wrap {
+  background: rgba(233, 103, 67, 0.15);
+  border-color: rgba(233, 103, 67, 0.35);
+  color: var(--accent);
+  transform: translateX(-1.5px);
+}
+
+.collapse-icon-wrap .icon {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.collapse-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.collapse-kbd {
+  margin-left: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #8c9e90;
+  line-height: 1;
+  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+
+.collapse-sidebar-btn:hover .collapse-kbd {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #e4ebe5;
+}
 
 .sidebar-collapsed .sidebar {
   padding: 20px 8px 18px;
@@ -460,7 +558,7 @@ button, input, select, textarea { font: inherit; }
     justify-content: flex-start;
     padding: 9px 10px;
   }
-  .sidebar-collapsed .collapse-sidebar-btn {
+  .collapse-sidebar-btn {
     display: none !important;
   }
 }
@@ -668,8 +766,8 @@ button, input, select, textarea { font: inherit; }
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
-  background: #d4d7cd;
-  border: 1px solid #d4d7cd;
+  background: #b8c4be;
+  border: 1px solid #b8c4be;
   border-radius: 6px;
   overflow: hidden;
   margin-bottom: 24px;
@@ -837,6 +935,7 @@ button, input, select, textarea { font: inherit; }
   border-radius: 6px;
   padding: 24px;
   margin-bottom: 20px;
+  box-shadow: 0 2px 10px rgba(21,60,52,0.08);
 }
 
 .card h2 {
@@ -877,12 +976,12 @@ button, input, select, textarea { font: inherit; }
   text-transform: uppercase;
   letter-spacing: 0.08em;
   padding: 12px 10px;
-  border-bottom: 1px solid #d9ded4;
+  border-bottom: 1px solid #b8c4be;
 }
 
 .table td {
   padding: 14px 10px;
-  border-bottom: 1px solid #e5e7df;
+  border-bottom: 1px solid #c5d0c8;
   vertical-align: middle;
 }
 
@@ -1435,7 +1534,7 @@ button, input, select, textarea { font: inherit; }
 
 .loans-page>.card{background:transparent;border:0;overflow:visible}.loans-page .card-head{padding:12px 0 18px;border:0}.loans-page .table-wrap{overflow:visible}.loans-page .table,.loans-page .table tbody{display:block;width:100%}.loans-page .table thead{display:none}.loans-page .table tbody{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}.loans-page .table tr{display:flex;flex-direction:column;position:relative;min-width:0;min-height:275px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:20px;transition:transform .18s,box-shadow .18s}.loans-page .table tr:hover{transform:translateY(-2px);box-shadow:0 12px 24px #17261b16}.loans-page .table tr:hover td{background:transparent}.loans-page .table td,.loans-page .table td:first-child,.loans-page .table td:last-child{display:block;padding:0;border:0}.loans-page .table td:nth-child(2) a{font-size:14px;font-weight:800;text-decoration:none;color:var(--ink)}.loans-page .table td:nth-child(2) .mini{font-size:11px;margin-top:4px;text-transform:uppercase}.loans-page .table td:nth-child(3){font-size:18px;margin-top:22px}.loans-page .table td:nth-child(4){margin-top:10px}.loans-page .table td:nth-child(5),.loans-page .table td:nth-child(6){display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:10px;margin-top:10px}.loans-page .table td:nth-child(5):before{content:'Amount to collect';font-size:11px;color:var(--muted)}.loans-page .table td:nth-child(6):before{content:'Still to collect';font-size:11px;color:var(--muted)}.loans-page .table td:nth-child(7){position:absolute;right:20px;top:20px}.loans-page .table td:nth-child(8){margin-top:auto;padding-top:16px}.loans-page .table td.select-column{margin:0 0 12px}.loan-selection{display:flex;align-items:center;gap:12px;padding:8px 0 20px;flex-wrap:wrap}.loan-selection.hide{display:none}.loans-page .pagination{padding:20px 0}
 
-.loans-page{--loan-blue:#546de6;--loan-line:#e8eaf0;color:#252b38;background:#fafbff;border:1px solid #eff0f4;border-radius:12px;padding:clamp(18px,2.4vw,34px)}.loans-page .eyebrow{color:#6274ca}.loans-page .heading h1{letter-spacing:-.045em;color:#202532}.loans-page .heading p{color:#697180}.loans-page .heading .button{background:var(--loan-blue);border-color:var(--loan-blue);border-radius:8px}.loans-page .list-controls{background:#fff;border:1px solid var(--loan-line);border-radius:10px;box-shadow:0 2px 8px #222b5010;padding:16px;gap:12px}.loans-page .field label{color:#667083;font-size:11px}.loans-page .field input,.loans-page .field select,.loans-page .dropdown-btn{border:1px solid #dfe3eb;border-radius:8px;background:#fff;color:#303747;min-height:42px}.loans-page .field input:focus,.loans-page .field select:focus,.loans-page .dropdown-btn:focus-visible{outline:2px solid #aebcff;outline-offset:1px;box-shadow:none}.loans-page .dropdown-menu{border:1px solid #e4e7ef;border-radius:10px;box-shadow:0 16px 36px #27356620;background:#fff}.loans-page .dropdown-item:hover{background:#f1f4ff}.loans-page .card-head{gap:14px;flex-wrap:wrap}.loans-page .card-head h2{font-size:17px;color:#2c3240}.loan-head-actions{margin-left:auto;display:flex;align-items:center;gap:10px}.loan-view-switch{display:flex;align-items:center;gap:2px;padding:3px;background:#f0f2f7;border:1px solid #e7eaf1;border-radius:9px}.loan-view-switch button{display:flex;align-items:center;gap:6px;min-height:34px;padding:5px 10px;border:0;border-radius:6px;background:transparent;color:#6d7585;font-size:12px;font-weight:700}.loan-view-switch button[aria-pressed=true]{background:#fff;color:#384fc1;box-shadow:0 1px 5px #18233d1c}.loan-more{z-index:20}.loan-more summary{width:40px;height:40px;background:#fff;border:1px solid #dfe3eb;border-radius:8px;color:#434b5c;font-size:24px;font-weight:700;line-height:1}.loan-more summary:hover,.loan-more[open] summary{background:#eff2ff;border-color:#bec9f7;color:#4358bd}.loan-more>div{top:46px;min-width:190px;padding:6px;background:#fff;border:1px solid #e4e7ef;border-radius:10px;box-shadow:0 16px 38px #27356627}.loan-more>div button{border:0;border-radius:7px;background:transparent;padding:10px 12px;text-align:left;color:#364052;font-size:13px;font-weight:650}.loan-more>div button:hover,.loan-more>div button:focus-visible{background:#f1f4ff;color:#3d52bb}.loan-more>div #deleteMode:hover{background:#fff0ef;color:#a93d34}.loans-page .table tr{border:1px solid #e4e7ee;border-radius:10px;box-shadow:0 2px 8px #2b33500c;min-height:260px}.loans-page .table tr:hover{box-shadow:0 13px 30px #29335918}.loans-page .table td:nth-child(2) a{color:#495bc2}.loans-page .table td:nth-child(3){font-weight:750;color:#252b38}.loans-page .table td:nth-child(5),.loans-page .table td:nth-child(6){border-color:var(--loan-line)}.loans-page .table td:nth-child(6) strong{color:#263daa}.loans-page .table td:nth-child(8) a{color:#5266d8;font-weight:750}.loans-page .pagination button{border-radius:8px}.loan-list-view .table-wrap{overflow-x:auto}.loan-list-view .table tbody{display:block;min-width:840px}.loan-list-view .table tr{display:grid;grid-template-columns:130px minmax(170px,1fr) 130px 130px 135px 110px 66px;gap:12px;align-items:center;min-height:82px;margin-bottom:8px;padding:14px 18px;box-shadow:none}.loan-list-view .table td:nth-child(2){grid-column:1}.loan-list-view .table td:nth-child(3){grid-column:2;margin:0;font-size:14px}.loan-list-view .table td:nth-child(4){grid-column:3;margin:0}.loan-list-view .table td:nth-child(5),.loan-list-view .table td:nth-child(6){display:block;margin:0;padding:0;border:0;text-align:left}.loan-list-view .table td:nth-child(5):before,.loan-list-view .table td:nth-child(6):before{display:block;margin-bottom:5px}.loan-list-view .table td:nth-child(7){position:static;grid-column:6}.loan-list-view .table td:nth-child(8){grid-column:7;margin:0;padding:0}.loan-list-view .table td.select-column:not(.hide){grid-column:1/-1}.loan-list-view .table tr:hover{transform:none;background:#f6f8ff}@media(max-width:650px){.loans-page{padding:16px;margin:-8px -8px 0}.loan-head-actions{width:100%;justify-content:space-between}.loan-view-switch button span{display:none}.loan-list-view .table-wrap{margin:0 -16px;padding:0 16px}.loans-page .list-controls{gap:10px}}
+.loans-page{--loan-blue:#546de6;--loan-line:#c0cce0;color:#252b38;background:#e4eaf6;border:1px solid #c0cce0;border-radius:12px;padding:clamp(18px,2.4vw,34px)}.loans-page .eyebrow{color:#6274ca}.loans-page .heading h1{letter-spacing:-.045em;color:#202532}.loans-page .heading p{color:#697180}.loans-page .heading .button{background:var(--loan-blue);border-color:var(--loan-blue);border-radius:8px}.loans-page .list-controls{background:#fff;border:1px solid var(--loan-line);border-radius:10px;box-shadow:0 2px 8px #222b5010;padding:16px;gap:12px}.loans-page .field label{color:#667083;font-size:11px}.loans-page .field input,.loans-page .field select,.loans-page .dropdown-btn{border:1px solid #dfe3eb;border-radius:8px;background:#fff;color:#303747;min-height:42px}.loans-page .field input:focus,.loans-page .field select:focus,.loans-page .dropdown-btn:focus-visible{outline:2px solid #aebcff;outline-offset:1px;box-shadow:none}.loans-page .dropdown-menu{border:1px solid #e4e7ef;border-radius:10px;box-shadow:0 16px 36px #27356620;background:#fff}.loans-page .dropdown-item:hover{background:#f1f4ff}.loans-page .card-head{gap:14px;flex-wrap:wrap}.loans-page .card-head h2{font-size:17px;color:#2c3240}.loan-head-actions{margin-left:auto;display:flex;align-items:center;gap:10px}.loan-view-switch{display:flex;align-items:center;gap:2px;padding:3px;background:#f0f2f7;border:1px solid #e7eaf1;border-radius:9px}.loan-view-switch button{display:flex;align-items:center;gap:6px;min-height:34px;padding:5px 10px;border:0;border-radius:6px;background:transparent;color:#6d7585;font-size:12px;font-weight:700}.loan-view-switch button[aria-pressed=true]{background:#fff;color:#384fc1;box-shadow:0 1px 5px #18233d1c}.loan-more{z-index:20}.loan-more summary{width:40px;height:40px;background:#fff;border:1px solid #dfe3eb;border-radius:8px;color:#434b5c;font-size:24px;font-weight:700;line-height:1}.loan-more summary:hover,.loan-more[open] summary{background:#eff2ff;border-color:#bec9f7;color:#4358bd}.loan-more>div{top:46px;min-width:190px;padding:6px;background:#fff;border:1px solid #e4e7ef;border-radius:10px;box-shadow:0 16px 38px #27356627}.loan-more>div button{border:0;border-radius:7px;background:transparent;padding:10px 12px;text-align:left;color:#364052;font-size:13px;font-weight:650}.loan-more>div button:hover,.loan-more>div button:focus-visible{background:#f1f4ff;color:#3d52bb}.loan-more>div #deleteMode:hover{background:#fff0ef;color:#a93d34}.loans-page .table tr{border:1px solid #e4e7ee;border-radius:10px;box-shadow:0 2px 8px #2b33500c;min-height:260px}.loans-page .table tr:hover{box-shadow:0 13px 30px #29335918}.loans-page .table td:nth-child(2) a{color:#495bc2}.loans-page .table td:nth-child(3){font-weight:750;color:#252b38}.loans-page .table td:nth-child(5),.loans-page .table td:nth-child(6){border-color:var(--loan-line)}.loans-page .table td:nth-child(6) strong{color:#263daa}.loans-page .table td:nth-child(8) a{color:#5266d8;font-weight:750}.loans-page .pagination button{border-radius:8px}.loan-list-view .table-wrap{overflow-x:auto}.loan-list-view .table tbody{display:block;min-width:840px}.loan-list-view .table tr{display:grid;grid-template-columns:130px minmax(170px,1fr) 130px 130px 135px 110px 66px;gap:12px;align-items:center;min-height:82px;margin-bottom:8px;padding:14px 18px;box-shadow:none}.loan-list-view .table td:nth-child(2){grid-column:1}.loan-list-view .table td:nth-child(3){grid-column:2;margin:0;font-size:14px}.loan-list-view .table td:nth-child(4){grid-column:3;margin:0}.loan-list-view .table td:nth-child(5),.loan-list-view .table td:nth-child(6){display:block;margin:0;padding:0;border:0;text-align:left}.loan-list-view .table td:nth-child(5):before,.loan-list-view .table td:nth-child(6):before{display:block;margin-bottom:5px}.loan-list-view .table td:nth-child(7){position:static;grid-column:6}.loan-list-view .table td:nth-child(8){grid-column:7;margin:0;padding:0}.loan-list-view .table td.select-column:not(.hide){grid-column:1/-1}.loan-list-view .table tr:hover{transform:none;background:#f6f8ff}@media(max-width:650px){.loans-page{padding:16px;margin:-8px -8px 0}.loan-head-actions{width:100%;justify-content:space-between}.loan-view-switch button span{display:none}.loan-list-view .table-wrap{margin:0 -16px;padding:0 16px}.loans-page .list-controls{gap:10px}}
 
 .loans-page .list-controls{position:relative;z-index:12}.loans-page .loan-custom-select{position:relative;width:100%}.loans-page .loan-custom-select.open{z-index:40}.loans-page .loan-native-select{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;clip-path:inset(50%);opacity:0;pointer-events:none}.loans-page .loan-select-trigger{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;padding:0 13px;border:1px solid #dce2eb;border-radius:9px;background:#fff;color:#303849;text-align:left;font-size:13px;font-weight:650;box-shadow:0 1px 2px #23314a0b;transition:border-color .14s ease,background .14s ease,box-shadow .14s ease}.loans-page .loan-select-trigger:hover{border-color:#9eb5d7;background:#fbfcff}.loans-page .loan-custom-select.open .loan-select-trigger{border-color:#7398ce;box-shadow:0 0 0 3px #e9f1fc}.loans-page .loan-select-trigger:focus-visible,.loans-page .loan-select-option:focus-visible{outline:2px solid #3971be;outline-offset:2px}.loans-page .loan-select-chevron{flex:none;color:#728198;font-size:19px;line-height:1;transition:transform .14s ease}.loans-page .loan-custom-select.open .loan-select-chevron{transform:rotate(180deg)}.loans-page .loan-select-menu{display:none;position:absolute;top:calc(100% + 8px);left:0;width:max(100%,225px);max-width:calc(100vw - 32px);max-height:270px;overflow:auto;padding:6px;border:1px solid #dfe5ee;border-radius:10px;background:#fff;box-shadow:0 18px 42px #26355225,0 2px 8px #2635520e}.loans-page .loan-custom-select.open .loan-select-menu{display:grid;gap:2px}.loans-page .loan-select-option{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:40px;padding:9px 10px;border:0;border-radius:7px;background:transparent;color:#374253;text-align:left;font-size:13px;font-weight:600}.loans-page .loan-select-option:hover,.loans-page .loan-select-option:focus-visible{background:#edf4fd}.loans-page .loan-select-option[aria-selected=true]{background:#eaf2fe;color:#245da9;font-weight:750}.loans-page .loan-select-option[aria-selected=true]:after{content:'✓';font-size:15px;color:#2d67b5}@media(prefers-reduced-motion:reduce){.loans-page .loan-select-trigger,.loans-page .loan-select-chevron{transition:none}}
 
@@ -1456,12 +1555,12 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 
 /* Loan details */
 .loan-detail-page{font-family:'Open Sans',sans-serif;color:#1f2924;max-width:1400px;margin:0 auto}
-.loan-detail-hero{display:grid;grid-template-columns:minmax(220px,.7fr) minmax(550px,1.3fr);gap:24px;align-items:center;background:#fff;border:1px solid #dbe2dc;border-radius:12px;padding:28px 32px;margin-bottom:18px;box-shadow:0 4px 18px #16342608}
+.loan-detail-hero{display:grid;grid-template-columns:minmax(220px,.7fr) minmax(550px,1.3fr);gap:24px;align-items:center;background:#fff;border:1px solid #b5c4be;border-radius:12px;padding:28px 32px;margin-bottom:18px;box-shadow:0 4px 18px #16342618}
 .loan-detail-identity h1{font-family:inherit;font-size:clamp(25px,2.6vw,38px);letter-spacing:-.045em;line-height:1.12;overflow-wrap:break-word}
 .loan-detail-meta{display:flex;flex-wrap:wrap;align-items:center;gap:7px 14px;margin-top:12px;color:#69766d;font-size:12px}
 .loan-detail-meta .pill{font-size:11px}
-.loan-detail-terms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid #dbe2dc;border-radius:9px;overflow:hidden}
-.loan-detail-terms>div{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border-left:1px solid #dbe2dc}
+.loan-detail-terms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid #b5c4be;border-radius:9px;overflow:hidden}
+.loan-detail-terms>div{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border-left:1px solid #b5c4be}
 .loan-detail-terms>div:first-child{border-left:0}
 .loan-detail-terms span,.loan-detail-overview span{font-size:11px;font-weight:650;color:#79877d}
 .loan-detail-terms strong{font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -1469,14 +1568,14 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .loan-detail-actions{grid-column:1/-1;display:flex;justify-content:flex-end;align-items:center;gap:10px;border-top:1px solid #eef0eb;padding-top:14px}
 .loan-detail-actions .status-action-wrap{margin-right:auto}
 .loan-detail-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 18px}
-.loan-detail-overview>div{display:flex;flex-direction:column;gap:12px;min-width:0;background:#fff;border:1px solid #dbe2dc;border-radius:10px;padding:19px 22px}
+.loan-detail-overview>div{display:flex;flex-direction:column;gap:12px;min-width:0;background:#fff;border:1px solid #b5c4be;border-radius:10px;padding:19px 22px;box-shadow:0 2px 8px #16342610}
 .loan-detail-overview strong{font-size:clamp(20px,2.2vw,30px);letter-spacing:-.04em;white-space:nowrap;color:#19543b;font-variant-numeric:tabular-nums}
-.loan-detail-section{background:#fff;border:1px solid #dbe2dc;border-radius:11px;margin-bottom:18px;overflow:hidden}
+.loan-detail-section{background:#fff;border:1px solid #b5c4be;border-radius:11px;margin-bottom:18px;overflow:hidden;box-shadow:0 2px 8px #16342610}
 .loan-detail-section-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 22px}
 .loan-detail-section-head h2{font-family:inherit;font-size:18px;letter-spacing:-.025em;margin:0}
 .loan-detail-section-head span{font-size:12px;color:#79877d}
 .loan-detail-section-actions{display:flex;align-items:center;gap:10px}
-#toggle-installments,#toggle-account-info{border:1px solid #dbe2dc;border-radius:7px;background:#fff;color:#234e39;min-height:34px;padding:6px 12px;font-size:13px;font-weight:700}
+#toggle-installments,#toggle-account-info{border:1px solid #b5c4be;border-radius:7px;background:#fff;color:#234e39;min-height:34px;padding:6px 12px;font-size:13px;font-weight:700}
 #toggle-installments{font-size:20px;width:36px;padding:0;line-height:1}
 #toggle-installments[aria-expanded=false]{transform:rotate(-90deg)}
 .loan-detail-installments{min-width:650px}
@@ -1501,7 +1600,7 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .loan-detail-page{--ld-investor-1:#2f78b7;--ld-investor-2:#eb9434;--ld-investor-3:#2b8d66;--ld-investor-4:#bc6391;--ld-investor-5:#8370ba;--ld-investor-6:#bb6940}
 .loan-detail-page :is(a,button,input,select):focus-visible{outline:2px solid #237247;outline-offset:2px}
 @media(max-width:1100px){.loan-detail-hero{grid-template-columns:1fr}.loan-detail-terms{grid-column:1}.loan-detail-actions{grid-column:1}}
-@media(max-width:700px){.loan-detail-hero{padding:19px}.loan-detail-terms{grid-template-columns:repeat(2,minmax(0,1fr))}.loan-detail-terms>div:nth-child(3){border-left:0;border-top:1px solid #dbe2dc}.loan-detail-terms>div:nth-child(4){border-top:1px solid #dbe2dc}.loan-detail-overview{grid-template-columns:1fr}.loan-detail-charts{grid-template-columns:1fr}.loan-detail-actions,.loan-detail-section-head{flex-wrap:wrap}.loan-detail-overview strong{font-size:24px}}
+@media(max-width:700px){.loan-detail-hero{padding:19px}.loan-detail-terms{grid-template-columns:repeat(2,minmax(0,1fr))}.loan-detail-terms>div:nth-child(3){border-left:0;border-top:1px solid #b5c4be}.loan-detail-terms>div:nth-child(4){border-top:1px solid #b5c4be}.loan-detail-overview{grid-template-columns:1fr}.loan-detail-charts{grid-template-columns:1fr}.loan-detail-actions,.loan-detail-section-head{flex-wrap:wrap}.loan-detail-overview strong{font-size:24px}}
 
 .external-manager-field{grid-column:1/-1}
 .manager-choices{display:flex;flex-wrap:wrap;gap:10px;margin:7px 0 10px}
@@ -1522,18 +1621,18 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .loan-list-view .table td:nth-child(5),.loan-list-view .table td:nth-child(6){display:none}
 .loan-list-view .table td:nth-child(7){grid-column:3}
 
-.cash-highlight{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:20px 0;padding:24px 28px;background:#fff;border:1px solid #dfe5ee;border-left:5px solid #546de6;border-radius:10px;box-shadow:0 2px 10px #25335d0a}
+.cash-highlight{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:20px 0;padding:24px 28px;background:#fff;border:1px solid #b8c8dc;border-left:5px solid #546de6;border-radius:10px;box-shadow:0 2px 10px #25335d18}
 .cash-highlight>div{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
 .cash-highlight span{color:#617084;font-size:12px;font-weight:700}
 .cash-highlight strong{color:#202b3e;font-size:clamp(28px,3vw,40px);font-weight:700;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .cash-highlight small{color:#758193;font-size:12px}
-.cash-form{margin:0 0 20px;padding:24px 28px;background:#fff;border:1px solid #dfe5ee;border-radius:10px}
+.cash-form{margin:0 0 20px;padding:24px 28px;background:#fff;border:1px solid #b8c8dc;border-radius:10px;box-shadow:0 2px 8px #25335d10}
 .cash-form .card-head{margin-bottom:14px}
 .cash-form .form-grid{align-items:end}
 .cash-form .field.full{grid-column:1/-1}
 .cash-form #openingPartnerRows{display:grid;gap:8px;margin:8px 0}
 .cash-form .partner-row{display:grid;grid-template-columns:minmax(180px,1fr) minmax(160px,1fr) auto;align-items:center;gap:8px;margin:0}
-.cash-activity{margin-bottom:22px;background:#fff;border:1px solid #dfe5ee;border-radius:10px}
+.cash-activity{margin-bottom:22px;background:#fff;border:1px solid #b8c8dc;border-radius:10px;box-shadow:0 2px 8px #25335d10}
 .cash-activity .card-head{gap:16px;flex-wrap:wrap}
 .cash-activity .card-head .inline{display:flex;gap:8px;flex-wrap:wrap}
 .cash-activity input,.cash-activity select{min-height:38px;padding:7px 11px;border:1px solid #d9e0e9;border-radius:7px;background:#fff;color:#253248}
