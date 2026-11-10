@@ -303,6 +303,26 @@ export async function deleteParty(id:string,actor:string) {
   return {id,ok:true};
 }
 
+export async function listContacts(borrowerId:string) {
+  return await all(db,'SELECT * FROM borrower_contacts WHERE borrower_id=? ORDER BY sort_order',borrowerId);
+}
+
+export async function saveContacts(borrowerId:string,contacts:{label:string;phoneNumber:string;isPrimary?:boolean}[],actor:string) {
+  const rows=contacts.map(c=>({label:String(c.label||'').trim(),phoneNumber:String(c.phoneNumber||'').trim(),isPrimary:!!c.isPrimary})).filter(c=>{
+    if(!c.label&&!c.phoneNumber)return false;
+    if(!c.label||!c.phoneNumber)fail('Each phone number needs both a label and a number.');
+    return true;
+  });
+  const markedIndex=rows.findIndex(c=>c.isPrimary);
+  rows.forEach((c,i)=>{c.isPrimary=markedIndex===-1?i===0:i===markedIndex;});
+  const stamp=now();
+  await transaction(db,async()=>{
+    await run(db,'DELETE FROM borrower_contacts WHERE borrower_id=?',borrowerId);
+    for(const [i,c] of rows.entries())await run(db,'INSERT INTO borrower_contacts (id,borrower_id,label,phone_number,is_primary,sort_order,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',uuid(),borrowerId,str(c.label,'a label for the phone number',60),str(c.phoneNumber,'a phone number',30),c.isPrimary,i,stamp,stamp);
+  });
+  await audit(actor,'party',borrowerId,'contacts_updated');
+}
+
 export async function recordReceipt(data:any,accountId:string,actor:string) {
   const account=await one(db,'SELECT * FROM accounts WHERE id=?',accountId);if(!account)fail('Loan not found.',404);
   const amount=money(data.amount);if(amount<=0n)fail('Receipt must be positive.');

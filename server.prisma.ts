@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './src/prisma-db.ts';
-import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord } from './src/service.prisma.ts';
+import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts } from './src/service.prisma.ts';
 import { makePdf } from './src/pdf.ts';
 import { chequeDepositPdf } from './src/cheque-pdf.ts';
 import { externalManagerRules } from './src/external-managers.ts';
@@ -166,7 +166,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     const registered=await all(db,"SELECT id,name FROM parties WHERE active=true AND roles ILIKE '%MANAGER%' AND id IN (?,?)",...rules.map(rule=>rule.id));
     return respond(res,200,rules.flatMap(rule=>{const party=registered.find(row=>row.id===rule.id);return party?[{...rule,name:party.name}]:[];}));
   }
-  if(req.method==='GET'&&path==='/api/parties')return respond(res,200,await cachedQuery('parties',()=>all(db,`SELECT p.*,o.name organization_name,(SELECT COUNT(*) FROM accounts a WHERE a.borrower_id=p.id OR a.manager_id=p.id OR EXISTS(SELECT 1 FROM contributions c WHERE c.account_id=a.id AND c.party_id=p.id) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=p.id)) loan_count,(SELECT COUNT(*) FROM cheques c2 JOIN accounts a2 ON a2.id=c2.account_id WHERE c2.status='BOUNCED' AND (a2.borrower_id=p.id OR EXISTS(SELECT 1 FROM parties m WHERE m.id=a2.borrower_id AND m.organization_id=p.id))) bounced_cheque_count FROM parties p LEFT JOIN parties o ON o.id=p.organization_id ORDER BY p.name`)));
+  if(req.method==='GET'&&path==='/api/parties')return respond(res,200,await cachedQuery('parties',()=>all(db,`SELECT p.*,o.name organization_name,(SELECT COUNT(*) FROM accounts a WHERE a.borrower_id=p.id OR a.manager_id=p.id OR EXISTS(SELECT 1 FROM contributions c WHERE c.account_id=a.id AND c.party_id=p.id) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=p.id)) loan_count,(SELECT COUNT(*) FROM cheques c2 JOIN accounts a2 ON a2.id=c2.account_id WHERE c2.status='BOUNCED' AND (a2.borrower_id=p.id OR EXISTS(SELECT 1 FROM parties m WHERE m.id=a2.borrower_id AND m.organization_id=p.id))) bounced_cheque_count,(SELECT phone_number FROM borrower_contacts bc WHERE bc.borrower_id=p.id AND bc.is_primary=true LIMIT 1) primary_phone FROM parties p LEFT JOIN parties o ON o.id=p.organization_id ORDER BY p.name`)));
   if(req.method==='POST'&&path==='/api/schedule/preview'){const data=await readBody(req);return respond(res,200,scheduleInput(data,money(data.face),true));}
   const party=path.match(/^\/api\/parties\/([a-f0-9-]+)$/);
   if(req.method==='GET'&&party){
@@ -174,7 +174,8 @@ async function handle(req:IncomingMessage,res:ServerResponse){
       const record=await one(db,'SELECT p.*,o.name organization_name FROM parties p LEFT JOIN parties o ON o.id=p.organization_id WHERE p.id=?',party[1]);
       if(!record)fail('Directory record not found.',404);
       const loans=await all(db,`SELECT a.id,a.reference,a.type,a.face_paise,a.status,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.account_id=a.id),0) collected_paise FROM accounts a WHERE a.borrower_id=? OR a.manager_id=? OR EXISTS(SELECT 1 FROM contributions c WHERE c.account_id=a.id AND c.party_id=?) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=?) ORDER BY a.created_at DESC`,party[1],party[1],party[1],party[1]);
-      return {record,loans};
+      const contacts=await listContacts(party[1]);
+      return {record,loans,contacts};
     }));
   }
   if(req.method==='POST'&&path==='/api/parties'){
@@ -184,6 +185,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
       const organizationId=data.organizationId||null;
       if(organizationId){const org=await one(db,"SELECT id FROM parties WHERE id=? AND kind='ORGANIZATION' AND active=true",organizationId);if(!org)fail('Choose an active organisation.');}
       await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,address,contact_name,active,organization_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)',id,name,kind,optional(data.roles,100),optional(data.phone,50),optional(data.notes),now(),optional(data.address,500),optional(data.contactName,120),true,organizationId);
+      if(data.contacts!==undefined)await saveContacts(id,data.contacts,actor);
       await audit(actor,'party',id,'created',name);
       invalidateCache();
       return{id};
@@ -196,6 +198,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
       if(organizationId){if(organizationId===party[1])fail('An organisation cannot link to itself.');const org=await one(db,"SELECT id FROM parties WHERE id=? AND kind='ORGANIZATION' AND active=true",organizationId);if(!org)fail('Choose an active organisation.');}
       if(name!==old.name&&!data.allowSameName&&await one(db,'SELECT id FROM parties WHERE lower(trim(name))=lower(trim(?)) AND kind=? AND id<>?',name,old.kind,party[1]))fail('A similar name already exists. Check the directory first.');
       await run(db,'UPDATE parties SET name=?,roles=?,phone=?,notes=?,address=?,contact_name=?,active=?,organization_id=? WHERE id=?',name,data.roles===undefined?old.roles:optional(data.roles,100),data.phone===undefined?old.phone:optional(data.phone,50),data.notes===undefined?old.notes:optional(data.notes),data.address===undefined?old.address:optional(data.address,500),data.contactName===undefined?old.contact_name:optional(data.contactName,120),data.active===undefined?old.active:!!data.active,organizationId,party[1]);
+      if(data.contacts!==undefined)await saveContacts(party[1],data.contacts,actor);
       await audit(actor,'party',party[1],'updated',name);
       invalidateCache();
       return{id:party[1]};
