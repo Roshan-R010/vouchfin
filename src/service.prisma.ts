@@ -41,11 +41,14 @@ export async function createAccount(data:any,actor:string) {
   const [whole,fraction='']=rate.split('.');
   const rawLoan=calculateLoan(face,BigInt(whole+fraction),10n**BigInt(fraction.length),'half-up');
   const type=data.type,partners=Array.isArray(data.partners)?data.partners:[];
-  const commissionText=data.commissionPercent!==undefined&&data.commissionPercent!==null&&String(data.commissionPercent).trim()!==''?str(data.commissionPercent,'the mediator commission',20):'';
-  if(commissionText&&!/^\d{1,2}(\.\d{1,4})?$/.test(commissionText))fail('Mediator commission must be a valid percentage below 100%.');
-  if(commissionText&&type!=='SOLO_SELF_MANAGED')fail('Mediator commission is currently supported for Ayyappan Solo loans only.');
-  const [cWhole,cFraction='']=(commissionText||'0').split('.');
-  const commissionResult=(()=>{try{return applyMediatorCommission(rawLoan,BigInt(cWhole+cFraction),10n**BigInt(cFraction.length),'half-up');}catch(e:any){return fail(e.message);}})();
+  const commissionRaw=data.commissionPercent!==undefined&&data.commissionPercent!==null&&String(data.commissionPercent).trim()!==''?str(data.commissionPercent,'the mediator commission',20):'';
+  if(commissionRaw&&!/^\d{1,2}(\.\d{1,4})?$/.test(commissionRaw))fail('Mediator commission must be a valid percentage below 100%.');
+  const [cWhole,cFraction='']=(commissionRaw||'0').split('.');
+  const cNumerator=BigInt(cWhole+cFraction),cDenominator=10n**BigInt(cFraction.length);
+  const hasCommission=cNumerator>0n; // a literal "0"/"0.00" normalizes to "no commission", same as blank
+  if(hasCommission&&type!=='SOLO_SELF_MANAGED')fail('Mediator commission is currently supported for Ayyappan Solo loans only.');
+  const commissionText=hasCommission?commissionRaw:'';
+  const commissionResult=(()=>{try{return applyMediatorCommission(rawLoan,cNumerator,cDenominator,'half-up');}catch(e:any){return fail(e.message);}})();
   const loan=commissionResult.effectiveLoan,commissionPaise=commissionResult.commission;
   const managerRule=type==='EXTERNAL'?externalManagerRule(data.managerId):undefined;
   if(type==='EXTERNAL'&&!managerRule)fail('Select Ganesh or True Finance in Through.');
@@ -140,10 +143,10 @@ export async function updateAccount(id:string,data:any,actor:string) {
     if(!/^\d{1,2}(\.\d{1,4})?$/.test(rate))fail('Rate must be below 100%.');
   }
 
-  let commissionText=existing.commission_percent||'';
+  let commissionRaw=existing.commission_percent||'';
   if(data.commissionPercent!==undefined){
-    commissionText=data.commissionPercent!==null&&String(data.commissionPercent).trim()!==''?str(data.commissionPercent,'the mediator commission',20):'';
-    if(commissionText&&!/^\d{1,2}(\.\d{1,4})?$/.test(commissionText))fail('Mediator commission must be a valid percentage below 100%.');
+    commissionRaw=data.commissionPercent!==null&&String(data.commissionPercent).trim()!==''?str(data.commissionPercent,'the mediator commission',20):'';
+    if(commissionRaw&&!/^\d{1,2}(\.\d{1,4})?$/.test(commissionRaw))fail('Mediator commission must be a valid percentage below 100%.');
   }
 
   let status=existing.status;
@@ -154,7 +157,7 @@ export async function updateAccount(id:string,data:any,actor:string) {
 
   const isChangingFace=data.face!==undefined&&money(data.face)!==BigInt(existing.face_paise);
   const isChangingRate=rate!==existing.rate_text;
-  const isChangingCommission=commissionText!==(existing.commission_percent||'');
+  const isChangingCommission=commissionRaw!==(existing.commission_percent||'');
   const isChangingSchedule=!!data.schedule;
   const isChangingContributors=data.partners!==undefined||data.basis!==undefined;
   const priorCash=await loanCashChoices(id,actor);
@@ -172,9 +175,12 @@ export async function updateAccount(id:string,data:any,actor:string) {
     const [whole,fraction='']=rate.split('.');
     const rawLoan=calculateLoan(face,BigInt(whole+fraction),10n**BigInt(fraction.length),'half-up');
     const type=existing.type,arrangement=existing.arrangement;
-    if(commissionText&&type!=='SOLO_SELF_MANAGED')fail('Mediator commission is currently supported for Ayyappan Solo loans only.');
-    const [cWhole,cFraction='']=(commissionText||'0').split('.');
-    const commissionResult=(()=>{try{return applyMediatorCommission(rawLoan,BigInt(cWhole+cFraction),10n**BigInt(cFraction.length),'half-up');}catch(e:any){return fail(e.message);}})();
+    const [cWhole,cFraction='']=(commissionRaw||'0').split('.');
+    const cNumerator=BigInt(cWhole+cFraction),cDenominator=10n**BigInt(cFraction.length);
+    const hasCommission=cNumerator>0n;
+    if(hasCommission&&type!=='SOLO_SELF_MANAGED')fail('Mediator commission is currently supported for Ayyappan Solo loans only.');
+    const commissionText=hasCommission?commissionRaw:'';
+    const commissionResult=(()=>{try{return applyMediatorCommission(rawLoan,cNumerator,cDenominator,'half-up');}catch(e:any){return fail(e.message);}})();
     const loan=commissionResult.effectiveLoan,commissionPaise=commissionResult.commission;
     const oldContribs=await all(db,'SELECT * FROM contributions WHERE account_id=?',id);
     const basis=data.basis==='NET_CASH'?'NET_CASH':(oldContribs[0]?.input_basis||'FACE_SHARE');
