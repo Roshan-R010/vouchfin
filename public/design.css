@@ -1556,6 +1556,10 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 /* Loan details */
 .loan-detail-page{font-family:'Open Sans',sans-serif;color:#1f2924;max-width:1400px;margin:0 auto}
 .loan-detail-hero{display:grid;grid-template-columns:minmax(220px,.7fr) minmax(550px,1.3fr);gap:24px;align-items:center;background:#fff;border:1px solid #b5c4be;border-radius:12px;padding:28px 32px;margin-bottom:18px;box-shadow:0 4px 18px #16342618}
+.loan-detail-commission{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:baseline;background:#fff;border:1px solid #b5c4be;border-radius:10px;padding:12px 20px;margin:-6px 0 18px;font-size:12px}
+.loan-detail-commission div{display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+.loan-detail-commission span{color:#79877d;font-size:11px}
+.loan-detail-commission strong{font-size:12px;color:#1b2520;font-weight:650;font-variant-numeric:tabular-nums}
 .loan-detail-identity h1{font-family:inherit;font-size:clamp(25px,2.6vw,38px);letter-spacing:-.045em;line-height:1.12;overflow-wrap:break-word}
 .loan-detail-meta{display:flex;flex-wrap:wrap;align-items:center;gap:7px 14px;margin-top:12px;color:#69766d;font-size:12px}
 .loan-detail-meta .pill{font-size:11px}
