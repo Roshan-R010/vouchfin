@@ -104,7 +104,8 @@ test('company names are borrowers and loan contacts are optional display details
       accountType: { value: 'solo', onchange: null },
       basis: { value: 'FACE_SHARE', onchange: null },
       face: { value: '1000000', oninput: null },
-      rate: { value: '10', oninput: null }
+      rate: { value: '10', oninput: null },
+      commissionPercent: { value: '', oninput: null }
     };
     return el;
   };
