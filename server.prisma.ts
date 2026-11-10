@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './src/prisma-db.ts';
-import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts } from './src/service.prisma.ts';
+import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile } from './src/service.prisma.ts';
 import { makePdf } from './src/pdf.ts';
 import { chequeDepositPdf } from './src/cheque-pdf.ts';
 import { externalManagerRules } from './src/external-managers.ts';
@@ -168,6 +168,8 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   }
   if(req.method==='GET'&&path==='/api/parties')return respond(res,200,await cachedQuery('parties',()=>all(db,`SELECT p.*,o.name organization_name,(SELECT COUNT(*) FROM accounts a WHERE a.borrower_id=p.id OR a.manager_id=p.id OR EXISTS(SELECT 1 FROM contributions c WHERE c.account_id=a.id AND c.party_id=p.id) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=p.id)) loan_count,(SELECT COUNT(*) FROM cheques c2 JOIN accounts a2 ON a2.id=c2.account_id WHERE c2.status='BOUNCED' AND (a2.borrower_id=p.id OR EXISTS(SELECT 1 FROM parties m WHERE m.id=a2.borrower_id AND m.organization_id=p.id))) bounced_cheque_count,(SELECT phone_number FROM borrower_contacts bc WHERE bc.borrower_id=p.id AND bc.is_primary=true LIMIT 1) primary_phone FROM parties p LEFT JOIN parties o ON o.id=p.organization_id ORDER BY p.name`)));
   if(req.method==='POST'&&path==='/api/schedule/preview'){const data=await readBody(req);return respond(res,200,scheduleInput(data,money(data.face),true));}
+  const profileRoute=path.match(/^\/api\/parties\/([a-f0-9-]+)\/profile$/);
+  if(req.method==='GET'&&profileRoute)return respond(res,200,await cachedQuery(`party-profile:${profileRoute[1]}`,()=>borrowerProfile(profileRoute[1])));
   const party=path.match(/^\/api\/parties\/([a-f0-9-]+)$/);
   if(req.method==='GET'&&party){
     return respond(res,200,await cachedQuery(`party:${party[1]}`,async()=>{

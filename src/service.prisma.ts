@@ -323,6 +323,20 @@ export async function saveContacts(borrowerId:string,contacts:{label:string;phon
   await audit(actor,'party',borrowerId,'contacts_updated');
 }
 
+export async function borrowerProfile(id:string) {
+  const record=await one(db,'SELECT p.*,o.name organization_name FROM parties p LEFT JOIN parties o ON o.id=p.organization_id WHERE p.id=?',id);
+  if(!record)fail('Directory record not found.',404);
+  const contacts=await listContacts(id);
+  const scope=`a.borrower_id=? OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=?)`;
+  const loans=await all(db,`SELECT a.id,a.reference,a.type,a.agreement_date,a.face_paise,a.status,a.manager_id,m.name manager_name,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.account_id=a.id),0) collected_paise FROM accounts a LEFT JOIN parties m ON m.id=a.manager_id WHERE ${scope} ORDER BY a.created_at DESC`,id,id);
+  const outstandingPaise=loans.filter(l=>l.type==='SOLO_SELF_MANAGED'||l.type==='JOINT_SELF_MANAGED').reduce((sum,l)=>sum+(l.face_paise-l.collected_paise),0);
+  const totalLoans=loans.length,activeLoans=loans.filter(l=>l.status==='ACTIVE').length;
+  const bounced=await one(db,`SELECT COUNT(*) count FROM cheques c JOIN accounts a ON a.id=c.account_id WHERE c.status='BOUNCED' AND (${scope})`,id,id);
+  const bounceHistory=await all(db,`SELECT a.id account_id,a.reference,c.amount_paise,c.result_confirmed_on bounce_date,br.status resolved_status FROM cheques c JOIN accounts a ON a.id=c.account_id LEFT JOIN bounce_reminders br ON br.cheque_id=c.id WHERE c.status='BOUNCED' AND (${scope}) ORDER BY c.result_confirmed_on DESC`,id,id);
+  const documents=await all(db,`SELECT d.id,d.account_id,a.reference account_reference,d.original_filename,d.category,d.mime_type,d.created_at FROM loan_documents d JOIN accounts a ON a.id=d.account_id WHERE ${scope} ORDER BY d.created_at DESC`,id,id);
+  return {record,contacts,overview:{totalLoans,activeLoans,outstandingPaise,bouncedChequeCount:bounced.count},loans,bounceHistory,documents};
+}
+
 export async function recordReceipt(data:any,accountId:string,actor:string) {
   const account=await one(db,'SELECT * FROM accounts WHERE id=?',accountId);if(!account)fail('Loan not found.',404);
   const amount=money(data.amount);if(amount<=0n)fail('Receipt must be positive.');
