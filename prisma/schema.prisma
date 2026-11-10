@@ -55,6 +55,8 @@ model accounts {
   interest_paise BigInt
   net_paise BigInt
   rate_text String
+  commission_percent String?
+  commission_paise BigInt @default(0)
   rounding_policy String
   agreement_date String
   funded_date String?
