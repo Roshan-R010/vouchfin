@@ -208,7 +208,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
       return result;
     }));
   }
-  if(req.method==='GET'&&path==='/api/accounts')return respond(res,200,await cachedQuery('accounts',()=>all(db,`SELECT a.id,a.reference,a.type,a.arrangement,a.face_paise,a.interest_paise,a.net_paise,a.funded_date,a.status,a.agreement_date,a.rate_text,a.notes,a.borrower_id,a.manager_id,a.contact_name,
+  if(req.method==='GET'&&path==='/api/accounts')return respond(res,200,await cachedQuery('accounts',()=>all(db,`SELECT a.id,a.reference,a.type,a.arrangement,a.face_paise,a.interest_paise,a.net_paise,a.commission_percent,a.commission_paise,a.funded_date,a.status,a.agreement_date,a.rate_text,a.notes,a.borrower_id,a.manager_id,a.contact_name,
     CASE WHEN b.kind = 'PERSON' THEN b.name ELSE '' END AS borrower_person_name,
     CASE WHEN b.kind = 'ORGANIZATION' THEN b.name ELSE o.name END AS organization_name,
     COALESCE(o.name,b.name) borrower_name,

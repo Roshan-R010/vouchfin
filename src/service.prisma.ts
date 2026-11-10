@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { one, all, run, transaction } from './prisma-db.ts';
-import { calculateLoan, contributions, allocate } from './domain/money.ts';
+import { calculateLoan, contributions, allocate, applyMediatorCommission } from './domain/money.ts';
 import { classifyAccount } from './domain/accounts.ts';
 import { scheduleByAmount, scheduleByCount, manualSchedule, scheduleDates } from './domain/schedule.ts';
 import { externalManagerRule } from './external-managers.ts';
@@ -39,8 +39,14 @@ export async function createAccount(data:any,actor:string) {
   const face=money(data.face),rate=str(data.rate,'the interest rate',20);
   if(!/^\d{1,2}(\.\d{1,4})?$/.test(rate))fail('Rate must be below 100%.');
   const [whole,fraction='']=rate.split('.');
-  const loan=calculateLoan(face,BigInt(whole+fraction),10n**BigInt(fraction.length),'half-up');
+  const rawLoan=calculateLoan(face,BigInt(whole+fraction),10n**BigInt(fraction.length),'half-up');
   const type=data.type,partners=Array.isArray(data.partners)?data.partners:[];
+  const commissionText=data.commissionPercent!==undefined&&data.commissionPercent!==null&&String(data.commissionPercent).trim()!==''?str(data.commissionPercent,'the mediator commission',20):'';
+  if(commissionText&&!/^\d{1,2}(\.\d{1,4})?$/.test(commissionText))fail('Mediator commission must be a valid percentage below 100%.');
+  if(commissionText&&type!=='SOLO_SELF_MANAGED')fail('Mediator commission is currently supported for Ayyappan Solo loans only.');
+  const [cWhole,cFraction='']=(commissionText||'0').split('.');
+  const commissionResult=(()=>{try{return applyMediatorCommission(rawLoan,BigInt(cWhole+cFraction),10n**BigInt(cFraction.length),'half-up');}catch(e:any){return fail(e.message);}})();
+  const loan=commissionResult.effectiveLoan,commissionPaise=commissionResult.commission;
   const managerRule=type==='EXTERNAL'?externalManagerRule(data.managerId):undefined;
   if(type==='EXTERNAL'&&!managerRule)fail('Select Ganesh or True Finance in Through.');
   const arrangement=managerRule?.arrangement||data.arrangement;
@@ -68,7 +74,7 @@ export async function createAccount(data:any,actor:string) {
   const dateRefs=await all(db,'SELECT reference FROM accounts WHERE reference LIKE ?',`LN${month}${dayNumber}-%`);
   const sequence=Math.max(Number(dateCount.total),...dateRefs.map(row=>Number(row.reference.match(/-(\d+)$/)?.[1]||0)))+1;
   const id=uuid(),reference=`LN${month}${dayNumber}-${sequence}`,stamp=now();
-  await run(db,'INSERT INTO accounts (id,reference,type,arrangement,borrower_id,manager_id,face_paise,interest_paise,net_paise,rate_text,rounding_policy,agreement_date,funded_date,status,notes,created_at,updated_at,contact_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,reference,type,arrangement,data.borrowerId||null,data.managerId||null,num(face),num(loan.interest),num(loan.netCash),rate,'half-up',agreementDate,null,'ACTIVE',optional(data.notes),stamp,stamp,optional(data.contactName,120));
+  await run(db,'INSERT INTO accounts (id,reference,type,arrangement,borrower_id,manager_id,face_paise,interest_paise,net_paise,rate_text,commission_percent,commission_paise,rounding_policy,agreement_date,funded_date,status,notes,created_at,updated_at,contact_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,reference,type,arrangement,data.borrowerId||null,data.managerId||null,num(face),num(loan.interest),num(loan.netCash),rate,commissionText||null,num(commissionPaise),'half-up',agreementDate,null,'ACTIVE',optional(data.notes),stamp,stamp,optional(data.contactName,120));
   for(const s of splits)await run(db,'INSERT INTO contributions VALUES (?,?,?,?,?,?,?,?)',uuid(),id,s.id,basis,num(entries.find(x=>x.id===s.id)!.amount),num(s.face),num(s.netCash),num(s.expectedProfit));
   for(const [i,row] of installments.entries()){const installmentId=uuid();await run(db,'INSERT INTO installments VALUES (?,?,?,?,?,?)',installmentId,id,i+1,row.date,row.amount,row.overridden?1:0);if(type==='SOLO_SELF_MANAGED'||type==='JOINT_SELF_MANAGED')await run(db,'INSERT INTO cheques (id,account_id,installment_id,scheduled_date,amount_paise,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',uuid(),id,installmentId,row.date,row.amount,'PENDING',stamp,stamp);}
   await postLoanCash(id,actor,data);
@@ -134,6 +140,12 @@ export async function updateAccount(id:string,data:any,actor:string) {
     if(!/^\d{1,2}(\.\d{1,4})?$/.test(rate))fail('Rate must be below 100%.');
   }
 
+  let commissionText=existing.commission_percent||'';
+  if(data.commissionPercent!==undefined){
+    commissionText=data.commissionPercent!==null&&String(data.commissionPercent).trim()!==''?str(data.commissionPercent,'the mediator commission',20):'';
+    if(commissionText&&!/^\d{1,2}(\.\d{1,4})?$/.test(commissionText))fail('Mediator commission must be a valid percentage below 100%.');
+  }
+
   let status=existing.status;
   if(data.status!==undefined){
     const valid:Record<string,string>={ACTIVE:'ACTIVE',COMPLETED:'COMPLETED',DEFAULTED:'DEFAULTED',STOPPED_PAYING:'DEFAULTED'};
@@ -142,6 +154,7 @@ export async function updateAccount(id:string,data:any,actor:string) {
 
   const isChangingFace=data.face!==undefined&&money(data.face)!==BigInt(existing.face_paise);
   const isChangingRate=rate!==existing.rate_text;
+  const isChangingCommission=commissionText!==(existing.commission_percent||'');
   const isChangingSchedule=!!data.schedule;
   const isChangingContributors=data.partners!==undefined||data.basis!==undefined;
   const priorCash=await loanCashChoices(id,actor);
@@ -149,16 +162,20 @@ export async function updateAccount(id:string,data:any,actor:string) {
     (data.partnerCustody!==undefined&&JSON.stringify(data.partnerCustody)!==JSON.stringify(priorCash.partnerCustody));
   const isChangingDate=agreementDate!==existing.agreement_date;
 
-  if(isChangingFace||isChangingRate||isChangingSchedule||isChangingContributors||isChangingCash||isChangingDate){
+  if(isChangingFace||isChangingRate||isChangingCommission||isChangingSchedule||isChangingContributors||isChangingCash||isChangingDate){
     if(hasActiveReceipts){
       fail('Cannot edit financial terms or schedule because payments have already been recorded. Reverse payments first.');
     }
     if(await one(db,'SELECT id FROM distributions WHERE account_id=? LIMIT 1',id))fail('Contributor allocations cannot be edited after a distribution is recorded.');
-    if((isChangingFace||isChangingRate||isChangingSchedule)&&await one(db,"SELECT id FROM cheques WHERE account_id=? AND status<>'PENDING' LIMIT 1",id))fail('Financial terms or schedule cannot be edited after a cheque result is confirmed.');
+    if((isChangingFace||isChangingRate||isChangingCommission||isChangingSchedule)&&await one(db,"SELECT id FROM cheques WHERE account_id=? AND status<>'PENDING' LIMIT 1",id))fail('Financial terms or schedule cannot be edited after a cheque result is confirmed.');
     const face=data.face!==undefined?money(data.face):BigInt(existing.face_paise);
     const [whole,fraction='']=rate.split('.');
-    const loan=calculateLoan(face,BigInt(whole+fraction),10n**BigInt(fraction.length),'half-up');
+    const rawLoan=calculateLoan(face,BigInt(whole+fraction),10n**BigInt(fraction.length),'half-up');
     const type=existing.type,arrangement=existing.arrangement;
+    if(commissionText&&type!=='SOLO_SELF_MANAGED')fail('Mediator commission is currently supported for Ayyappan Solo loans only.');
+    const [cWhole,cFraction='']=(commissionText||'0').split('.');
+    const commissionResult=(()=>{try{return applyMediatorCommission(rawLoan,BigInt(cWhole+cFraction),10n**BigInt(cFraction.length),'half-up');}catch(e:any){return fail(e.message);}})();
+    const loan=commissionResult.effectiveLoan,commissionPaise=commissionResult.commission;
     const oldContribs=await all(db,'SELECT * FROM contributions WHERE account_id=?',id);
     const basis=data.basis==='NET_CASH'?'NET_CASH':(oldContribs[0]?.input_basis||'FACE_SHARE');
     const expected=basis==='NET_CASH'?loan.netCash:loan.face;
@@ -208,8 +225,8 @@ export async function updateAccount(id:string,data:any,actor:string) {
 
     await reverseCashSource(id,actor);
 
-    await run(db,'UPDATE accounts SET borrower_id=?,manager_id=?,face_paise=?,interest_paise=?,net_paise=?,rate_text=?,agreement_date=?,status=?,notes=?,updated_at=?,contact_name=? WHERE id=?',
-      borrowerId,managerId,num(face),num(loan.interest),num(loan.netCash),rate,agreementDate,status,notes,stamp,contactName,id);
+    await run(db,'UPDATE accounts SET borrower_id=?,manager_id=?,face_paise=?,interest_paise=?,net_paise=?,rate_text=?,commission_percent=?,commission_paise=?,agreement_date=?,status=?,notes=?,updated_at=?,contact_name=? WHERE id=?',
+      borrowerId,managerId,num(face),num(loan.interest),num(loan.netCash),rate,commissionText||null,num(commissionPaise),agreementDate,status,notes,stamp,contactName,id);
 
     await run(db,'DELETE FROM contributions WHERE account_id=?',id);
     for(const s of splits){
