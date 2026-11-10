@@ -79,6 +79,7 @@ test('loan type multi-select categories and status filter with completed and def
     getAttribute(attr: string) { return (this as any)[attr]; },
     closest(sel: string) { return this; },
     querySelector(sel: string) { const key=id+' '+sel; if(!elementMap.has(key))elementMap.set(key,createElement(key)); return elementMap.get(key); },
+    querySelectorAll(sel: string) { return []; },
     focus() {},
     append(...children: any[]) { (this as any).children=((this as any).children||[]).concat(children); },
     replaceChildren() {}
