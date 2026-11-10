@@ -16,6 +16,18 @@ export function calculateLoan(face: bigint, rateNumerator: bigint, rateDenominat
   return { face, interest, netCash: face - interest, expectedGrossProfit: interest };
 }
 
+/** Splits a loan's interest into mediator commission (paid in cash alongside disbursement) and
+ * Ayyappan's net retained profit (raw interest minus commission paid once in cash, minus commission
+ * lost a second time as no-longer-collectible interest). Returns an effectiveLoan with the same shape
+ * calculateLoan produces, so existing contributions()/cash code needs no changes to consume it. */
+export function applyMediatorCommission(loan: ReturnType<typeof calculateLoan>, commissionNumerator: bigint, commissionDenominator: bigint, rounding: Rounding) {
+  if (commissionNumerator < 0n || commissionDenominator <= 0n || commissionNumerator >= 100n * commissionDenominator) throw new Error('Invalid commission percentage');
+  const commission = commissionNumerator > 0n ? calculateLoan(loan.face, commissionNumerator, commissionDenominator, rounding).interest : 0n;
+  const netRetained = loan.interest - 2n * commission;
+  if (netRetained < 0n) throw new Error('Mediator commission is too high — net expected profit would be negative.');
+  return { commission, effectiveLoan: { face: loan.face, interest: netRetained, netCash: loan.face - netRetained, expectedGrossProfit: netRetained } };
+}
+
 /** Largest remainder allocation with stable caller-supplied unique IDs for tie breaks. */
 export function allocate(total: bigint, shares: { id: string; weight: bigint }[]) {
   if (total < 0n || !shares.length || shares.some(s => !s.id || s.weight < 0n) || new Set(shares.map(s => s.id)).size !== shares.length) throw new Error('Invalid shares');

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateLoan, contributions, allocate } from '../src/domain/money.ts';
+import { calculateLoan, contributions, allocate, applyMediatorCommission } from '../src/domain/money.ts';
 import { manualSchedule, scheduleByCount, scheduleByAmount, scheduleDates } from '../src/domain/schedule.ts';
 
 test('server schedule validates custom amounts and edited totals', async () => {
@@ -49,4 +49,39 @@ test('schedule totals and date-only recurrence', () => {
   assert.deepEqual(scheduleDates('2026-11-13',3,7,5),['2026-11-13','2026-11-20','2026-11-27']);
   assert.deepEqual(scheduleDates('2026-11-13',3,10),['2026-11-13','2026-11-23','2026-12-03']);
   assert.throws(() => scheduleDates('2026-02-30',1,7));
+});
+
+test('applyMediatorCommission matches the confirmed 10L/11%/1% example', () => {
+  const loan = calculateLoan(100000000n, 11n, 1n, 'half-up');
+  const result = applyMediatorCommission(loan, 1n, 1n, 'half-up');
+  assert.equal(result.commission, 1000000n);
+  assert.equal(result.effectiveLoan.interest, 9000000n);
+  assert.equal(result.effectiveLoan.netCash, 91000000n);
+  assert.equal(result.effectiveLoan.face, 100000000n);
+});
+
+test('applyMediatorCommission matches the confirmed 20L/15%/2% example', () => {
+  const loan = calculateLoan(200000000n, 15n, 1n, 'half-up');
+  const result = applyMediatorCommission(loan, 2n, 1n, 'half-up');
+  assert.equal(result.commission, 4000000n);
+  assert.equal(result.effectiveLoan.interest, 22000000n);
+  assert.equal(result.effectiveLoan.netCash, 178000000n);
+});
+
+test('applyMediatorCommission with zero commission is identical to the base loan', () => {
+  const loan = calculateLoan(100000000n, 10n, 1n, 'half-up');
+  const result = applyMediatorCommission(loan, 0n, 1n, 'half-up');
+  assert.deepEqual(result.effectiveLoan, loan);
+  assert.equal(result.commission, 0n);
+});
+
+test('applyMediatorCommission handles a decimal commission percentage', () => {
+  const loan = calculateLoan(100000000n, 10n, 1n, 'half-up');
+  const result = applyMediatorCommission(loan, 15n, 10n, 'half-up'); // 1.5%
+  assert.equal(result.commission, 1500000n);
+});
+
+test('applyMediatorCommission rejects commission that would make net profit negative', () => {
+  const loan = calculateLoan(100000000n, 10n, 1n, 'half-up'); // interest = 10,000,000 paise
+  assert.throws(() => applyMediatorCommission(loan, 6n, 1n, 'half-up'), /too high/);
 });
