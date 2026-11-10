@@ -43,6 +43,19 @@ model parties {
   manager_accounts accounts[] @relation("Manager")
   contributions contributions[]
   bounce_reminders bounce_reminders[]
+  borrower_contacts borrower_contacts[]
+}
+model borrower_contacts {
+  id           String   @id @db.Uuid
+  borrower_id  String   @db.Uuid
+  label        String
+  phone_number String
+  is_primary   Boolean  @default(false)
+  sort_order   Int      @default(0)
+  created_at   String
+  updated_at   String
+  borrower     parties  @relation(fields: [borrower_id], references: [id])
+  @@index([borrower_id])
 }
 model accounts {
   id String @id @db.Uuid
