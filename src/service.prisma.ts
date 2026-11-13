@@ -586,6 +586,8 @@ export async function updateEmployeePermissions(id: string, allowedPages: string
 }
 
 export async function revokeEmployee(id: string): Promise<void> {
+  const target=await one(db,'SELECT role FROM users WHERE id=?',id);
+  if(target?.role==='ADMIN')fail('The admin account cannot be revoked.');
   await transaction(db,async()=>{
     await run(db,'UPDATE users SET revoked_at=? WHERE id=?',now(),id);
     await run(db,'DELETE FROM sessions WHERE user_id=?',id);

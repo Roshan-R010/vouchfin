@@ -76,6 +76,19 @@ test("revokeEmployee sets revoked_at and deletes that user's session rows", asyn
   await db.$disconnect();
 });
 
+test('revokeEmployee rejects a role=ADMIN target, preventing permanent lockout (Finding 4)', async () => {
+  const id = uuid();
+  await run(db, 'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)', id, 'admin-lockout-test-' + id, 'test-only', now(), 'ADMIN');
+  try {
+    await assert.rejects(revokeEmployee(id), /admin account cannot be revoked/i);
+    const row = await one(db, 'SELECT revoked_at FROM users WHERE id=?', id);
+    assert.equal(row.revoked_at, null, 'the ADMIN row must remain un-revoked');
+  } finally {
+    await cleanup(id);
+  }
+  await db.$disconnect();
+});
+
 async function seedSession(opts: { role: string; allowedPages?: string[]; allowedActions?: string[] }) {
   const id = uuid(), token = uuid(), csrf = uuid();
   await run(db, 'INSERT INTO users (id,username,password_hash,created_at,role,allowed_pages,allowed_actions) VALUES (?,?,?,?,?,?,?)', id, 'admin-route-test-' + id, 'test-only', now(), opts.role, opts.allowedPages || [], opts.allowedActions || []);

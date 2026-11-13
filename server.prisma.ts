@@ -136,7 +136,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(isConfigured===null){const u=await one(db,'SELECT id FROM users LIMIT 1');isConfigured=!!u;}
     if(!isConfigured)return respond(res,200,{setup:true});
     try{const user=await auth(req);return respond(res,200,{username:user.username,ownerId:user.user_id,csrf:user.csrf_token,role:user.role,allowedPages:user.allowed_pages,ownerPartyId:await getOwnerPartyId()});}
-    catch{return respond(res,200,{login:true});}
+    catch(e:any){if(e?.status===401||e?.status===403)return respond(res,200,{login:true});throw e;} // only "not signed in" collapses to the login screen; a real misconfiguration (e.g. no owner party flagged) must surface as its own error, not a silent, undiagnosable login loop
   }
   if(req.method==='POST'&&path==='/api/setup'){
     if(isConfigured||await one(db,'SELECT id FROM users LIMIT 1')){isConfigured=true;fail('Already configured.',403);}
@@ -145,7 +145,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(!isLocal&&(!setupToken||req.headers['x-setup-token']!==setupToken))fail('Initial setup is local-only.',403);
     const data=await readBody(req),username=str(data.username,'a username',80),password=str(data.password,'a password',200);
     if(password.length<12)fail('Use at least 12 characters for the password.');
-    const id=uuid();await transaction(db,async()=>{await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',id,'Ayyappan','PERSON','OWNER,INVESTOR','','',now());await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,username,passHash(password),now(),'ADMIN');await audit(id,'user',id,'created');});
+    const id=uuid();await transaction(db,async()=>{await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,'Ayyappan','PERSON','OWNER,INVESTOR','','',now(),true);await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,username,passHash(password),now(),'ADMIN');await audit(id,'user',id,'created');});
     isConfigured=true;invalidateCache();
     return respond(res,201,{ok:true});
   }
