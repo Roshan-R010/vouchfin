@@ -56,6 +56,7 @@ export function scheduleInput(data: any, face: bigint, required: boolean) {
 }
 
 export async function createAccount(data:any,actor:string) {
+  const ownerPartyId=await getOwnerPartyId();
   const face=money(data.face),rate=str(data.rate,'the interest rate',20);
   if(!/^\d{1,2}(\.\d{1,4})?$/.test(rate))fail('Rate must be below 100%.');
   const [whole,fraction='']=rate.split('.');
@@ -82,8 +83,8 @@ export async function createAccount(data:any,actor:string) {
   if(managerRule&&partnerEntries.some((entry:any)=>!managerRule.allowedContributorIds.includes(entry.id)))fail('This Through manager does not allow that contributor.');
   const remainder=expected-partnerEntries.reduce((n:bigint,p:any)=>n+p.amount,0n);
   if(remainder<=0n)fail('Ayyappan must have a positive contribution until zero-capital management is approved.');
-  const entries=[{id:actor,amount:remainder},...partnerEntries];
-  const scope=classifyAccount({type,arrangement,borrowerId:data.borrowerId||undefined,externalManagerId:data.managerId||undefined,ownerId:actor,contributorIds:entries.map(x=>x.id),hasSchedule:!!data.schedule});
+  const entries=[{id:ownerPartyId,amount:remainder},...partnerEntries];
+  const scope=classifyAccount({type,arrangement,borrowerId:data.borrowerId||undefined,externalManagerId:data.managerId||undefined,ownerId:ownerPartyId,contributorIds:entries.map(x=>x.id),hasSchedule:!!data.schedule});
   if(scope.scheduleRequired&&!data.schedule)fail('A schedule is required.');
   for(const entry of entries)if(!await one(db,"SELECT id FROM parties WHERE id=? AND active=true AND roles ILIKE '%INVESTOR%'",entry.id))fail('Select an active registered investor.');
   if(data.borrowerId&&!await one(db,"SELECT id FROM parties WHERE id=? AND active=true AND (roles ILIKE '%BORROWER%' OR kind='ORGANIZATION')",data.borrowerId))fail('Select an active registered borrower or organisation.');
@@ -130,6 +131,7 @@ export async function accountView(id:string) {
 }
 
 export async function updateAccount(id:string,data:any,actor:string) {
+  const ownerPartyId=await getOwnerPartyId();
   const existing=await one(db,'SELECT * FROM accounts WHERE id=?',id);
   if(!existing)fail('Loan not found.',404);
   const receipts=await all(db,'SELECT id,reversal_of FROM receipts WHERE account_id=?',id);
@@ -209,7 +211,7 @@ export async function updateAccount(id:string,data:any,actor:string) {
     const partners=Array.isArray(data.partners)?data.partners:[];
     let partnerEntries=partners.map((p:any)=>({id:str(p.partyId,'an investor'),amount:money(p.amount)}));
     if(data.partners===undefined&&(type==='JOINT_SELF_MANAGED'||arrangement==='MANAGED_POOL')){
-      const partnerOld=oldContribs.filter(c=>c.party_id!==actor);
+      const partnerOld=oldContribs.filter(c=>c.party_id!==ownerPartyId);
       if(partnerOld.length)partnerEntries=partnerOld.map(c=>({id:c.party_id,amount:BigInt(c.entered_paise)}));
     }
 
@@ -224,14 +226,14 @@ export async function updateAccount(id:string,data:any,actor:string) {
 
     const remainder=expected-partnerEntries.reduce((n:bigint,p:any)=>n+p.amount,0n);
     if(remainder<=0n)fail('Ayyappan must have a positive contribution.');
-    const entries=[{id:actor,amount:remainder},...partnerEntries];
+    const entries=[{id:ownerPartyId,amount:remainder},...partnerEntries];
 
     const scope=classifyAccount({
       type,
       arrangement,
       borrowerId:borrowerId||undefined,
       externalManagerId:managerId||undefined,
-      ownerId:actor,
+      ownerId:ownerPartyId,
       contributorIds:entries.map(x=>x.id),
       hasSchedule:!!(data.schedule||(type!=='EXTERNAL'))
     });

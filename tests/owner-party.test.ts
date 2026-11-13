@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { db, run, transaction, one } from '../src/prisma-db.ts';
+import { createHash } from 'node:crypto';
+import { db, run, transaction, one, all } from '../src/prisma-db.ts';
 import { uuid, now, today } from '../src/service.prisma.ts';
 import { getOwnerPartyId } from '../src/owner-party.ts';
-import { personalDashboard } from '../src/service.prisma.ts';
+import { personalDashboard, createAccount, updateAccount, accountView, deleteAccount } from '../src/service.prisma.ts';
 import { addCashFund } from '../src/cash.prisma.ts';
 
 test('getOwnerPartyId resolves the single owner-flagged party, and fails loudly on zero or multiple', async () => {
@@ -76,5 +77,99 @@ test('addCashFund attributes the owner\'s own cash allocation to the owner party
     if (error.message !== 'ROLLBACK_CHECK') throw error;
   }
   assert.equal(await one(db, 'SELECT id FROM parties WHERE id=?', ownerParty), undefined);
+  await db.$disconnect();
+});
+
+test('createAccount and updateAccount attribute the owner contribution to the owner party id, not whichever employee id acts (Finding 1)', async () => {
+  const ownerParty = uuid(), employeeActor = uuid(), borrower = uuid();
+  const day = today();
+  try {
+    await transaction(db, async () => {
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Finding1 Test Borrower', 'PERSON', 'BORROWER', '', '', now());
+      await run(db, 'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)', employeeActor, 'finding1-employee-' + employeeActor, 'test-only', now(), 'EMPLOYEE');
+      assert.notEqual(employeeActor, ownerParty, 'the acting employee id must differ from the owner party id for this test to be meaningful');
+
+      // An Employee (non-owner actor) creating a loan must not fail the investor check, and the
+      // sole contribution must be attributed to the real owner party, not the acting employee id.
+      const loan = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '10000', rate: '10', agreementDate: day, schedule: { mode: 'COUNT', count: 5, firstDate: day, intervalDays: 7 }, basis: 'FACE_SHARE', partners: [] }, employeeActor);
+      let view = await accountView(loan.id);
+      assert.equal(view.contributions.length, 1);
+      assert.equal(view.contributions[0].party_id, ownerParty, 'the sole contribution must belong to the owner party, not the acting employee');
+
+      // Editing financial terms as the same non-owner actor must keep the owner contribution intact,
+      // not reclassify the real owner as a second "partner" contribution.
+      await updateAccount(loan.id, { rate: '12' }, employeeActor);
+      view = await accountView(loan.id);
+      assert.equal(view.contributions.length, 1, 'editing financial terms as a non-owner actor must not add a spurious partner contribution');
+      assert.equal(view.contributions[0].party_id, ownerParty);
+      assert.equal(view.account.rate_text, '12');
+
+      throw new Error('ROLLBACK_CHECK');
+    }, 60000);
+  } catch (error: any) {
+    if (error.message !== 'ROLLBACK_CHECK') throw error;
+  }
+  assert.equal(await one(db, 'SELECT id FROM parties WHERE id=?', ownerParty), undefined);
+  await db.$disconnect();
+});
+
+// Distribution-guard check below exercises the real HTTP route (the fix lives inline in server.prisma.ts,
+// not in a service function), so it needs committed rows a second DB connection (the HTTP server) can see.
+// It can't use the transaction()+rollback pattern above; data is committed directly and cleaned up manually.
+async function withServer(fn: (base: string) => Promise<void>) {
+  process.env.NODE_ENV = 'test';
+  const { startServer } = await import('../server.prisma.ts');
+  const server = startServer(0, '127.0.0.1');
+  try {
+    await new Promise<void>(resolve => server.once('listening', resolve));
+    await fn(`http://127.0.0.1:${(server.address() as any).port}`);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+}
+
+test('POST /api/accounts/:id/distributions blocks a payout to the owner contribution for a non-owner actor (Finding 1)', async () => {
+  const ownerParty = uuid(), employeeActor = uuid(), borrower = uuid();
+  const day = today();
+  const token = uuid(), csrf = uuid();
+  const tokenHash = createHash('sha256').update(token).digest('hex');
+  let loanId: string | undefined;
+  try {
+    await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+    await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Finding1 Distribution Borrower', 'PERSON', 'BORROWER', '', '', now());
+    await run(db, 'INSERT INTO users (id,username,password_hash,created_at,role,allowed_pages,allowed_actions) VALUES (?,?,?,?,?,?,?)', employeeActor, 'finding1-dist-employee-' + employeeActor, 'test-only', now(), 'EMPLOYEE', ['loans', 'distributions'], ['record_distribution']);
+    await run(db, 'INSERT INTO sessions VALUES (?,?,?,?)', tokenHash, employeeActor, csrf, new Date(Date.now() + 86400000).toISOString());
+
+    const loan = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '10000', rate: '10', agreementDate: day, schedule: { mode: 'COUNT', count: 5, firstDate: day, intervalDays: 7 }, basis: 'FACE_SHARE', partners: [] }, employeeActor);
+    loanId = loan.id;
+    const view = await accountView(loan.id);
+    const ownerContribution = view.contributions.find((c: any) => c.party_id === ownerParty);
+    assert.ok(ownerContribution, 'the owner contribution must exist to attempt a distribution against it');
+
+    await withServer(async base => {
+      const response = await fetch(base + `/api/accounts/${loan.id}/distributions`, {
+        method: 'POST',
+        headers: { cookie: 'session=' + token, 'x-csrf-token': csrf, 'content-type': 'application/json', 'idempotency-key': uuid() },
+        body: JSON.stringify({ contributionId: ownerContribution.id, amount: '10', paidDate: day }),
+      });
+      const payload = await response.json();
+      assert.equal(response.status, 400);
+      assert.match(payload.error, /external investor/i, 'a non-owner actor must still be blocked from paying out the owner\'s own contribution, keyed off the owner party id, not the actor id');
+    });
+  } finally {
+    if (loanId) await deleteAccount(loanId, employeeActor).catch(() => {});
+    // The cash ledger is append-only (deleteAccount only reverses, never deletes), so cash_allocations
+    // still references ownerParty by foreign key; remove by party_id directly so cleanup self-heals
+    // even if an earlier step in this block throws.
+    const ownerMovementIds = (await all(db, 'SELECT DISTINCT movement_id FROM cash_allocations WHERE party_id=?', ownerParty)).map((r: any) => r.movement_id);
+    await run(db, 'DELETE FROM cash_allocations WHERE party_id=?', ownerParty);
+    for (const movementId of ownerMovementIds) await run(db, 'DELETE FROM cash_movements WHERE id=?', movementId);
+    await run(db, 'DELETE FROM sessions WHERE user_id=?', employeeActor);
+    await run(db, 'DELETE FROM audit_events WHERE actor_id=?', employeeActor);
+    await run(db, 'DELETE FROM users WHERE id=?', employeeActor);
+    await run(db, 'DELETE FROM parties WHERE id=?', borrower);
+    await run(db, 'DELETE FROM parties WHERE id=?', ownerParty);
+  }
   await db.$disconnect();
 });
