@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './prisma-db.ts';
 import { calculateLoan, contributions, allocate, applyMediatorCommission } from './domain/money.ts';
 import { classifyAccount } from './domain/accounts.ts';
@@ -6,6 +6,7 @@ import { scheduleByAmount, scheduleByCount, manualSchedule, scheduleDates } from
 import { externalManagerRule } from './external-managers.ts';
 import { postLoanCash, postReceiptCash, reverseCashSource, loanCashChoices } from './cash.prisma.ts';
 import { getOwnerPartyId } from './owner-party.ts';
+import type { GoogleIdentity } from './auth/google.ts';
 
 import { db } from './prisma-db.ts';
 export { db };
@@ -20,6 +21,22 @@ export function money(value: unknown): bigint { if (typeof value !== 'string' ||
 export function num(n: bigint): number { if(n<0n||n>BigInt(Number.MAX_SAFE_INTEGER))fail('Amount is too large.'); return Number(n); }
 export async function audit(actor: string,entity: string,id: string,action: string,detail='') { await run(db,'INSERT INTO audit_events VALUES (?,?,?,?,?,?,?)',uuid(),actor,entity,id,action,detail,now()); }
 export async function idempotent(key: string|undefined,actor: string,fn:()=>Promise<any>) { if(!key||!/^[a-f0-9-]{36}$/.test(key))fail('Idempotency key required.'); return await transaction(db,async()=>{const old=await one(db,'SELECT response_json FROM request_keys WHERE key=? AND actor_id=?',key,actor);if(old)return JSON.parse(old.response_json);const result=await fn();await run(db,'INSERT INTO request_keys VALUES (?,?,?,?)',key,actor,JSON.stringify(result),now());return result;}); }
+
+const sessionDigest=(value:string)=>createHash('sha256').update(value).digest('hex');
+export async function completeGoogleLogin(identity: GoogleIdentity): Promise<{userId:string;csrfToken:string;username:string;sessionToken:string}> {
+  return await transaction(db,async()=>{
+    const user=await one(db,'SELECT id,username,google_sub,revoked_at FROM users WHERE email=?',identity.email);
+    if(!user||user.revoked_at)fail('Not approved for access.',403);
+    if(user.google_sub===null){
+      const claim=await run(db,'UPDATE users SET google_sub=? WHERE id=? AND google_sub IS NULL',identity.sub,user.id);
+      if(claim.changes===0)fail('Not approved for access.',403);
+    } else if(user.google_sub!==identity.sub)fail('Not approved for access.',403);
+    const token=randomBytes(32).toString('hex'),csrf=randomBytes(24).toString('hex');
+    const expiresAt=new Date(Date.now()+7*86400000).toISOString();
+    await run(db,'INSERT INTO sessions VALUES (?,?,?,?)',sessionDigest(token),user.id,csrf,expiresAt);
+    return {userId:user.id,csrfToken:csrf,username:user.username,sessionToken:token};
+  });
+}
 
 export function scheduleInput(data: any, face: bigint, required: boolean) {
   if (!data.schedule && !required) return [];

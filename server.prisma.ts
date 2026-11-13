@@ -2,7 +2,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './src/prisma-db.ts';
-import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile } from './src/service.prisma.ts';
+import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin } from './src/service.prisma.ts';
+import { verifyGoogleIdToken } from './src/auth/google.ts';
 import { makePdf } from './src/pdf.ts';
 import { chequeDepositPdf } from './src/cheque-pdf.ts';
 import { externalManagerRules } from './src/external-managers.ts';
@@ -152,6 +153,14 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     sessionCache.set(digest(token),{user_id:user.id,csrf_token:csrf,username:user.username,expires_at:expiresAt,cached_at:Date.now()});
     const secure=((req.socket as any).encrypted||req.headers['x-forwarded-proto']==='https')?'; Secure':'';
     res.setHeader('set-cookie',`session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`);
+    return respond(res,200,{ok:true});
+  }
+  if(req.method==='POST'&&path==='/api/auth/google'){
+    const data=await readBody(req),idToken=str(data.idToken,'a Google sign-in token',8192);
+    const identity=await verifyGoogleIdToken(idToken,process.env.GOOGLE_CLIENT_ID!);
+    const session=await completeGoogleLogin(identity);
+    const secure=((req.socket as any).encrypted||req.headers['x-forwarded-proto']==='https')?'; Secure':'';
+    res.setHeader('set-cookie',`session=${session.sessionToken}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`);
     return respond(res,200,{ok:true});
   }
   const user=await auth(req);
