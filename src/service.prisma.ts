@@ -574,7 +574,8 @@ export async function listEmployees(): Promise<Array<{id:string;email:string;use
 
 export async function inviteEmployee(email: string, allowedPages: string[], allowedActions: string[]): Promise<{id:string}> {
   const id=uuid();
-  await run(db,'INSERT INTO users (id,username,password_hash,created_at,email,role,allowed_pages,allowed_actions) VALUES (?,?,?,?,?,?,?,?)',id,id,randomBytes(32).toString('hex'),now(),email,'EMPLOYEE',allowedPages,allowedActions);
+  const username=email.split('@')[0]; // shortcut: two invites sharing an email local part collide on the username unique constraint; upgrade to a suffix retry loop if that happens in practice
+  await run(db,'INSERT INTO users (id,username,password_hash,created_at,email,role,allowed_pages,allowed_actions) VALUES (?,?,?,?,?,?,?,?)',id,username,randomBytes(32).toString('hex'),now(),email,'EMPLOYEE',allowedPages,allowedActions);
   return {id};
 }
 

@@ -14,8 +14,9 @@ test('inviteEmployee creates a row with google_sub null and the given permission
   const email = `invite-${uuid()}@example.com`;
   const { id } = await inviteEmployee(email, ['loans', 'cheques'], ['delete_account']);
   try {
-    const row = await one(db, 'SELECT email,role,google_sub,allowed_pages,allowed_actions,revoked_at FROM users WHERE id=?', id);
+    const row = await one(db, 'SELECT email,username,role,google_sub,allowed_pages,allowed_actions,revoked_at FROM users WHERE id=?', id);
     assert.equal(row.email, email);
+    assert.equal(row.username, email.split('@')[0], 'username is derived from the email local part, not the raw id');
     assert.equal(row.role, 'EMPLOYEE');
     assert.equal(row.google_sub, null);
     assert.equal(row.revoked_at, null);
