@@ -435,7 +435,7 @@ export function startServer(port=Number(process.env.PORT||3000),host=process.env
     res.setHeader('x-content-type-options','nosniff');
     res.setHeader('referrer-policy','no-referrer');
     res.setHeader('x-frame-options','DENY');
-    res.setHeader('content-security-policy',"default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader('content-security-policy',"default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     handle(req,res).catch((error:any)=>{if(res.headersSent){res.end();return;}respond(res,error.status||400,{error:error.message||'Request failed.'});});
   });
   return server.listen(port,host,()=>console.log(`Finance app: http://${host}:${(server.address() as any).port}`));

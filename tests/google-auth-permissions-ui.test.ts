@@ -123,11 +123,12 @@ test('nav links are gated by allowedPages/role; ADMIN always sees everything plu
   assert.ok(nav.includes('Employees'), 'ADMIN role sees the admin Employees link regardless of allowedPages');
 });
 
-test('renderAdminEmployees lists employees, offers a PageKey checkbox per page on the invite form, and a revoke button per active row', async () => {
+test('renderAdminEmployees lists employees, offers a PageKey and ActionKey checkbox on the invite form, and a revoke button per active non-admin row', async () => {
   const { context, app, fetchHandlers } = makeContext();
   fetchHandlers['/api/admin/employees'] = () => ([
     { id: 'emp-1', email: 'alice@example.com', username: 'alice', role: 'EMPLOYEE', allowedPages: ['loans', 'parties'], allowedActions: [], revokedAt: null },
-    { id: 'emp-2', email: 'bob@example.com', username: 'bob', role: 'EMPLOYEE', allowedPages: ['cheques'], allowedActions: [], revokedAt: '2026-01-01T00:00:00.000Z' }
+    { id: 'emp-2', email: 'bob@example.com', username: 'bob', role: 'EMPLOYEE', allowedPages: ['cheques'], allowedActions: [], revokedAt: '2026-01-01T00:00:00.000Z' },
+    { id: 'admin-1', email: 'owner@example.com', username: 'owner', role: 'ADMIN', allowedPages: [], allowedActions: [], revokedAt: null }
   ]);
   await load(context);
   runInNewContext("state.me = { username: 'admin', role: 'ADMIN', allowedPages: [] };", context);
@@ -135,16 +136,22 @@ test('renderAdminEmployees lists employees, offers a PageKey checkbox per page o
 
   assert.ok(app.innerHTML.includes('alice@example.com'), 'active employee is listed');
   assert.ok(app.innerHTML.includes('bob@example.com'), 'revoked employee is still listed');
+  assert.ok(app.innerHTML.includes('owner@example.com'), 'the ADMIN row is listed too');
   assert.ok(app.innerHTML.includes('id="inviteEmployeeForm"'), 'invite form is present');
   assert.ok(app.innerHTML.includes('name="allowedPages" value="business_dashboard"'), 'invite form has a checkbox per PageKey');
   assert.ok(app.innerHTML.includes('name="allowedPages" value="cash"'));
   assert.ok(!app.innerHTML.includes('name="allowedPages" value="admin"'), 'admin is never an offerable PageKey for employees');
+  assert.ok(app.innerHTML.includes('name="allowedActions" value="confirm_cheque_result"'), 'invite form also has a checkbox per ActionKey (Finding 3)');
+  assert.ok(app.innerHTML.includes('name="allowedActions" value="record_distribution"'));
+  assert.ok(app.innerHTML.includes('name="allowedActions" value="delete_account"'));
   assert.ok(app.innerHTML.includes('employee-revoke" data-id="emp-1"'), 'active employee gets a revoke button');
   assert.ok(!app.innerHTML.includes('employee-revoke" data-id="emp-2"'), 'already-revoked employee has no revoke button');
+  assert.ok(!app.innerHTML.includes('employee-revoke" data-id="admin-1"'), 'the ADMIN row never gets a revoke button, to prevent permanent lockout (Finding 4)');
+  assert.ok(!app.innerHTML.includes('id="employeePermForm-admin-1"'), 'the ADMIN row has no editable permissions form, since ADMIN bypasses page/action checks entirely (Finding 4)');
   assert.ok(app.innerHTML.includes('Revoked'), 'revoked employee is shown as revoked');
 });
 
-test("each employee row has editable PageKey checkboxes reflecting that employee's current permissions, and Save PATCHes the updated allowedPages while preserving allowedActions", async () => {
+test("each employee row has editable PageKey and ActionKey checkboxes reflecting that employee's current permissions, and Save PATCHes whatever is currently checked for both (Finding 3)", async () => {
   const { context, app, calls, fetchHandlers } = makeContext();
   fetchHandlers['/api/admin/employees'] = () => ([
     { id: 'emp-1', email: 'alice@example.com', username: 'alice', role: 'EMPLOYEE', allowedPages: ['loans'], allowedActions: ['confirm_cheque_result'], revokedAt: null }
@@ -158,11 +165,16 @@ test("each employee row has editable PageKey checkboxes reflecting that employee
   assert.ok(app.innerHTML.includes('id="employeePermForm-emp-1"'), 'each row has its own permissions form');
   assert.ok(app.innerHTML.includes('name="allowedPages" value="loans" checked'), "the row's checkbox for an already-granted page is pre-checked");
   assert.ok(!app.innerHTML.includes('name="allowedPages" value="cheques" checked'), 'a page not granted to this employee is not pre-checked');
+  assert.ok(app.innerHTML.includes('name="allowedActions" value="confirm_cheque_result" checked'), "the row's checkbox for an already-granted action is pre-checked (Finding 3)");
+  assert.ok(!app.innerHTML.includes('name="allowedActions" value="delete_account" checked'), 'an action not granted to this employee is not pre-checked');
 
-  // Simulate unchecking "loans" and checking "cheques" instead, then submitting the row's Save form.
+  // Simulate unchecking "loans"/"confirm_cheque_result" and checking "cheques"/"record_distribution" instead, then submitting the row's Save form.
   context.__fakeSubmitEvent = {
     preventDefault() {},
-    currentTarget: { querySelectorAll: (sel: string) => (sel.includes('allowedPages') ? [{ value: 'cheques' }] : []) }
+    currentTarget: {
+      querySelectorAll: (sel: string) =>
+        sel.includes('allowedActions') ? [{ value: 'record_distribution' }] : sel.includes('allowedPages') ? [{ value: 'cheques' }] : []
+    }
   };
   await runInNewContext("document.querySelector('#employeePermForm-emp-1').onsubmit(__fakeSubmitEvent)", context);
 
@@ -170,7 +182,7 @@ test("each employee row has editable PageKey checkboxes reflecting that employee
   assert.ok(patchCall, 'Save submits a PATCH to /api/admin/employees/:id');
   const body = JSON.parse(patchCall!.body as string);
   assert.deepEqual(body.allowedPages, ['cheques'], 'Save sends the newly-checked pages, not the original ones');
-  assert.deepEqual(body.allowedActions, ['confirm_cheque_result'], "Save preserves the employee's existing allowedActions untouched");
+  assert.deepEqual(body.allowedActions, ['record_distribution'], 'Save also sends the newly-checked actions, granting what was checked (Finding 3), not just preserving the old list');
 });
 
 test('route() only renders #/admin/employees for ADMIN, bouncing everyone else to the dashboard', async () => {

@@ -183,7 +183,7 @@ function shell(active, content, title = 'Workspace') {
   }
   const logout = document.querySelector('#logout');
   if (logout) { logout.onclick = async () => { await post('/logout', {}); state.me = null; location.hash = ''; await init(); }; }
-  loadNotifCount();
+  loadNotifCount().catch(()=>{}); // a user without the notifications page gets a 403 here; the bell just stays at 0 instead of an unhandled rejection
 }
 async function loadNotifCount(){const data=await api('/notifications');const badge=document.querySelector('#notifBadge');const bell=document.querySelector('#notifBell');if(!badge)return;const count=data.unread_count||0;badge.textContent=String(count);if(count>0){badge.classList.remove('hide');}else{badge.classList.add('hide');}state.notifications=data.items||[];if(bell&&!bell._notifWired){bell._notifWired=true;bell.onclick=()=>openReminderModal(true);}}
 async function openReminderModal(fromBell=false){const existing=document.querySelector('#reminderModalOverlay');if(existing)existing.remove();const data=await api('/bounce-reminders');const overlay=document.createElement('div');overlay.id='reminderModalOverlay';overlay.className='reminder-overlay';const itemsHtml=data.pending.length===0?`<div class="reminder-empty">No pending bounce reminders.</div>`:data.pending.map(r=>`<div class="reminder-item" data-id="${esc(r.id)}"><strong>${esc(r.borrower_name)}</strong><div class="reminder-meta"><span>Cheque: ${fmt(Number(r.amount_paise))}</span><span>Bounced: ${shortDate(r.bounce_date)}</span></div><div class="reminder-msg">Collect bounce fine from borrower.</div><button class="reminder-collect-btn" type="button">Fine Collected</button></div>`).join('');overlay.innerHTML=`<div class="reminder-modal"><div class="reminder-modal-head"><h2>Bounce Reminders</h2><button class="reminder-close" type="button" aria-label="Close">×</button></div>${itemsHtml}</div>`;document.body.appendChild(overlay);overlay.querySelector('.reminder-close').onclick=()=>overlay.remove();overlay.onclick=e=>{if(e.target===overlay)overlay.remove();};overlay.querySelectorAll('.reminder-collect-btn').forEach(btn=>{btn.onclick=async()=>{const item=btn.closest('.reminder-item');const id=item&&item.getAttribute('data-id');if(!id)return;btn.disabled=true;try{await api('/bounce-reminders/'+id+'/collect',{method:'PATCH'});item.remove();await loadNotifCount();}catch(e){btn.disabled=false;alert(e.message||String(e));}}; });}
@@ -192,16 +192,25 @@ function dashboardToggle(active){return `<div class="dashboard-switch" role="gro
 function metric(label,value,note='',highlight=false,raw=''){return `<div class="metric-card ${highlight?'highlight':''}"><div class="label">${label}</div><div class="value money" ${raw?`title="${esc(raw)}"`:''}>${value}</div><div class="note">${note}</div></div>`;}
 const GOOGLE_CLIENT_ID=document.querySelector('meta[name="google-client-id"]')?.getAttribute('content')||'';
 function loginPage(setup){
-  const formArea=setup?`<form class="login-card" id="auth-form"><div class="eyebrow">FIRST-TIME SETUP</div><h2>Create your private login</h2><p class="sub">Choose an administrator username and a password of at least 12 characters.</p>${field('username','Username','text','', 'autocomplete="username" required')}${field('password','Password','password','','autocomplete="new-password" required minlength="12"')}<button class="button" type="submit">Create workspace →</button><p class="form-error" role="alert"></p></form>`:`<div class="login-card" id="google-auth-card"><div class="eyebrow">WELCOME BACK</div><h2>Sign in to your workspace</h2><p class="sub">Your loan records and personal investment details are protected.</p><div id="googleSignInButton"></div><p class="form-error" role="alert"></p></div>`;
+  const formArea=setup?`<form class="login-card" id="auth-form"><div class="eyebrow">FIRST-TIME SETUP</div><h2>Create your private login</h2><p class="sub">Choose an administrator username and a password of at least 12 characters.</p>${field('username','Username','text','', 'autocomplete="username" required')}${field('password','Password','password','','autocomplete="new-password" required minlength="12"')}<button class="button" type="submit">Create workspace →</button><p class="form-error" role="alert"></p></form>`:`<div class="login-card" id="google-auth-card"><div class="eyebrow">WELCOME BACK</div><h2>Sign in to your workspace</h2><p class="sub">Your loan records and personal investment details are protected.</p><div id="googleSignInButton"></div><p class="form-error" role="alert"></p><button type="button" id="togglePasswordLogin" style="margin-top:14px;background:none;border:none;color:inherit;opacity:0.65;text-decoration:underline;cursor:pointer;font-size:13px;padding:0">Sign in with password instead</button><form class="login-card-password hide" id="password-auth-form" style="margin-top:14px">${field('loginUsername','Username')}${field('loginPassword','Password','password')}<button class="button" type="submit">Sign in →</button><p class="form-error" role="alert"></p></form></div>`;
   app.innerHTML=`<div class="login-shell"><div class="login-hero"><div class="brand-mark">AF</div><div><div class="eyebrow" style="color:#b8dbbf">PRIVATE FINANCE WORKSPACE</div><h1>Clarity for every loan, collection, and investment.</h1><p>Track the full managed account and your own capital in one careful ledger.</p></div><div class="mini" style="color:#a9c8b3">Ayyappan Finance · Local edition</div></div><div class="login-form-area">${formArea}</div></div>`;
   if(setup){
     document.querySelector('#auth-form').onsubmit=async ev=>{ev.preventDefault();const f=ev.currentTarget;try{await post('/setup',{username:f.username.value,password:f.password.value});await post('/login',{username:f.username.value,password:f.password.value});await init();}catch(err){error(f,err);}};
   }else{
     const box=document.querySelector('#google-auth-card .form-error');
-    if(window.google?.accounts?.id&&GOOGLE_CLIENT_ID){
-      window.google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:async response=>{try{await post('/auth/google',{idToken:response.credential});await init();}catch(err){if(box)box.textContent=err.message||String(err);}}});
-      window.google.accounts.id.renderButton(document.querySelector('#googleSignInButton'),{theme:'outline',size:'large',width:320});
-    }else if(box)box.textContent='Google sign-in is unavailable right now.';
+    const tryGoogle=(attempt=0)=>{
+      if(window.google?.accounts?.id&&GOOGLE_CLIENT_ID){
+        window.google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:async response=>{try{await post('/auth/google',{idToken:response.credential});await init();}catch(err){if(box)box.textContent=err.message||String(err);}}});
+        window.google.accounts.id.renderButton(document.querySelector('#googleSignInButton'),{theme:'outline',size:'large',width:320});
+      }else if(attempt<20){
+        // shortcut: poll every 250ms (~5s) for Google's async GSI script, which usually hasn't loaded yet on a cold cache right after the /api/me round trip; upgrade to a script 'load' listener if 5s proves too short in practice
+        setTimeout(()=>tryGoogle(attempt+1),250);
+      }else if(box)box.textContent='Google sign-in is unavailable right now.';
+    };
+    tryGoogle();
+    const toggleBtn=document.querySelector('#togglePasswordLogin'),passwordForm=document.querySelector('#password-auth-form');
+    if(toggleBtn&&passwordForm)toggleBtn.onclick=()=>passwordForm.classList.toggle('hide');
+    if(passwordForm)passwordForm.onsubmit=async ev=>{ev.preventDefault();const f=ev.currentTarget;try{await post('/login',{username:f.loginUsername.value,password:f.loginPassword.value});await init();}catch(err){error(f,err);}};
   }
 }
 async function loadParties(){state.parties=await api('/parties');}
@@ -229,8 +238,10 @@ function dashboardChartSwitch(name){return `<div class="business-chart-switch" r
 async function renderBusiness(params=new URLSearchParams()){
   const period=params.get('period')||'current',start=params.get('start'),end=params.get('end');
   const query=new URLSearchParams({period});if(period==='custom'&&start&&end){query.set('start',start);query.set('end',end);}
-  const [ops,cash,d,fc]=await Promise.all([api('/dashboard/business'),api('/cash'),api('/dashboard/business/analytics?'+query.toString()),api('/dashboard/collections-forecast')]);
-  const reminders=await api('/bounce-reminders');
+  // business_dashboard also renders cash and bounce-reminder (notifications) widgets; an employee
+  // granted only business_dashboard degrades to empty/not-started data here instead of crashing.
+  const [ops,cash,d,fc]=await Promise.all([api('/dashboard/business'),api('/cash').catch(()=>({started:false,managed:0,personal:0,partnerHeld:0,activity:[]})),api('/dashboard/business/analytics?'+query.toString()),api('/dashboard/collections-forecast')]);
+  const reminders=await api('/bounce-reminders').catch(()=>({pending:[],pending_count:0}));
   const maxLoans=Math.max(1,...d.monthly.map(row=>row.count)),maxForecast=Math.max(1,...d.forecast.map(row=>Math.max(row.scheduled,row.realized)));
   let offset=0;const segments=d.totals.net?d.partners.map(row=>{const from=offset;offset+=row.share;return `${dashboardPartnerColor(row)} ${from}% ${offset}%`;}).join(','):'';
   const today=localDate(),tomorrow=addDays(today,1);
@@ -373,7 +384,9 @@ function pfForecastChart(forecast){
 async function renderPersonal(params=new URLSearchParams()){
   const period=params.get('period')||'current',pStart=params.get('start')||'',pEnd=params.get('end')||'';
   const query=new URLSearchParams({period});if(period==='custom'&&pStart&&pEnd){query.set('start',pStart);query.set('end',pEnd);}
-  const [d,cash,an]=await Promise.all([api('/dashboard/personal'),api('/cash'),api('/dashboard/personal/analytics?'+query.toString())]);
+  // personal_dashboard also renders the cash activity panel; an employee granted only
+  // personal_dashboard degrades to "not started" cash data here instead of crashing.
+  const [d,cash,an]=await Promise.all([api('/dashboard/personal'),api('/cash').catch(()=>({started:false,managed:0,personal:0,partnerHeld:0,activity:[]})),api('/dashboard/personal/analytics?'+query.toString())]);
   d.breakdown??=[];d.externalBreakdown??=[];d.totals.ownCollectedRecorded??=0;
   const moneyInvested=d.accounts.reduce((s,a)=>{if(a.own_remaining_recorded===null)return s+a.own_net;return s+(a.own_face>0?Math.round(a.own_net*a.own_remaining_recorded/a.own_face):0);},0);
   const periodOpts=['current','previous','last3','last6','year','custom'].map(v=>`<option value="${v}" ${period===v?'selected':''}>${{current:'Current Month',previous:'Previous Month',last3:'Last 3 Months',last6:'Last 6 Months',year:'This Year',custom:'Custom Date Range'}[v]}</option>`).join('');
@@ -858,21 +871,36 @@ async function renderDetail(id,openEdit=false){
 async function renderAudit(){const rows=await api('/audit');shell('audit',`${heading('RECORD HISTORY','Activity','Recent financial and account actions. Corrections are added as events.')}
   <section class="card"><h2>Recent events</h2><div class="timeline">${rows.length?rows.map(x=>`<div class="timeline-item"><strong>${esc(x.action)} · ${esc(x.entity)}</strong><span class="mini">${esc(x.detail||x.entity_id)}</span><br><small>${esc(x.created_at)} · ${esc(x.username)}</small></div>`).join(''):empty('No activity yet.')}</div></section>`, 'Activity');}
 const PAGE_KEYS=['business_dashboard','personal_dashboard','loans','receipts','cheques','distributions','parties','documents','cash','notifications','audit'];
+const ACTION_KEYS=['delete_account','delete_party','reverse_receipt','confirm_cheque_result','record_distribution','delete_document'];
 const pageLabel=key=>key.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 async function renderAdminEmployees(){
   const employees=await api('/admin/employees');
   const pageCheckboxes=(selected)=>PAGE_KEYS.map(key=>`<label style="display:inline-flex;align-items:center;gap:4px;margin:4px 12px 4px 0"><input type="checkbox" name="allowedPages" value="${key}" ${selected.includes(key)?'checked':''}> ${esc(pageLabel(key))}</label>`).join('');
-  const rows=employees.map(emp=>`<tr><td><strong>${esc(emp.username)}</strong><div class="muted mini">${esc(emp.email)}</div></td><td>${pill(emp.role)}</td><td>${emp.revokedAt?pill('Revoked','red'):pill('Active','green')}</td><td><form class="employee-permissions-form" id="employeePermForm-${esc(emp.id)}">${pageCheckboxes(emp.allowedPages||[])}<button class="button small" type="submit">Save</button></form></td><td>${emp.revokedAt?'—':`<button class="button small secondary employee-revoke" data-id="${esc(emp.id)}" type="button">Revoke</button>`}</td></tr>`).join('');
+  const actionCheckboxes=(selected)=>ACTION_KEYS.map(key=>`<label style="display:inline-flex;align-items:center;gap:4px;margin:4px 12px 4px 0"><input type="checkbox" name="allowedActions" value="${key}" ${selected.includes(key)?'checked':''}> ${esc(pageLabel(key))}</label>`).join('');
+  const rows=employees.map(emp=>{
+    const isAdmin=emp.role==='ADMIN';
+    // ADMIN bypasses page/action checks entirely (isAuthorized short-circuits on role==='ADMIN'), so
+    // editing an ADMIN row's permissions is meaningless, and revoking the only admin is a permanent lockout (Finding 4).
+    const permCell=isAdmin?'<span class="mini muted">Full access · not page/action gated</span>':`<form class="employee-permissions-form" id="employeePermForm-${esc(emp.id)}">${pageCheckboxes(emp.allowedPages||[])}<div class="employee-action-grid">${actionCheckboxes(emp.allowedActions||[])}</div><button class="button small" type="submit">Save</button></form>`;
+    const actionCell=(isAdmin||emp.revokedAt)?'—':`<button class="button small secondary employee-revoke" data-id="${esc(emp.id)}" type="button">Revoke</button>`;
+    return `<tr><td><strong>${esc(emp.username)}</strong><div class="muted mini">${esc(emp.email)}</div></td><td>${pill(emp.role)}</td><td>${emp.revokedAt?pill('Revoked','red'):pill('Active','green')}</td><td>${permCell}</td><td>${actionCell}</td></tr>`;
+  }).join('');
   shell('admin-employees',`${heading('ADMINISTRATION','Employees','Invite employees and manage what they can see and do.')}
-  <section class="card"><h2>Invite employee</h2><form id="inviteEmployeeForm">${field('email','Work email','email','','required')}<div class="employee-page-grid">${pageCheckboxes([])}</div><button class="button" type="submit">Send invite</button><p class="form-error" role="alert"></p></form></section>
-  <section class="card"><h2>Employees</h2>${employees.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Employee</th><th>Role</th><th>Status</th><th>Allowed pages</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div>`:empty('No employees yet.')}</section>`,'Employees');
-  document.querySelector('#inviteEmployeeForm').onsubmit=async ev=>{ev.preventDefault();const form=ev.currentTarget;const allowedPages=[...form.querySelectorAll('input[name="allowedPages"]:checked')].map(i=>i.value);try{await post('/admin/employees',{email:form.email.value,allowedPages,allowedActions:[]});await renderAdminEmployees();}catch(err){error(form,err);}};
+  <section class="card"><h2>Invite employee</h2><form id="inviteEmployeeForm">${field('email','Work email','email','','required')}<div class="employee-page-grid">${pageCheckboxes([])}</div><div class="employee-action-grid">${actionCheckboxes([])}</div><button class="button" type="submit">Send invite</button><p class="form-error" role="alert"></p></form></section>
+  <section class="card"><h2>Employees</h2>${employees.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Employee</th><th>Role</th><th>Status</th><th>Allowed pages &amp; actions</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div>`:empty('No employees yet.')}</section>`,'Employees');
+  document.querySelector('#inviteEmployeeForm').onsubmit=async ev=>{ev.preventDefault();const form=ev.currentTarget;const allowedPages=[...form.querySelectorAll('input[name="allowedPages"]:checked')].map(i=>i.value);const allowedActions=[...form.querySelectorAll('input[name="allowedActions"]:checked')].map(i=>i.value);try{await post('/admin/employees',{email:form.email.value,allowedPages,allowedActions});await renderAdminEmployees();}catch(err){error(form,err);}};
   employees.forEach(emp=>{
     const permForm=document.querySelector('#employeePermForm-'+emp.id);
-    if(permForm)permForm.onsubmit=async ev=>{ev.preventDefault();const allowedPages=[...ev.currentTarget.querySelectorAll('input[name="allowedPages"]:checked')].map(i=>i.value);try{await api('/admin/employees/'+emp.id,{method:'PATCH',body:JSON.stringify({allowedPages,allowedActions:emp.allowedActions||[]})});await renderAdminEmployees();}catch(err){alert(err.message);}};
+    if(permForm)permForm.onsubmit=async ev=>{ev.preventDefault();const allowedPages=[...ev.currentTarget.querySelectorAll('input[name="allowedPages"]:checked')].map(i=>i.value);const allowedActions=[...ev.currentTarget.querySelectorAll('input[name="allowedActions"]:checked')].map(i=>i.value);try{await api('/admin/employees/'+emp.id,{method:'PATCH',body:JSON.stringify({allowedPages,allowedActions})});await renderAdminEmployees();}catch(err){alert(err.message);}};
   });
   document.querySelectorAll('.employee-revoke').forEach(btn=>btn.onclick=async()=>{if(!confirm("Revoke this employee's access? This cannot be undone."))return;try{await api('/admin/employees/'+btn.dataset.id,{method:'PATCH',body:JSON.stringify({revoke:true})});await renderAdminEmployees();}catch(err){alert(err.message);}});
 }
-async function route(){if(!state.me)return;const [path,query='']=(location.hash.replace(/^#\/?/,'')||'business').split('?'),parts=path.split('/'),params=new URLSearchParams(query);try{if(parts[0]==='business')await renderBusiness(params);else if(parts[0]==='personal')await renderPersonal(params);else if(parts[0]==='cheques'&&['today','yesterday','older','followup','upcoming'].includes(parts[1]))await renderCheques(parts[1],params.get('date')||undefined,params.get('to')||undefined);else if(parts[0]==='loans'&&parts[1])await renderDetail(parts[1],params.get('edit')==='1');else if(parts[0]==='loans')await renderLoans();else if(parts[0]==='new')await renderNew();else if(parts[0]==='parties')await renderParties(params);else if(parts[0]==='audit')await renderAudit();else if(parts[0]==='admin'&&parts[1]==='employees'){if(state.me.role!=='ADMIN'){location.hash='#/business';return;}await renderAdminEmployees();}else location.hash='#/business';}catch(err){app.innerHTML=`<div class="loading"><div><h2>Unable to load this page</h2><p>${esc(err.message)}</p><a class="button" href="#/business">Dashboard</a></div></div>`;}}
+function defaultLandingPage(){
+  if(!state.me||state.me.role==='ADMIN')return 'business';
+  const routeForPage={business_dashboard:'business',personal_dashboard:'personal',loans:'loans',cheques:'cheques/today',parties:'parties',audit:'audit'};
+  for(const key of state.me.allowedPages||[])if(routeForPage[key])return routeForPage[key];
+  return 'business'; // shortcut: no allowedPages key maps to a standalone route for this employee; falls back to business and relies on renderBusiness's own per-widget fallbacks rather than crashing
+}
+async function route(){if(!state.me)return;const [path,query='']=(location.hash.replace(/^#\/?/,'')||defaultLandingPage()).split('?'),parts=path.split('/'),params=new URLSearchParams(query);try{if(parts[0]==='business')await renderBusiness(params);else if(parts[0]==='personal')await renderPersonal(params);else if(parts[0]==='cheques'&&['today','yesterday','older','followup','upcoming'].includes(parts[1]))await renderCheques(parts[1],params.get('date')||undefined,params.get('to')||undefined);else if(parts[0]==='loans'&&parts[1])await renderDetail(parts[1],params.get('edit')==='1');else if(parts[0]==='loans')await renderLoans();else if(parts[0]==='new')await renderNew();else if(parts[0]==='parties')await renderParties(params);else if(parts[0]==='audit')await renderAudit();else if(parts[0]==='admin'&&parts[1]==='employees'){if(state.me.role!=='ADMIN'){location.hash='#/business';return;}await renderAdminEmployees();}else location.hash='#/'+defaultLandingPage();}catch(err){app.innerHTML=`<div class="loading"><div><h2>Unable to load this page</h2><p>${esc(err.message)}</p><a class="button" href="#/business">Dashboard</a></div></div>`;}}
 async function init(){try{const me=await api('/me');if(me.setup||me.login){state.me=null;loginPage(!!me.setup);}else{state.me=me;await route();if(typeof setTimeout!=='undefined'){setTimeout(()=>{prefetch('/dashboard/business');prefetch('/cheques?view=today');prefetch('/cheques?view=yesterday');prefetch('/accounts');prefetch('/parties');},80);}}}catch(err){app.innerHTML=`<div class="loading">${esc(err.message)}</div>`;}}
 window.addEventListener('hashchange',route);init();
