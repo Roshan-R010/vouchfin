@@ -507,8 +507,13 @@ git commit -m "feat: add admin employee management (invite, update permissions, 
 - Modify: `public/index.html` (if the Google script tag goes here rather than injected by `app.js`)
 
 **Interfaces:**
-- Consumes: `/api/me`'s response, extended to include `role` and `allowedPages` (small addition to the existing `/api/me` handler, alongside `username`/`ownerId`/`csrf`) so the frontend can gate nav links without guessing.
+- Consumes: `/api/me`'s response, extended to include `role`, `allowedPages`, and `ownerPartyId` (small addition to the existing `/api/me` handler, alongside `username`/`ownerId`/`csrf`) so the frontend can gate nav links without guessing, and so the frontend's own owner/partner distinctions stop assuming the logged-in user's id equals the owner's party id (see Step 0 below — the same bug Task 2 fixes server-side also exists client-side).
+- Consumes: `getOwnerPartyId()` from `src/owner-party.ts` (Task 2).
 - Consumes: `POST /api/auth/google {idToken}` (Task 5), `GET/POST/PATCH /api/admin/employees` (Task 7).
+
+- [ ] **Step 0: Fix the frontend's parallel owner/actor conflation**
+
+Pre-flight review found `public/app.js` has the same bug Task 2 fixes server-side, in five places, all comparing against `state.me.ownerId` (which is just the logged-in user's own id, not necessarily the owner's party id once Employees exist): `dashboardPartnerColor` (line ~209, chart highlight color), the joint-loan partner-picker filter (line ~419), the external-manager people filter (line ~553), the loan-detail partner-rows split (line ~675), and the edit-loan contributor-choices filter (line ~689). Add `ownerPartyId: await getOwnerPartyId()` to `/api/me`'s response (server-side, alongside Step 2 below), then change all five `state.me.ownerId` comparisons in `public/app.js` to `state.me.ownerPartyId`. Behavior for the existing Admin/Ayyappan account is unchanged (today the two values are identical); this only changes behavior for Employee accounts, which don't exist until this plan ships.
 
 - [ ] **Step 1: Update CSP in `server.prisma.ts`**
 
