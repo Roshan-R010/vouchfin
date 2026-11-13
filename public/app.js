@@ -199,9 +199,11 @@ function loginPage(setup){
   }else{
     const box=document.querySelector('#google-auth-card .form-error');
     const tryGoogle=(attempt=0)=>{
+      const buttonEl=document.querySelector('#googleSignInButton');
+      if(!buttonEl)return; // the login page is already gone - e.g. the password fallback signed the user in before Google's script finished loading - nothing left to render into
       if(window.google?.accounts?.id&&GOOGLE_CLIENT_ID){
         window.google.accounts.id.initialize({client_id:GOOGLE_CLIENT_ID,callback:async response=>{try{await post('/auth/google',{idToken:response.credential});await init();}catch(err){if(box)box.textContent=err.message||String(err);}}});
-        window.google.accounts.id.renderButton(document.querySelector('#googleSignInButton'),{theme:'outline',size:'large',width:320});
+        window.google.accounts.id.renderButton(buttonEl,{theme:'outline',size:'large',width:320});
       }else if(attempt<20){
         // shortcut: poll every 250ms (~5s) for Google's async GSI script, which usually hasn't loaded yet on a cold cache right after the /api/me round trip; upgrade to a script 'load' listener if 5s proves too short in practice
         setTimeout(()=>tryGoogle(attempt+1),250);

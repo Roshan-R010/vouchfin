@@ -164,7 +164,17 @@ test('POST /api/accounts/:id/distributions blocks a payout to the owner contribu
     // even if an earlier step in this block throws.
     const ownerMovementIds = (await all(db, 'SELECT DISTINCT movement_id FROM cash_allocations WHERE party_id=?', ownerParty)).map((r: any) => r.movement_id);
     await run(db, 'DELETE FROM cash_allocations WHERE party_id=?', ownerParty);
-    for (const movementId of ownerMovementIds) await run(db, 'DELETE FROM cash_movements WHERE id=?', movementId);
+    if (ownerMovementIds.length) {
+      const placeholders = ownerMovementIds.map(() => '?').join(',');
+      // Delete in two FK-safe passes instead of one row at a time in SELECT DISTINCT order (Postgres
+      // gives no ordering guarantee there): a CORRECTION row's reversal_of references the movement it
+      // reverses, so deleting that original first violates cash_movement_reversal_fk. Children
+      // (reversal_of IS NOT NULL) must go first, then the rest. reverseCashSource() never reverses an
+      // already-reversed movement (see src/cash.prisma.ts), so chains are always exactly one level deep
+      // and this two-pass delete is exhaustive, not just "usually enough."
+      await run(db, `DELETE FROM cash_movements WHERE id IN (${placeholders}) AND reversal_of IS NOT NULL`, ...ownerMovementIds);
+      await run(db, `DELETE FROM cash_movements WHERE id IN (${placeholders})`, ...ownerMovementIds);
+    }
     await run(db, 'DELETE FROM sessions WHERE user_id=?', employeeActor);
     await run(db, 'DELETE FROM audit_events WHERE actor_id=?', employeeActor);
     await run(db, 'DELETE FROM users WHERE id=?', employeeActor);
