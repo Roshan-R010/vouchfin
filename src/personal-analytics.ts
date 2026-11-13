@@ -1,11 +1,13 @@
 import { all, db } from './prisma-db.ts';
 import { reportingPeriod } from './business-analytics.ts';
 import { allocate } from './domain/money.ts';
+import { getOwnerPartyId } from './owner-party.ts';
 
 const safe=(value:bigint)=>{if(value>BigInt(Number.MAX_SAFE_INTEGER))throw new Error('Amount exceeds safe range.');return Number(value);};
 const shiftMonth=(v:string,delta:number)=>{const d=new Date(v.slice(0,7)+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+delta);return d.toISOString().slice(0,7)+'-01';};
 
 export async function personalAnalytics(actor:string,mode:string,start?:string,end?:string){
+  const ownerPartyId=await getOwnerPartyId();
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const period=reportingPeriod(mode,today,start,end);
 
@@ -14,7 +16,7 @@ export async function personalAnalytics(actor:string,mode:string,start?:string,e
   for(let c=period.chartStart;c.slice(0,7)<=period.chartEnd.slice(0,7);c=shiftMonth(c,1)){months.push(c.slice(0,7));if(months.length>=240)break;}
 
   // Monthly investment rows for Ayyappan
-  const investRows=await all(db,`SELECT a.agreement_date,a.type,c.net_paise FROM accounts a JOIN contributions c ON c.account_id=a.id AND c.party_id=? WHERE a.agreement_date>=? AND a.agreement_date<=? ORDER BY a.agreement_date`,actor,period.chartStart,period.chartEnd) as Array<{agreement_date:string;type:string;net_paise:number}>;
+  const investRows=await all(db,`SELECT a.agreement_date,a.type,c.net_paise FROM accounts a JOIN contributions c ON c.account_id=a.id AND c.party_id=? WHERE a.agreement_date>=? AND a.agreement_date<=? ORDER BY a.agreement_date`,ownerPartyId,period.chartStart,period.chartEnd) as Array<{agreement_date:string;type:string;net_paise:number}>;
 
   type Bucket={month:string;solo_net:number;joint_net:number;external_net:number;solo_count:number;joint_count:number;external_count:number};
   const monthMap=new Map<string,Bucket>(months.map(m=>[m,{month:m,solo_net:0,joint_net:0,external_net:0,solo_count:0,joint_count:0,external_count:0}]));
@@ -35,7 +37,7 @@ export async function personalAnalytics(actor:string,mode:string,start?:string,e
   };
 
   // Expected returns forecast (active Solo + Joint, from installment schedules)
-  const activeLoans=await all(db,`SELECT a.id,c_own.id AS own_id FROM accounts a JOIN contributions c_own ON c_own.account_id=a.id AND c_own.party_id=? WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED') AND a.status='ACTIVE'`,actor) as Array<{id:string;own_id:string}>;
+  const activeLoans=await all(db,`SELECT a.id,c_own.id AS own_id FROM accounts a JOIN contributions c_own ON c_own.account_id=a.id AND c_own.party_id=? WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED') AND a.status='ACTIVE'`,ownerPartyId) as Array<{id:string;own_id:string}>;
 
   const forecast:Array<{month:string;scheduled:number;confirmed:number}>=[];
   if(activeLoans.length){
@@ -67,7 +69,7 @@ export async function personalAnalytics(actor:string,mode:string,start?:string,e
   }
 
   // External investments without a repayment schedule
-  const extRow=(await all(db,`SELECT COUNT(*) AS count FROM accounts a JOIN contributions c ON c.account_id=a.id AND c.party_id=? WHERE a.type='EXTERNAL' AND a.status='ACTIVE'`,actor) as Array<{count:number}>)[0];
+  const extRow=(await all(db,`SELECT COUNT(*) AS count FROM accounts a JOIN contributions c ON c.account_id=a.id AND c.party_id=? WHERE a.type='EXTERNAL' AND a.status='ACTIVE'`,ownerPartyId) as Array<{count:number}>)[0];
   const externalUnscheduled=Number(extRow?.count??0);
 
   return{monthly,periodInvested,forecast,externalUnscheduled,period};

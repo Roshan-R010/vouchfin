@@ -5,6 +5,7 @@ import { classifyAccount } from './domain/accounts.ts';
 import { scheduleByAmount, scheduleByCount, manualSchedule, scheduleDates } from './domain/schedule.ts';
 import { externalManagerRule } from './external-managers.ts';
 import { postLoanCash, postReceiptCash, reverseCashSource, loanCashChoices } from './cash.prisma.ts';
+import { getOwnerPartyId } from './owner-party.ts';
 
 import { db } from './prisma-db.ts';
 export { db };
@@ -548,13 +549,14 @@ export async function markNotificationRead(id:string) {
 }
 
 export async function personalDashboard(actor:string) {
+  const ownerPartyId=await getOwnerPartyId();
   const rows=await all(db,`SELECT a.id,a.reference,a.type,a.arrangement,a.face_paise,a.manager_id,m.name manager_name,
     COALESCE(o.name,b.name) borrower_name,c.id own_contribution_id,c.face_paise own_face,c.net_paise own_net,c.profit_paise own_profit,
     COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.account_id=a.id),0) collected_paise,
     (SELECT COUNT(*) FROM receipts r WHERE r.account_id=a.id AND r.reversal_of IS NULL) receipt_count
     FROM accounts a JOIN contributions c ON c.account_id=a.id AND c.party_id=?
     LEFT JOIN parties b ON b.id=a.borrower_id LEFT JOIN parties o ON o.id=b.organization_id LEFT JOIN parties m ON m.id=a.manager_id
-    WHERE a.status='ACTIVE' ORDER BY a.created_at DESC`,actor);
+    WHERE a.status='ACTIVE' ORDER BY a.created_at DESC`,ownerPartyId);
   const contributors=rows.length?await all(db,`SELECT account_id,id,face_paise FROM contributions WHERE account_id IN (${rows.map(()=>'?').join(',')})`,...rows.map(row=>row.id)):[];
   const accounts=rows.map(row=>{
     const shares=contributors.filter(c=>c.account_id===row.id);

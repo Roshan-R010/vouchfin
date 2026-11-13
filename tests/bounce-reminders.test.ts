@@ -14,7 +14,7 @@ test('confirmChequeResult BOUNCED creates exactly one reminder and notification;
   try {
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'br-test-' + owner.slice(0, 8), 'test-only', now());
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', owner, 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now());
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Test Borrower', 'PERSON', 'BORROWER', '', '', now());
       const loan = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '5000', rate: '10', agreementDate: day, schedule: { mode: 'COUNT', count: 1, firstDate: day, intervalDays: 7 }, basis: 'FACE_SHARE', partners: [] }, owner);
       const [cheque] = await all(db, 'SELECT id FROM cheques WHERE account_id=? ORDER BY created_at LIMIT 1', loan.id);
@@ -43,7 +43,7 @@ test('getBounceReminders returns pending with borrower_name', async () => {
   try {
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'br2-test-' + owner.slice(0, 8), 'test-only', now());
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', owner, 'Owner2', 'PERSON', 'OWNER,INVESTOR', '', '', now());
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Owner2', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'ABC Traders', 'PERSON', 'BORROWER', '', '', now());
       const loan = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '5000', rate: '10', agreementDate: day, schedule: { mode: 'COUNT', count: 1, firstDate: day, intervalDays: 7 }, basis: 'FACE_SHARE', partners: [] }, owner);
       const [cheque] = await all(db, 'SELECT id,amount_paise FROM cheques WHERE account_id=?', loan.id);
@@ -66,7 +66,7 @@ test('collectBounceReminder resolves reminder without changing cheque status', a
   try {
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'br3-test-' + owner.slice(0, 8), 'test-only', now());
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', owner, 'Owner3', 'PERSON', 'OWNER,INVESTOR', '', '', now());
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Owner3', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'XYZ Finance', 'PERSON', 'BORROWER', '', '', now());
       const loan = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '5000', rate: '10', agreementDate: day, schedule: { mode: 'COUNT', count: 1, firstDate: day, intervalDays: 7 }, basis: 'FACE_SHARE', partners: [] }, owner);
       const [cheque] = await all(db, 'SELECT id FROM cheques WHERE account_id=?', loan.id);
@@ -94,7 +94,7 @@ test('markNotificationRead sets read_at without changing reminder status', async
   try {
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'br4-test-' + owner.slice(0, 8), 'test-only', now());
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', owner, 'Owner4', 'PERSON', 'OWNER,INVESTOR', '', '', now());
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Owner4', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Read Test', 'PERSON', 'BORROWER', '', '', now());
       const loan = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '5000', rate: '10', agreementDate: day, schedule: { mode: 'COUNT', count: 1, firstDate: day, intervalDays: 7 }, basis: 'FACE_SHARE', partners: [] }, owner);
       const [cheque] = await all(db, 'SELECT id FROM cheques WHERE account_id=?', loan.id);

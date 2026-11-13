@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { db, all, one, run } from './prisma-db.ts';
 import { allocate } from './domain/money.ts';
+import { getOwnerPartyId } from './owner-party.ts';
 
 const id=()=>randomUUID();
 const stamp=()=>new Date().toISOString();
@@ -38,7 +39,7 @@ export async function openCash(data:any,actor:string){
   const effectiveDate=day(data.date),ownManaged=paise(data.ownManaged||'0'),ownOutside=paise(data.ownOutside||'0');
   const partners=Array.isArray(data.partners)?data.partners:[];
   const partnerRows=[] as {id:string;amount:bigint}[];
-  for(const row of partners){const party=await one(db,"SELECT id FROM parties WHERE id=? AND active=true AND roles ILIKE '%INVESTOR%'",row.partyId);if(!party||party.id===actor)return fail('Choose a registered partner.');partnerRows.push({id:party.id,amount:paise(row.amount)});}
+  for(const row of partners){const party=await one(db,"SELECT id FROM parties WHERE id=? AND active=true AND roles ILIKE '%INVESTOR%'",row.partyId);if(!party||party.id===(await getOwnerPartyId()))return fail('Choose a registered partner.');partnerRows.push({id:party.id,amount:paise(row.amount)});}
   if(new Set(partnerRows.map(row=>row.id)).size!==partnerRows.length)return fail('A partner appears more than once.');
   await run(db,'INSERT INTO cash_cutover (id,started_at,effective_date,actor_id) VALUES (1,?,?,?)',stamp(),effectiveDate,actor);
   if(ownManaged)await postCashMovement({key:'opening:owner:managed',kind:'OPENING',description:'Opening cash held for lending',date:effectiveDate,actor,managedIn:ownManaged,allocations:[{partyId:actor,owned:ownManaged,managed:ownManaged}]});
@@ -61,13 +62,14 @@ export async function postLoanCash(accountId:string,actor:string,data:any){
   const cutover=await one(db,'SELECT effective_date FROM cash_cutover WHERE id=1');if(!cutover)return;
   const account=await one(db,'SELECT id,reference,agreement_date FROM accounts WHERE id=?',accountId);
   if(account.agreement_date<cutover.effective_date)return;
+  const ownerPartyId=await getOwnerPartyId();
   const shares=await all(db,'SELECT party_id,net_paise FROM contributions WHERE account_id=?',accountId);
   const version=Number((await one(db,"SELECT COUNT(*) AS count FROM cash_movements WHERE source_id=? AND kind='LOAN_OUT'",accountId)).count)+1;
   const selections=Array.isArray(data.partnerCustody)?data.partnerCustody:[];
   if(data.ownerCashSource!==undefined&&!['MANAGED','OUTSIDE'].includes(data.ownerCashSource))return fail('Choose where Ayyappan paid from.');
   const ownerManaged=data.ownerCashSource!=='OUTSIDE';
   const allocations:CashAllocation[]=[];let managedOut=0n;
-  for(const share of shares){const amount=BigInt(share.net_paise);if(share.party_id===actor){allocations.push({partyId:actor,owned:-amount,managed:ownerManaged?-amount:0n});if(ownerManaged)managedOut+=amount;continue;}
+  for(const share of shares){const amount=BigInt(share.net_paise);if(share.party_id===ownerPartyId){allocations.push({partyId:ownerPartyId,owned:-amount,managed:ownerManaged?-amount:0n});if(ownerManaged)managedOut+=amount;continue;}
     const option=selections.find((item:any)=>item.partyId===share.party_id)?.custody;
     if(!['NEW_HELD','ALREADY_HELD','DIRECT'].includes(option))return fail('Choose how each partner paid their contribution.');
     if(option==='NEW_HELD')await postCashMovement({key:`loan:${accountId}:v${version}:partner:${share.party_id}:in`,kind:'PARTNER_CASH',description:`Partner cash for ${account.reference}`,sourceId:accountId,date:account.agreement_date,actor,managedIn:amount,allocations:[{partyId:share.party_id,owned:amount,managed:amount}]});
@@ -81,16 +83,17 @@ export async function loanCashChoices(accountId:string,actor:string){
     AND NOT EXISTS (SELECT 1 FROM cash_movements r WHERE r.reversal_of=m.id)
     ORDER BY m.created_at DESC,m.id DESC LIMIT 1`,accountId);
   if(!movement)return {ownerCashSource:'MANAGED',partnerCustody:[]};
+  const ownerPartyId=await getOwnerPartyId();
   const rows=await all(db,'SELECT party_id,managed_delta_paise FROM cash_allocations WHERE movement_id=?',movement.id);
   const partnerCustody=[] as {partyId:string;custody:string}[];
-  for(const row of rows){if(row.party_id===actor)continue;
+  for(const row of rows){if(row.party_id===ownerPartyId)continue;
     const received=await one(db,`SELECT id FROM cash_movements m WHERE m.source_id=? AND m.kind='PARTNER_CASH'
       AND m.event_key LIKE ? AND NOT EXISTS (SELECT 1 FROM cash_movements r WHERE r.reversal_of=m.id) LIMIT 1`,accountId,movement.event_key.replace(':out',':partner:%:in'));
     partnerCustody.push({partyId:row.party_id,custody:received?'NEW_HELD':'ALREADY_HELD'});
   }
-  const contributions=await all(db,'SELECT party_id FROM contributions WHERE account_id=? AND party_id<>?',accountId,actor);
+  const contributions=await all(db,'SELECT party_id FROM contributions WHERE account_id=? AND party_id<>?',accountId,ownerPartyId);
   for(const row of contributions)if(!partnerCustody.some(item=>item.partyId===row.party_id))partnerCustody.push({partyId:row.party_id,custody:'DIRECT'});
-  return {ownerCashSource:rows.find(row=>row.party_id===actor)?.managed_delta_paise?'MANAGED':'OUTSIDE',partnerCustody};
+  return {ownerCashSource:rows.find(row=>row.party_id===ownerPartyId)?.managed_delta_paise?'MANAGED':'OUTSIDE',partnerCustody};
 }
 
 export async function postDistributionCash(distributionId:string,accountId:string,partyId:string,amountPaise:number,dateValue:string,actor:string){
@@ -126,11 +129,12 @@ export async function postReceiptCash(receiptId:string,actor:string,destination=
 export async function cashSummary(actor:string){
   const cutover=await one(db,'SELECT started_at,effective_date FROM cash_cutover WHERE id=1');
   if(!cutover)return {started:false,managed:0,personal:0,partnerHeld:0,activity:[]};
+  const ownerPartyId=await getOwnerPartyId();
   const rows=await all(db,`SELECT m.id,m.kind,m.description,m.effective_date,m.created_at,m.managed_in_paise,m.managed_out_paise,
     COALESCE(SUM(a.owned_delta_paise) FILTER (WHERE a.party_id=?),0) personal_delta,
     COALESCE(SUM(a.managed_delta_paise) FILTER (WHERE a.party_id<>?),0) partner_delta
     FROM cash_movements m LEFT JOIN cash_allocations a ON a.movement_id=m.id
-    GROUP BY m.id ORDER BY m.effective_date,m.created_at,m.id`,actor,actor);
+    GROUP BY m.id ORDER BY m.effective_date,m.created_at,m.id`,ownerPartyId,ownerPartyId);
   let managed=0n,personal=0n,partnerHeld=0n;
   const activity=rows.map(row=>{managed+=BigInt(row.managed_in_paise)-BigInt(row.managed_out_paise);personal+=BigInt(row.personal_delta);partnerHeld+=BigInt(row.partner_delta);return {...row,managed_balance:safe(managed),personal_balance:safe(personal)};});
   return {started:true,startedOn:cutover.effective_date,managed:safe(managed),personal:safe(personal),partnerHeld:safe(partnerHeld),activity:activity.reverse().slice(0,100)};
@@ -139,11 +143,12 @@ export async function cashSummary(actor:string){
 export async function cashStatement(actor:string,start?:string,end?:string){
   const cutover=await one(db,'SELECT effective_date FROM cash_cutover WHERE id=1');
   if(!cutover)return{started:false,rows:[],openingBalance:0,closingBalance:0,moneyIn:0,moneyOut:0};
+  const ownerPartyId=await getOwnerPartyId();
   const rows=await all(db,`SELECT m.id,m.kind,m.description,m.effective_date,m.created_at,
     COALESCE(SUM(a.owned_delta_paise) FILTER (WHERE a.party_id=?),0) personal_delta
     FROM cash_movements m LEFT JOIN cash_allocations a ON a.movement_id=m.id
     GROUP BY m.id,m.kind,m.description,m.effective_date,m.created_at
-    ORDER BY m.effective_date,m.created_at,m.id`,actor) as Array<{id:string;kind:string;description:string;effective_date:string;created_at:string;personal_delta:number}>;
+    ORDER BY m.effective_date,m.created_at,m.id`,ownerPartyId) as Array<{id:string;kind:string;description:string;effective_date:string;created_at:string;personal_delta:number}>;
   let balance=0n;
   const withBalance=rows.map(r=>{balance+=BigInt(r.personal_delta);return{...r,personal_balance:safe(balance)};});
   const openingBalance=start?(withBalance.filter(r=>r.effective_date<start).slice(-1)[0]?.personal_balance??0):0;

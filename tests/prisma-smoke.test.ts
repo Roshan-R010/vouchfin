@@ -14,6 +14,7 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
       for(const [id,name,roles] of [[owner,'Ayyappan','OWNER,INVESTOR'],[soloBorrower,'Solo Business','BORROWER'],[jointBorrower,'Joint Business','BORROWER'],[investor,'Investor','INVESTOR'],[manager,'External Manager','MANAGER']]){
         await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',id,name,'PERSON',roles,'','',now());
       }
+      await run(db,'UPDATE parties SET is_owner=true WHERE id=?',owner);
       await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',organization,'Linked Organisation','ORGANIZATION','BUSINESS','','',now());
       await run(db,'UPDATE parties SET phone=? WHERE id=?','9876543210',organization);
       await run(db,'UPDATE parties SET organization_id=? WHERE id=?',organization,jointBorrower);

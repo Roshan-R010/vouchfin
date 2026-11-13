@@ -10,7 +10,7 @@ test('deleteAccount cascades and deleteParty respects loan links and owner prote
   try {
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'del-test-' + owner, 'test-pw', now());
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', owner, 'Owner Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now());
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Owner Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', org, 'Test Holding Org', 'ORGANIZATION', 'BUSINESS', '', '', now());
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,organization_id,created_at) VALUES (?,?,?,?,?,?,?,?)', borrower, 'Test Borrower Member', 'PERSON', 'BORROWER', '', '', org, now());
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', investor, 'Test Contributor', 'PERSON', 'INVESTOR', '', '', now());

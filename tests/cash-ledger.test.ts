@@ -11,6 +11,7 @@ test('cash movements reconcile ownership, custody, collections, and reversals',a
   const borrower=uuid(),partner=uuid(),date=today();
   try{
     await transaction(db,async()=>{
+      await run(db,'UPDATE parties SET is_owner=true WHERE id=?',owner);
       await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',borrower,'Cash Test Borrower','ORGANIZATION','BORROWER','','',now());
       await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',partner,'Cash Test Partner','PERSON','INVESTOR','','',now());
       if(!await cashStarted())await openCash({date,ownManaged:'0',ownOutside:'0',partners:[]},owner);
