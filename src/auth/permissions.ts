@@ -53,5 +53,6 @@ export function requiredPermission(method:string,path:string):Requirement{
 
 export function isAuthorized(req:{page:PageKey;action?:ActionKey},user:{role:string;allowed_pages:string[];allowed_actions:string[]}):boolean{
   if(user.role==='ADMIN')return true;
+  if(req.page==='admin')return false;
   return user.allowed_pages.includes(req.page)&&(!req.action||user.allowed_actions.includes(req.action));
 }

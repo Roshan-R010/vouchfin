@@ -50,6 +50,11 @@ test('isAuthorized: EMPLOYEE needs the page in allowed_pages, and the action in 
   assert.equal(isAuthorized({page:'parties'},employee),false,'missing page entirely');
 });
 
+test('isAuthorized: the admin page can never be satisfied via allowed_pages, only via role===ADMIN', () => {
+  const employee={role:'EMPLOYEE',allowed_pages:['admin'],allowed_actions:[]};
+  assert.equal(isAuthorized({page:'admin'},employee),false);
+});
+
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 
 async function seedSession(opts:{role:string;allowedPages?:string[];allowedActions?:string[];revoked?:boolean}){
