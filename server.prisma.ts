@@ -4,6 +4,7 @@ import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypt
 import { one, all, run, transaction } from './src/prisma-db.ts';
 import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin } from './src/service.prisma.ts';
 import { verifyGoogleIdToken } from './src/auth/google.ts';
+import { requiredPermission, isAuthorized } from './src/auth/permissions.ts';
 import { makePdf } from './src/pdf.ts';
 import { chequeDepositPdf } from './src/cheque-pdf.ts';
 import { externalManagerRules } from './src/external-managers.ts';
@@ -34,13 +35,18 @@ async function auth(req:IncomingMessage){
   const tokenHash=digest(token);
   const nowMs=Date.now();
   const cached=sessionCache.get(tokenHash);
+  let session:{user_id:string;csrf_token:string;username:string};
   if(cached&&(nowMs-cached.cached_at<SESSION_CACHE_TTL)&&new Date(cached.expires_at).getTime()>nowMs){
-    return {user_id:cached.user_id,csrf_token:cached.csrf_token,username:cached.username};
+    session={user_id:cached.user_id,csrf_token:cached.csrf_token,username:cached.username};
+  }else{
+    const row=await one(db,'SELECT s.user_id,s.csrf_token,u.username,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?',tokenHash,now());
+    if(!row){sessionCache.delete(tokenHash);fail('Session expired. Sign in again.',401);}
+    sessionCache.set(tokenHash,{user_id:row.user_id,csrf_token:row.csrf_token,username:row.username,expires_at:row.expires_at,cached_at:nowMs});
+    session={user_id:row.user_id,csrf_token:row.csrf_token,username:row.username};
   }
-  const session=await one(db,'SELECT s.user_id,s.csrf_token,u.username,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?',tokenHash,now());
-  if(!session){sessionCache.delete(tokenHash);fail('Session expired. Sign in again.',401);}
-  sessionCache.set(tokenHash,{user_id:session.user_id,csrf_token:session.csrf_token,username:session.username,expires_at:session.expires_at,cached_at:nowMs});
-  return session;
+  const perm=await one(db,'SELECT role,allowed_pages,allowed_actions,revoked_at FROM users WHERE id=?',session.user_id);
+  if(!perm||perm.revoked_at){sessionCache.delete(tokenHash);fail('Access revoked.',403);}
+  return {user_id:session.user_id,csrf_token:session.csrf_token,username:session.username,role:perm.role,allowed_pages:perm.allowed_pages,allowed_actions:perm.allowed_actions};
 }
 
 const queryCache=new Map<string,{data:any;time:number}>();
@@ -167,6 +173,9 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   const user=await auth(req);
   if(req.method!=='GET'&&req.headers['x-csrf-token']!==user.csrf_token)fail('Session validation failed.',403);
   const actor=user.user_id;
+  const requirement=requiredPermission(req.method||'',path);
+  if(requirement.kind==='unknown')fail('Not permitted.',403);
+  if(requirement.kind==='gated'&&!isAuthorized(requirement,user))fail('Not permitted.',403);
   if(req.method==='POST'&&path==='/api/logout'){
     const tokenHash=digest(cookie(req,'session'));
     sessionCache.delete(tokenHash);
