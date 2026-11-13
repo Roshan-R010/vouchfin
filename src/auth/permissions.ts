@@ -42,6 +42,8 @@ const ROUTES:{methods:string[];pattern:RegExp;page:PageKey;action?:ActionKey}[]=
   {methods:['PATCH'],pattern:/^\/api\/bounce-reminders\/[a-f0-9-]+\/collect$/,page:'notifications'},
   {methods:['GET'],pattern:/^\/api\/notifications$/,page:'notifications'},
   {methods:['PATCH'],pattern:/^\/api\/notifications\/[a-f0-9-]+\/read$/,page:'notifications'},
+  {methods:['GET','POST'],pattern:/^\/api\/admin\/employees$/,page:'admin'},
+  {methods:['PATCH'],pattern:/^\/api\/admin\/employees\/[a-f0-9-]+$/,page:'admin'},
 ];
 
 export function requiredPermission(method:string,path:string):Requirement{

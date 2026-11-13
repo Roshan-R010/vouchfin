@@ -567,6 +567,28 @@ export async function markNotificationRead(id:string) {
   return {id,ok:true};
 }
 
+export async function listEmployees(): Promise<Array<{id:string;email:string;username:string;role:string;allowedPages:string[];allowedActions:string[];revokedAt:string|null}>> {
+  const rows=await all(db,'SELECT id,email,username,role,allowed_pages,allowed_actions,revoked_at FROM users ORDER BY created_at');
+  return rows.map(r=>({id:r.id,email:r.email,username:r.username,role:r.role,allowedPages:r.allowed_pages,allowedActions:r.allowed_actions,revokedAt:r.revoked_at}));
+}
+
+export async function inviteEmployee(email: string, allowedPages: string[], allowedActions: string[]): Promise<{id:string}> {
+  const id=uuid();
+  await run(db,'INSERT INTO users (id,username,password_hash,created_at,email,role,allowed_pages,allowed_actions) VALUES (?,?,?,?,?,?,?,?)',id,id,randomBytes(32).toString('hex'),now(),email,'EMPLOYEE',allowedPages,allowedActions);
+  return {id};
+}
+
+export async function updateEmployeePermissions(id: string, allowedPages: string[], allowedActions: string[]): Promise<void> {
+  await run(db,'UPDATE users SET allowed_pages=?,allowed_actions=? WHERE id=?',allowedPages,allowedActions,id);
+}
+
+export async function revokeEmployee(id: string): Promise<void> {
+  await transaction(db,async()=>{
+    await run(db,'UPDATE users SET revoked_at=? WHERE id=?',now(),id);
+    await run(db,'DELETE FROM sessions WHERE user_id=?',id);
+  });
+}
+
 export async function personalDashboard(actor:string) {
   const ownerPartyId=await getOwnerPartyId();
   const rows=await all(db,`SELECT a.id,a.reference,a.type,a.arrangement,a.face_paise,a.manager_id,m.name manager_name,

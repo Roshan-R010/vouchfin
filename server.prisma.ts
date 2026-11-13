@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './src/prisma-db.ts';
-import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin } from './src/service.prisma.ts';
+import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployeePermissions, revokeEmployee } from './src/service.prisma.ts';
 import { verifyGoogleIdToken } from './src/auth/google.ts';
 import { requiredPermission, isAuthorized } from './src/auth/permissions.ts';
 import { makePdf } from './src/pdf.ts';
@@ -181,6 +181,21 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     sessionCache.delete(tokenHash);
     await run(db,'DELETE FROM sessions WHERE token_hash=?',tokenHash);
     res.setHeader('set-cookie','session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+    return respond(res,200,{ok:true});
+  }
+  if(req.method==='GET'&&path==='/api/admin/employees')return respond(res,200,await listEmployees());
+  if(req.method==='POST'&&path==='/api/admin/employees'){
+    const data=await readBody(req);
+    const result=await inviteEmployee(str(data.email,'an email address',255),Array.isArray(data.allowedPages)?data.allowedPages:[],Array.isArray(data.allowedActions)?data.allowedActions:[]);
+    await audit(actor,'user',result.id,'invited',data.email);
+    return respond(res,201,result);
+  }
+  const employeeId=path.match(/^\/api\/admin\/employees\/([a-f0-9-]+)$/);
+  if(req.method==='PATCH'&&employeeId){
+    const data=await readBody(req);
+    if(data.revoke){await revokeEmployee(employeeId[1]);await audit(actor,'user',employeeId[1],'revoked');return respond(res,200,{ok:true});}
+    await updateEmployeePermissions(employeeId[1],Array.isArray(data.allowedPages)?data.allowedPages:[],Array.isArray(data.allowedActions)?data.allowedActions:[]);
+    await audit(actor,'user',employeeId[1],'permissions_updated');
     return respond(res,200,{ok:true});
   }
   if(req.method==='GET'&&path==='/api/external-managers'){
