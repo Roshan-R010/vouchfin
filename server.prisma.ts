@@ -5,6 +5,7 @@ import { one, all, run, transaction } from './src/prisma-db.ts';
 import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployeePermissions, revokeEmployee } from './src/service.prisma.ts';
 import { verifyGoogleIdToken } from './src/auth/google.ts';
 import { requiredPermission, isAuthorized } from './src/auth/permissions.ts';
+import { getOwnerPartyId } from './src/owner-party.ts';
 import { makePdf } from './src/pdf.ts';
 import { chequeDepositPdf } from './src/cheque-pdf.ts';
 import { externalManagerRules } from './src/external-managers.ts';
@@ -114,6 +115,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='GET'&&path==='/'){
     const item=await loadStaticAsset('index.html',true);
     let html=item.content as string;
+    html=html.replace('__GOOGLE_CLIENT_ID__',(process.env.GOOGLE_CLIENT_ID||'').replace(/"/g,'&quot;'));
     if(devMode)html=html.replace('</body>','<script src="/dev.js"></script></body>');
     res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-cache'});
     res.end(html);
@@ -133,7 +135,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='GET'&&path==='/api/me'){
     if(isConfigured===null){const u=await one(db,'SELECT id FROM users LIMIT 1');isConfigured=!!u;}
     if(!isConfigured)return respond(res,200,{setup:true});
-    try{const user=await auth(req);return respond(res,200,{username:user.username,ownerId:user.user_id,csrf:user.csrf_token});}
+    try{const user=await auth(req);return respond(res,200,{username:user.username,ownerId:user.user_id,csrf:user.csrf_token,role:user.role,allowedPages:user.allowed_pages,ownerPartyId:await getOwnerPartyId()});}
     catch{return respond(res,200,{login:true});}
   }
   if(req.method==='POST'&&path==='/api/setup'){
@@ -433,7 +435,7 @@ export function startServer(port=Number(process.env.PORT||3000),host=process.env
     res.setHeader('x-content-type-options','nosniff');
     res.setHeader('referrer-policy','no-referrer');
     res.setHeader('x-frame-options','DENY');
-    res.setHeader('content-security-policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.setHeader('content-security-policy',"default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     handle(req,res).catch((error:any)=>{if(res.headersSent){res.end();return;}respond(res,error.status||400,{error:error.message||'Request failed.'});});
   });
   return server.listen(port,host,()=>console.log(`Finance app: http://${host}:${(server.address() as any).port}`));
