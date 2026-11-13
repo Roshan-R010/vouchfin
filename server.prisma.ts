@@ -157,6 +157,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   }
   if(req.method==='POST'&&path==='/api/auth/google'){
     const data=await readBody(req),idToken=str(data.idToken,'a Google sign-in token',8192);
+    if(!process.env.GOOGLE_CLIENT_ID)fail('Google sign-in is not configured.',500);
     const identity=await verifyGoogleIdToken(idToken,process.env.GOOGLE_CLIENT_ID!);
     const session=await completeGoogleLogin(identity);
     const secure=((req.socket as any).encrypted||req.headers['x-forwarded-proto']==='https')?'; Secure':'';

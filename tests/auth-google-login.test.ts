@@ -120,6 +120,9 @@ test('two concurrent first-logins for the same invited email: exactly one succee
     const rejected = results.filter(r => r.status === 'rejected');
     assert.equal(fulfilled.length, 1, 'exactly one of the two concurrent logins must succeed');
     assert.equal(rejected.length, 1, 'exactly one of the two concurrent logins must be rejected');
+    const loserReason = (rejected[0] as PromiseRejectedResult).reason;
+    assert.equal(loserReason.message, 'Not approved for access.', 'the race loser must get the same clean 403, not a raw Postgres serialization error');
+    assert.equal(loserReason.status, 403);
     const row = await one(db, 'SELECT google_sub FROM users WHERE id=?', id);
     assert.equal(row.google_sub, 'sub-race');
     const sessionCount = await one(db, 'SELECT COUNT(*)::int AS n FROM sessions WHERE user_id=?', id);
@@ -127,6 +130,25 @@ test('two concurrent first-logins for the same invited email: exactly one succee
   } finally {
     await run(db, 'DELETE FROM sessions WHERE user_id=?', id);
     await run(db, 'DELETE FROM users WHERE id=?', id);
+  }
+  await db.$disconnect();
+});
+
+test('POST /api/auth/google fails closed with a clear 500 when GOOGLE_CLIENT_ID is not configured, instead of silently skipping audience verification', async () => {
+  const prior = process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_ID;
+  process.env.NODE_ENV = 'test'; // server.prisma.ts auto-starts on import unless NODE_ENV is 'test'
+  const { startServer } = await import('../server.prisma.ts');
+  const server = startServer(0, '127.0.0.1');
+  try {
+    await new Promise<void>((resolve) => server.once('listening', resolve));
+    const base = `http://127.0.0.1:${(server.address() as any).port}`;
+    const response = await fetch(base + '/api/auth/google', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: 'not-a-real-token' }) });
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), { error: 'Google sign-in is not configured.' });
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (prior !== undefined) process.env.GOOGLE_CLIENT_ID = prior;
   }
   await db.$disconnect();
 });

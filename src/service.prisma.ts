@@ -28,7 +28,9 @@ export async function completeGoogleLogin(identity: GoogleIdentity): Promise<{us
     const user=await one(db,'SELECT id,username,google_sub,revoked_at FROM users WHERE email=?',identity.email);
     if(!user||user.revoked_at)fail('Not approved for access.',403);
     if(user.google_sub===null){
-      const claim=await run(db,'UPDATE users SET google_sub=? WHERE id=? AND google_sub IS NULL',identity.sub,user.id);
+      let claim;
+      try{claim=await run(db,'UPDATE users SET google_sub=? WHERE id=? AND google_sub IS NULL',identity.sub,user.id);}
+      catch(e:any){if(e?.meta?.driverAdapterError?.cause?.originalCode==='40001')fail('Not approved for access.',403);throw e;} // a concurrent claim lost the write-write race; same rejection as "0 rows affected"
       if(claim.changes===0)fail('Not approved for access.',403);
     } else if(user.google_sub!==identity.sub)fail('Not approved for access.',403);
     const token=randomBytes(32).toString('hex'),csrf=randomBytes(24).toString('hex');
