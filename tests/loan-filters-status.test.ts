@@ -169,9 +169,9 @@ test('loan type multi-select categories and status filter with completed and def
   await new Promise(resolve => setImmediate(resolve));
 
   // 1. Verify All Loans markup contains the new categories: Ayyappan, Ayyappan and others, External
-  assert.ok(document.querySelector('.loan-type-cb[value="SOLO_SELF_MANAGED"]').closest('label').querySelector('span').textContent==='Ayyappan Loan', 'Contains Ayyappan Loan');
-  assert.ok(document.querySelector('.loan-type-cb[value="JOINT_SELF_MANAGED"]').closest('label').querySelector('span').textContent==='Joint Loan', 'Contains Joint Loan');
-  assert.ok(document.querySelector('.loan-type-cb[value="EXTERNAL"]').closest('label').querySelector('span').textContent==='External Investment', 'Contains External Investment');
+  assert.ok(document.querySelector('.loan-type-cb[value="SOLO_SELF_MANAGED"]').closest('label').querySelector('span').textContent==='Ayyappan Solo', 'Contains Ayyappan Solo');
+  assert.ok(document.querySelector('.loan-type-cb[value="JOINT_SELF_MANAGED"]').closest('label').querySelector('span').textContent==='Joint', 'Contains Joint');
+  assert.ok(document.querySelector('.loan-type-cb[value="EXTERNAL"]').closest('label').querySelector('span').textContent==='Through', 'Contains Through');
   assert.ok(document.querySelector('.list-controls').children[0].innerHTML.includes('id="loanThrough"'), 'Contains Through filter');
 
   // 2. Verify loan type dropdown supports multi-select checkboxes
@@ -216,8 +216,8 @@ test('loan type multi-select categories and status filter with completed and def
   assert.ok(app.innerHTML.includes('id="accountStatusSelect"'));
   assert.ok(app.innerHTML.includes('Borrower has completely stopped paying the debt back'));
   assert.ok(app.innerHTML.includes('id="editManagerId"'));
-  assert.ok(app.innerHTML.includes('id="editPartnerRows"'));
-  assert.ok(app.innerHTML.includes('id="editBasis"'));
+  assert.ok(!app.innerHTML.includes('id="editPartnerRows"'), 'Through loans never show the Contributors step');
+  assert.ok(!app.innerHTML.includes('id="editBasis"'), 'Through loans never show the Contributors step');
   assert.ok(app.innerHTML.includes('Through</td><td>True Finance'));
   assert.ok(app.innerHTML.includes('Not tracked'));
   assert.ok(!app.innerHTML.includes('cheque-result-detail passed'));
