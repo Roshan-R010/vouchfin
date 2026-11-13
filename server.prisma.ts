@@ -136,7 +136,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(!isLocal&&(!setupToken||req.headers['x-setup-token']!==setupToken))fail('Initial setup is local-only.',403);
     const data=await readBody(req),username=str(data.username,'a username',80),password=str(data.password,'a password',200);
     if(password.length<12)fail('Use at least 12 characters for the password.');
-    const id=uuid();await transaction(db,async()=>{await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',id,'Ayyappan','PERSON','OWNER,INVESTOR','','',now());await run(db,'INSERT INTO users VALUES (?,?,?,?)',id,username,passHash(password),now());await audit(id,'user',id,'created');});
+    const id=uuid();await transaction(db,async()=>{await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',id,'Ayyappan','PERSON','OWNER,INVESTOR','','',now());await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,username,passHash(password),now(),'ADMIN');await audit(id,'user',id,'created');});
     isConfigured=true;invalidateCache();
     return respond(res,201,{ok:true});
   }

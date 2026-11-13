@@ -10,7 +10,7 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
   try{
     await transaction(db,async()=>{
       const baseline=await businessDashboard();
-      await run(db,'INSERT INTO users VALUES (?,?,?,?)',owner,'cheque-smoke-'+owner,'test-only',now());
+      await run(db,'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)',owner,'cheque-smoke-'+owner,'test-only',now());
       for(const [id,name,roles] of [[owner,'Ayyappan','OWNER,INVESTOR'],[soloBorrower,'Solo Business','BORROWER'],[jointBorrower,'Joint Business','BORROWER'],[investor,'Investor','INVESTOR'],[manager,'External Manager','MANAGER']]){
         await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',id,name,'PERSON',roles,'','',now());
       }

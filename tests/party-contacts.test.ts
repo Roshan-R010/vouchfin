@@ -7,7 +7,7 @@ test('saveContacts validates, normalizes primary, drops blank rows, preserves or
   const owner = uuid(), borrower = uuid();
   try {
     await transaction(db, async () => {
-      await run(db, 'INSERT INTO users VALUES (?,?,?,?)', owner, 'contacts-smoke-' + owner, 'test-only', now());
+      await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'contacts-smoke-' + owner, 'test-only', now());
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Contact Co', 'ORGANIZATION', 'BORROWER', '', '', now());
 
       await saveContacts(borrower, [

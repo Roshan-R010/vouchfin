@@ -8,7 +8,7 @@ test('loan document metadata CRUD is scoped per loan', async () => {
   const day = today();
   try {
     await transaction(db, async () => {
-      await run(db, 'INSERT INTO users VALUES (?,?,?,?)', owner, 'doc-smoke-' + owner, 'test-only', now());
+      await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'doc-smoke-' + owner, 'test-only', now());
       for (const [id, name] of [[owner, 'Ayyappan'], [borrowerA, 'Borrower A'], [borrowerB, 'Borrower B']]) {
         await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', id, name, 'PERSON', id === owner ? 'OWNER,INVESTOR' : 'BORROWER', '', '', now());
       }
@@ -43,7 +43,7 @@ test('deleteAccount removes a loan that has an attached document, without a fore
   const day = today();
   try {
     await transaction(db, async () => {
-      await run(db, 'INSERT INTO users VALUES (?,?,?,?)', owner, 'doc-del-smoke-' + owner, 'test-only', now());
+      await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'doc-del-smoke-' + owner, 'test-only', now());
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', owner, 'Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now());
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Borrower', 'PERSON', 'BORROWER', '', '', now());
       const loan = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '10000', rate: '10', agreementDate: day, schedule: { mode: 'COUNT', count: 1, firstDate: day, intervalDays: 7 }, basis: 'FACE_SHARE', partners: [] }, owner);

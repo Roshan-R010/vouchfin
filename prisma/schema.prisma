@@ -12,6 +12,12 @@ model users {
   username String @unique
   password_hash String
   created_at String
+  email           String?   @unique
+  google_sub      String?   @unique
+  role            String    @default("EMPLOYEE")
+  allowed_pages   String[]  @default([])
+  allowed_actions String[]  @default([])
+  revoked_at      String?
   sessions sessions[]
   audit_events audit_events[]
   installment_decisions installment_decisions[]
@@ -36,6 +42,7 @@ model parties {
   address String @default("")
   contact_name String @default("")
   active Boolean @default(true)
+  is_owner Boolean @default(false)
   organization_id String? @db.Uuid
   organization parties? @relation("OrgMembers", fields: [organization_id], references: [id])
   members parties[] @relation("OrgMembers")
