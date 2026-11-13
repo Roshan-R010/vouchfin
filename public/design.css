@@ -1162,6 +1162,22 @@ button, input, select, textarea { font: inherit; }
   align-items: end;
 }
 
+.contact-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto auto;
+  gap: 12px;
+  margin: 10px 0;
+  align-items: end;
+}
+.contact-primary-label {
+  white-space: nowrap;
+}
+@media (max-width: 650px) {
+  .contact-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Directory Tabs */
 .directory-tabs {
   display: flex;

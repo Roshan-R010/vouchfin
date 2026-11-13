@@ -99,6 +99,7 @@ async function parseDocumentUpload(req:IncomingMessage):Promise<{buffer:Buffer;m
   return {buffer,mime:mime!,category,filename};
 }
 function checkOrigin(req:IncomingMessage){const origin=req.headers.origin;if(origin&&origin!==`http://${req.headers.host}`&&origin!==`https://${req.headers.host}`)fail('Origin rejected.',403);}
+function clientIp(req:IncomingMessage):string{const fwd=req.headers['x-forwarded-for'];if(typeof fwd==='string'&&fwd.length)return fwd.split(',')[0].trim();return req.socket.remoteAddress||'';}
 function pdf(res:ServerResponse,lines:string[],filename:string){res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="${filename}"`,'cache-control':'no-store'});res.end(makePdf(lines));}
 
 async function handle(req:IncomingMessage,res:ServerResponse){
@@ -130,7 +131,9 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   }
   if(req.method==='POST'&&path==='/api/setup'){
     if(isConfigured||await one(db,'SELECT id FROM users LIMIT 1')){isConfigured=true;fail('Already configured.',403);}
-    if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress||''))fail('Initial setup is local-only.',403);
+    const isLocal=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress||'');
+    const setupToken=process.env.FINFAM_SETUP_TOKEN;
+    if(!isLocal&&(!setupToken||req.headers['x-setup-token']!==setupToken))fail('Initial setup is local-only.',403);
     const data=await readBody(req),username=str(data.username,'a username',80),password=str(data.password,'a password',200);
     if(password.length<12)fail('Use at least 12 characters for the password.');
     const id=uuid();await transaction(db,async()=>{await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',id,'Ayyappan','PERSON','OWNER,INVESTOR','','',now());await run(db,'INSERT INTO users VALUES (?,?,?,?)',id,username,passHash(password),now());await audit(id,'user',id,'created');});
@@ -139,7 +142,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   }
   if(req.method==='POST'&&path==='/api/login'){
     const data=await readBody(req),username=str(data.username,'a username',80),password=str(data.password,'a password',200);
-    const key=req.socket.remoteAddress||'local',prior=attempts.get(key);
+    const key=clientIp(req)||'local',prior=attempts.get(key);
     if(prior&&prior.count>=5&&prior.until>Date.now())fail('Too many attempts. Try again later.',429);
     const user=await one(db,'SELECT * FROM users WHERE username=?',username);
     if(!user||!passCheck(password,user.password_hash)){attempts.set(key,{count:(prior?.count||0)+1,until:Date.now()+15*60000});fail('Invalid credentials.',401);}
@@ -147,7 +150,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     const expiresAt=new Date(Date.now()+7*86400000).toISOString();
     await run(db,'INSERT INTO sessions VALUES (?,?,?,?)',digest(token),user.id,csrf,expiresAt);
     sessionCache.set(digest(token),{user_id:user.id,csrf_token:csrf,username:user.username,expires_at:expiresAt,cached_at:Date.now()});
-    const secure=(req.socket as any).encrypted?'; Secure':'';
+    const secure=((req.socket as any).encrypted||req.headers['x-forwarded-proto']==='https')?'; Secure':'';
     res.setHeader('set-cookie',`session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`);
     return respond(res,200,{ok:true});
   }
@@ -391,7 +394,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   fail('Not found.',404);
 }
 export function startServer(port=Number(process.env.PORT||3000),host=process.env.HOST||'127.0.0.1'){
-  if(!['127.0.0.1','::1'].includes(host))throw Error('This local build only binds to loopback. Configure the hosted adapter and security gates before public deployment.');
+  if(!['127.0.0.1','::1'].includes(host)&&process.env.FINFAM_ALLOW_PUBLIC_HOST!=='1')throw Error('Set FINFAM_ALLOW_PUBLIC_HOST=1 to bind beyond loopback for a hosted deployment.');
   const server=createServer((req,res)=>{
     res.setHeader('x-content-type-options','nosniff');
     res.setHeader('referrer-policy','no-referrer');
