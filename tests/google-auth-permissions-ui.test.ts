@@ -46,16 +46,18 @@ function makeContext() {
     getItem(k: string) { return storage.get(k) ?? null; },
     setItem(k: string, v: string) { storage.set(k, String(v)); }
   };
+  const calls: Array<{ path: string; method?: string; body?: string }> = [];
   const requests: string[] = [];
   const fetchHandlers: Record<string, () => any> = {
     '/api/me': () => ({ login: true }),
     '/api/notifications': () => ({ unread_count: 0, items: [] })
   };
-  const fetch = async (path: string) => {
+  const fetch = async (path: string, options: any = {}) => {
     requests.push(path);
+    calls.push({ path, method: options.method, body: options.body });
     const base = path.split('?')[0];
     const handler = fetchHandlers[base] || fetchHandlers[path];
-    if (!handler) throw Error('Unexpected request ' + path);
+    if (!handler) throw Error('Unexpected request ' + path + ' ' + (options.method || 'GET'));
     return { ok: true, json: async () => handler() };
   };
   const context: any = {
@@ -71,7 +73,7 @@ function makeContext() {
     alert() {},
     confirm: () => true
   };
-  return { context, app, requests, fetchHandlers };
+  return { context, app, requests, calls, fetchHandlers };
 }
 
 async function load(context: any) {
@@ -140,6 +142,35 @@ test('renderAdminEmployees lists employees, offers a PageKey checkbox per page o
   assert.ok(app.innerHTML.includes('employee-revoke" data-id="emp-1"'), 'active employee gets a revoke button');
   assert.ok(!app.innerHTML.includes('employee-revoke" data-id="emp-2"'), 'already-revoked employee has no revoke button');
   assert.ok(app.innerHTML.includes('Revoked'), 'revoked employee is shown as revoked');
+});
+
+test("each employee row has editable PageKey checkboxes reflecting that employee's current permissions, and Save PATCHes the updated allowedPages while preserving allowedActions", async () => {
+  const { context, app, calls, fetchHandlers } = makeContext();
+  fetchHandlers['/api/admin/employees'] = () => ([
+    { id: 'emp-1', email: 'alice@example.com', username: 'alice', role: 'EMPLOYEE', allowedPages: ['loans'], allowedActions: ['confirm_cheque_result'], revokedAt: null }
+  ]);
+  fetchHandlers['/api/admin/employees/emp-1'] = () => ({ ok: true });
+  await load(context);
+  runInNewContext("state.me = { username: 'admin', role: 'ADMIN', allowedPages: [] };", context);
+  await runInNewContext('renderAdminEmployees()', context);
+
+  // The row's own checkboxes reflect this employee's current permissions, independent of the (unchecked) invite form above it.
+  assert.ok(app.innerHTML.includes('id="employeePermForm-emp-1"'), 'each row has its own permissions form');
+  assert.ok(app.innerHTML.includes('name="allowedPages" value="loans" checked'), "the row's checkbox for an already-granted page is pre-checked");
+  assert.ok(!app.innerHTML.includes('name="allowedPages" value="cheques" checked'), 'a page not granted to this employee is not pre-checked');
+
+  // Simulate unchecking "loans" and checking "cheques" instead, then submitting the row's Save form.
+  context.__fakeSubmitEvent = {
+    preventDefault() {},
+    currentTarget: { querySelectorAll: (sel: string) => (sel.includes('allowedPages') ? [{ value: 'cheques' }] : []) }
+  };
+  await runInNewContext("document.querySelector('#employeePermForm-emp-1').onsubmit(__fakeSubmitEvent)", context);
+
+  const patchCall = calls.find(c => c.path === '/api/admin/employees/emp-1' && c.method === 'PATCH');
+  assert.ok(patchCall, 'Save submits a PATCH to /api/admin/employees/:id');
+  const body = JSON.parse(patchCall!.body as string);
+  assert.deepEqual(body.allowedPages, ['cheques'], 'Save sends the newly-checked pages, not the original ones');
+  assert.deepEqual(body.allowedActions, ['confirm_cheque_result'], "Save preserves the employee's existing allowedActions untouched");
 });
 
 test('route() only renders #/admin/employees for ADMIN, bouncing everyone else to the dashboard', async () => {
