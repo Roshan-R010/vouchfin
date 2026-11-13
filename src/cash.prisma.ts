@@ -36,14 +36,15 @@ export async function postCashMovement(input:{key:string;kind:string;description
 
 export async function openCash(data:any,actor:string){
   if(await cashStarted())return fail('Opening cash has already been set.');
+  const ownerPartyId=await getOwnerPartyId();
   const effectiveDate=day(data.date),ownManaged=paise(data.ownManaged||'0'),ownOutside=paise(data.ownOutside||'0');
   const partners=Array.isArray(data.partners)?data.partners:[];
   const partnerRows=[] as {id:string;amount:bigint}[];
-  for(const row of partners){const party=await one(db,"SELECT id FROM parties WHERE id=? AND active=true AND roles ILIKE '%INVESTOR%'",row.partyId);if(!party||party.id===(await getOwnerPartyId()))return fail('Choose a registered partner.');partnerRows.push({id:party.id,amount:paise(row.amount)});}
+  for(const row of partners){const party=await one(db,"SELECT id FROM parties WHERE id=? AND active=true AND roles ILIKE '%INVESTOR%'",row.partyId);if(!party||party.id===ownerPartyId)return fail('Choose a registered partner.');partnerRows.push({id:party.id,amount:paise(row.amount)});}
   if(new Set(partnerRows.map(row=>row.id)).size!==partnerRows.length)return fail('A partner appears more than once.');
   await run(db,'INSERT INTO cash_cutover (id,started_at,effective_date,actor_id) VALUES (1,?,?,?)',stamp(),effectiveDate,actor);
-  if(ownManaged)await postCashMovement({key:'opening:owner:managed',kind:'OPENING',description:'Opening cash held for lending',date:effectiveDate,actor,managedIn:ownManaged,allocations:[{partyId:actor,owned:ownManaged,managed:ownManaged}]});
-  if(ownOutside)await postCashMovement({key:'opening:owner:outside',kind:'OPENING',description:'Opening personal cash outside lending pool',date:effectiveDate,actor,allocations:[{partyId:actor,owned:ownOutside,managed:0n}]});
+  if(ownManaged)await postCashMovement({key:'opening:owner:managed',kind:'OPENING',description:'Opening cash held for lending',date:effectiveDate,actor,managedIn:ownManaged,allocations:[{partyId:ownerPartyId,owned:ownManaged,managed:ownManaged}]});
+  if(ownOutside)await postCashMovement({key:'opening:owner:outside',kind:'OPENING',description:'Opening personal cash outside lending pool',date:effectiveDate,actor,allocations:[{partyId:ownerPartyId,owned:ownOutside,managed:0n}]});
   for(const row of partnerRows)if(row.amount)await postCashMovement({key:`opening:partner:${row.id}`,kind:'OPENING',description:'Opening partner cash held',date:effectiveDate,actor,managedIn:row.amount,allocations:[{partyId:row.id,owned:row.amount,managed:row.amount}]});
   return {ok:true};
 }
@@ -51,10 +52,11 @@ export async function openCash(data:any,actor:string){
 export async function addCashFund(data:any,actor:string){
   const cutover=await one(db,'SELECT effective_date FROM cash_cutover WHERE id=1');
   if(!cutover)return fail('Set opening cash before adding funds.');
+  const ownerPartyId=await getOwnerPartyId();
   const amount=paise(data.amount);if(amount<=0n)return fail('Amount must be greater than zero.');
   const source=description(data.source),fundId=id();
   const receivedOn=day(data.date);if(receivedOn<cutover.effective_date)return fail('Fund date is before cash tracking started.');
-  await postCashMovement({key:`fund:${fundId}`,kind:'ADD_FUND',description:source,notes:typeof data.notes==='string'?data.notes.trim().slice(0,500):'',date:receivedOn,actor,sourceId:fundId,managedIn:amount,allocations:[{partyId:actor,owned:amount,managed:amount}]});
+  await postCashMovement({key:`fund:${fundId}`,kind:'ADD_FUND',description:source,notes:typeof data.notes==='string'?data.notes.trim().slice(0,500):'',date:receivedOn,actor,sourceId:fundId,managedIn:amount,allocations:[{partyId:ownerPartyId,owned:amount,managed:amount}]});
   return {id:fundId,ok:true};
 }
 

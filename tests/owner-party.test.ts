@@ -4,6 +4,7 @@ import { db, run, transaction, one } from '../src/prisma-db.ts';
 import { uuid, now, today } from '../src/service.prisma.ts';
 import { getOwnerPartyId } from '../src/owner-party.ts';
 import { personalDashboard } from '../src/service.prisma.ts';
+import { addCashFund } from '../src/cash.prisma.ts';
 
 test('getOwnerPartyId resolves the single owner-flagged party, and fails loudly on zero or multiple', async () => {
   const ownerParty = uuid();
@@ -43,6 +44,32 @@ test('personal dashboard and personal-analytics figures are identical for the ow
         assert.equal(row.own_profit, 10000);
       }
       assert.deepEqual(asOwnerUser, asOtherUser);
+      throw new Error('ROLLBACK_CHECK');
+    }, 60000);
+  } catch (error: any) {
+    if (error.message !== 'ROLLBACK_CHECK') throw error;
+  }
+  assert.equal(await one(db, 'SELECT id FROM parties WHERE id=?', ownerParty), undefined);
+  await db.$disconnect();
+});
+
+test('addCashFund attributes the owner\'s own cash allocation to the owner party id, not the acting employee id', async () => {
+  const ownerParty = uuid(), employeeUserId = uuid();
+  const day = today();
+  try {
+    await transaction(db, async () => {
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+      const cutover = await one(db, 'SELECT effective_date FROM cash_cutover WHERE id=1');
+      assert.ok(cutover, 'cash tracking must already be started for this test to be meaningful');
+      const receivedOn = day >= cutover.effective_date ? day : cutover.effective_date;
+      assert.notEqual(employeeUserId, ownerParty);
+      const fund = await addCashFund({ amount: '500', source: 'Employee-run test fund', date: receivedOn }, employeeUserId);
+      const allocation = await one(db, 'SELECT ca.party_id FROM cash_allocations ca JOIN cash_movements cm ON cm.id=ca.movement_id WHERE cm.source_id=?', fund.id);
+      assert.ok(allocation, 'allocation row must exist');
+      assert.equal(allocation.party_id, ownerParty);
+      assert.notEqual(allocation.party_id, employeeUserId);
+      const movement = await one(db, 'SELECT actor_id FROM cash_movements WHERE source_id=?', fund.id);
+      assert.equal(movement.actor_id, employeeUserId, 'who performed the action must stay the real actor, unaffected by the ownership fix');
       throw new Error('ROLLBACK_CHECK');
     }, 60000);
   } catch (error: any) {
