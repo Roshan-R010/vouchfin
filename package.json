@@ -14,7 +14,7 @@
     "db:deploy": "prisma migrate deploy",
     "postinstall": "prisma generate",
     "test:postgres": "node scripts/test-postgres-isolated.ts",
-    "test:postgres:current": "node --test --test-concurrency=1 tests/prisma-smoke.test.ts tests/delete-loan-and-party.test.ts tests/cash-ledger.test.ts tests/loan-documents.test.ts tests/mediator-commission.test.ts tests/borrower-contacts-migration.test.ts tests/party-contacts.test.ts tests/borrower-profile.test.ts"
+    "test:postgres:current": "node --test --test-concurrency=1 tests/prisma-smoke.test.ts tests/delete-loan-and-party.test.ts tests/cash-ledger.test.ts tests/loan-documents.test.ts tests/mediator-commission.test.ts tests/borrower-contacts-migration.test.ts tests/party-contacts.test.ts tests/borrower-profile.test.ts tests/owner-party.test.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
