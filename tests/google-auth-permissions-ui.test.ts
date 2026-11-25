@@ -99,7 +99,7 @@ test('dashboardPartnerColor keys off ownerPartyId, not the logged-in user id (St
   );
 });
 
-test('nav links are gated by allowedPages/role; ADMIN always sees everything plus Employees', async () => {
+test('nav links are gated by allowedPages/role; ADMIN and OWNER always see everything plus Employees', async () => {
   const { context, app } = makeContext();
   await load(context);
 
@@ -123,81 +123,60 @@ test('nav links are gated by allowedPages/role; ADMIN always sees everything plu
   assert.ok(nav.includes('Employees'), 'ADMIN role sees the admin Employees link regardless of allowedPages');
 });
 
-test('renderAdminEmployees lists employees, offers a PageKey and ActionKey checkbox on the invite form, and a revoke button per active non-admin row', async () => {
+const GROUPS = [
+  { id: 'loans', label: 'Loans', description: 'd', pages: [{ key: 'loans', label: 'Loans' }], actions: [] },
+  { id: 'sensitive', label: 'Sensitive actions', description: 'd', sensitive: true, pages: [], actions: [{ key: 'edit_finalized_records', label: 'Edit finalized' }] }
+];
+const person = (o: any) => ({ allowedPages: [], allowedActions: [], revokedAt: null, isYou: false, canManage: false, canEditRole: false, ...o });
+
+test('Employees page shows a simple summary, one clean row per person, Add Employee, and Manage only where the viewer is allowed', async () => {
   const { context, app, fetchHandlers } = makeContext();
-  fetchHandlers['/api/admin/employees'] = () => ([
-    { id: 'emp-1', email: 'alice@example.com', username: 'alice', role: 'EMPLOYEE', allowedPages: ['loans', 'parties'], allowedActions: [], revokedAt: null },
-    { id: 'emp-2', email: 'bob@example.com', username: 'bob', role: 'EMPLOYEE', allowedPages: ['cheques'], allowedActions: [], revokedAt: '2026-01-01T00:00:00.000Z' },
-    { id: 'admin-1', email: 'owner@example.com', username: 'owner', role: 'ADMIN', allowedPages: [], allowedActions: [], revokedAt: null }
-  ]);
+  fetchHandlers['/api/admin/employees'] = () => ({ groups: GROUPS, employees: [
+    person({ id: 'own-1', name: 'owner', email: 'owner@example.com', role: 'OWNER' }),
+    person({ id: 'adm-1', name: 'roshan', email: 'roshan@example.com', role: 'ADMIN', isYou: true }),
+    person({ id: 'emp-1', name: 'alice', email: 'alice@example.com', role: 'EMPLOYEE', canManage: true }),
+    person({ id: 'emp-2', name: 'bob', email: 'bob@example.com', role: 'EMPLOYEE', revokedAt: '2026-01-01T00:00:00.000Z', canManage: true })
+  ] });
   await load(context);
-  runInNewContext("state.me = { username: 'admin', role: 'ADMIN', allowedPages: [] };", context);
+  runInNewContext("state.me = { username: 'roshan', role: 'ADMIN', allowedPages: [] };", context);
   await runInNewContext('renderAdminEmployees()', context);
 
-  assert.ok(app.innerHTML.includes('alice@example.com'), 'active employee is listed');
-  assert.ok(app.innerHTML.includes('bob@example.com'), 'revoked employee is still listed');
-  assert.ok(app.innerHTML.includes('owner@example.com'), 'the ADMIN row is listed too');
-  assert.ok(app.innerHTML.includes('id="inviteEmployeeForm"'), 'invite form is present');
-  assert.ok(app.innerHTML.includes('name="allowedPages" value="business_dashboard"'), 'invite form has a checkbox per PageKey');
-  assert.ok(app.innerHTML.includes('name="allowedPages" value="cash"'));
-  assert.ok(!app.innerHTML.includes('name="allowedPages" value="admin"'), 'admin is never an offerable PageKey for employees');
-  assert.ok(app.innerHTML.includes('name="allowedActions" value="confirm_cheque_result"'), 'invite form also has a checkbox per ActionKey (Finding 3)');
-  assert.ok(app.innerHTML.includes('name="allowedActions" value="record_distribution"'));
-  assert.ok(app.innerHTML.includes('name="allowedActions" value="delete_account"'));
-  assert.ok(app.innerHTML.includes('employee-revoke" data-id="emp-1"'), 'active employee gets a revoke button');
-  assert.ok(!app.innerHTML.includes('employee-revoke" data-id="emp-2"'), 'already-revoked employee has no revoke button');
-  assert.ok(!app.innerHTML.includes('employee-revoke" data-id="admin-1"'), 'the ADMIN row never gets a revoke button, to prevent permanent lockout (Finding 4)');
-  assert.ok(!app.innerHTML.includes('id="employeePermForm-admin-1"'), 'the ADMIN row has no editable permissions form, since ADMIN bypasses page/action checks entirely (Finding 4)');
-  assert.ok(app.innerHTML.includes('Revoked'), 'revoked employee is shown as revoked');
+  for (const email of ['owner@example.com', 'roshan@example.com', 'alice@example.com', 'bob@example.com']) assert.ok(app.innerHTML.includes(email), email + ' is listed');
+  assert.ok(app.innerHTML.includes('id="addEmployee"'), 'Add Employee button');
+  assert.ok(app.innerHTML.includes('team-manage" data-id="emp-1"'), 'Manage for a manageable employee');
+  assert.ok(!app.innerHTML.includes('team-manage" data-id="own-1"'), 'no Manage button on the Owner');
+  assert.ok(!app.innerHTML.includes('team-manage" data-id="adm-1"'), 'no Manage button on yourself');
+  assert.ok(app.innerHTML.includes('>Owner<') && app.innerHTML.includes('>Admin<') && app.innerHTML.includes('>Employee<'), 'role labels');
+  assert.ok(app.innerHTML.includes('Revoked'), 'revoked status shown');
+  assert.ok(app.innerHTML.includes('team-summary'), 'summary strip');
+  assert.ok(!app.innerHTML.includes('inviteEmployeeForm'), 'old invite form is gone');
 });
 
-test("each employee row has editable PageKey and ActionKey checkboxes reflecting that employee's current permissions, and Save PATCHes whatever is currently checked for both (Finding 3)", async () => {
-  const { context, app, calls, fetchHandlers } = makeContext();
-  fetchHandlers['/api/admin/employees'] = () => ([
-    { id: 'emp-1', email: 'alice@example.com', username: 'alice', role: 'EMPLOYEE', allowedPages: ['loans'], allowedActions: ['confirm_cheque_result'], revokedAt: null }
-  ]);
-  fetchHandlers['/api/admin/employees/emp-1'] = () => ({ ok: true });
-  await load(context);
-  runInNewContext("state.me = { username: 'admin', role: 'ADMIN', allowedPages: [] };", context);
-  await runInNewContext('renderAdminEmployees()', context);
-
-  // The row's own checkboxes reflect this employee's current permissions, independent of the (unchecked) invite form above it.
-  assert.ok(app.innerHTML.includes('id="employeePermForm-emp-1"'), 'each row has its own permissions form');
-  assert.ok(app.innerHTML.includes('name="allowedPages" value="loans" checked'), "the row's checkbox for an already-granted page is pre-checked");
-  assert.ok(!app.innerHTML.includes('name="allowedPages" value="cheques" checked'), 'a page not granted to this employee is not pre-checked');
-  assert.ok(app.innerHTML.includes('name="allowedActions" value="confirm_cheque_result" checked'), "the row's checkbox for an already-granted action is pre-checked (Finding 3)");
-  assert.ok(!app.innerHTML.includes('name="allowedActions" value="delete_account" checked'), 'an action not granted to this employee is not pre-checked');
-
-  // Simulate unchecking "loans"/"confirm_cheque_result" and checking "cheques"/"record_distribution" instead, then submitting the row's Save form.
-  context.__fakeSubmitEvent = {
-    preventDefault() {},
-    currentTarget: {
-      querySelectorAll: (sel: string) =>
-        sel.includes('allowedActions') ? [{ value: 'record_distribution' }] : sel.includes('allowedPages') ? [{ value: 'cheques' }] : []
-    }
-  };
-  await runInNewContext("document.querySelector('#employeePermForm-emp-1').onsubmit(__fakeSubmitEvent)", context);
-
-  const patchCall = calls.find(c => c.path === '/api/admin/employees/emp-1' && c.method === 'PATCH');
-  assert.ok(patchCall, 'Save submits a PATCH to /api/admin/employees/:id');
-  const body = JSON.parse(patchCall!.body as string);
-  assert.deepEqual(body.allowedPages, ['cheques'], 'Save sends the newly-checked pages, not the original ones');
-  assert.deepEqual(body.allowedActions, ['record_distribution'], 'Save also sends the newly-checked actions, granting what was checked (Finding 3), not just preserving the old list');
-});
-
-test('route() only renders #/admin/employees for ADMIN, bouncing everyone else to the dashboard', async () => {
+test('a viewer who cannot manage anyone gets no Add Employee button', async () => {
   const { context, app, fetchHandlers } = makeContext();
-  fetchHandlers['/api/admin/employees'] = () => ([]);
-  fetchHandlers['/api/dashboard/business'] = () => { throw Error('non-admin should never reach the business dashboard fetch in this test'); };
+  fetchHandlers['/api/admin/employees'] = () => ({ groups: GROUPS, employees: [person({ id: 'e1', name: 'me', email: 'me@example.com', role: 'EMPLOYEE', isYou: true })] });
+  await load(context);
+  runInNewContext("state.me = { username: 'me', role: 'EMPLOYEE', allowedPages: ['loans'] };", context);
+  await runInNewContext('renderAdminEmployees()', context);
+  assert.ok(!app.innerHTML.includes('id="addEmployee"'));
+});
+
+test('route() opens the Employees page for Owner, Admin, or an Employee granted Employee Management; everyone else is bounced', async () => {
+  const { context, app, fetchHandlers } = makeContext();
+  fetchHandlers['/api/admin/employees'] = () => ({ groups: GROUPS, employees: [] });
+  fetchHandlers['/api/dashboard/business'] = () => { throw Error('should not be fetched in this test'); };
   await load(context);
 
-  runInNewContext("state.me = { username: 'emp', role: 'EMPLOYEE', allowedPages: [] };", context);
+  runInNewContext("state.me = { username: 'emp', role: 'EMPLOYEE', allowedPages: ['loans'] };", context);
   context.location.hash = '#/admin/employees';
   await runInNewContext('route()', context);
-  assert.equal(context.location.hash, '#/business', 'non-admin navigating to the admin page is redirected');
+  assert.equal(context.location.hash, '#/business', 'a plain employee is redirected');
 
-  runInNewContext("state.me = { username: 'admin', role: 'ADMIN', allowedPages: [] };", context);
-  context.location.hash = '#/admin/employees';
-  await runInNewContext('route()', context);
-  assert.ok(app.innerHTML.includes('id="inviteEmployeeForm"'), 'admin reaches the employees page');
+  for (const me of ["{ username: 'a', role: 'ADMIN', allowedPages: [] }", "{ username: 'o', role: 'OWNER', allowedPages: [] }", "{ username: 'm', role: 'EMPLOYEE', allowedPages: ['employees'] }"]) {
+    app.innerHTML = '';
+    runInNewContext(`state.me = ${me};`, context);
+    context.location.hash = '#/admin/employees';
+    await runInNewContext('route()', context);
+    assert.ok(app.innerHTML.includes('team-page'), me + ' reaches the employees page');
+  }
 });

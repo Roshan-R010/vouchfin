@@ -17,7 +17,7 @@ test('migrateOwnerAccount backfills email/role on the one pre-migration user and
 
       const user = await one(db, 'SELECT email, role FROM users WHERE id=?', id);
       assert.equal(user.email, 'ayyappan@example.com');
-      assert.equal(user.role, 'ADMIN');
+      assert.equal(user.role, 'OWNER');
 
       const party = await one(db, 'SELECT is_owner FROM parties WHERE id=?', id);
       assert.equal(party.is_owner, true);

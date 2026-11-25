@@ -1708,3 +1708,7 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .external-return .table-wrap{border-top:1px solid #e3e8e1}
 .edit-loan-section .partner-row{grid-template-columns:minmax(150px,1fr) minmax(130px,1fr) minmax(190px,1fr) auto}
 @media(max-width:700px){.edit-loan-section .partner-row{grid-template-columns:1fr}}
+.loan-undo-list{display:grid;gap:4px;min-width:270px;margin-top:4px;padding-top:6px;border-top:1px solid var(--line)}
+.loan-undo-list .undo-cheque-result{padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:#fff;color:inherit;font-size:12px;cursor:pointer}
+.loan-undo-list .undo-cheque-result:hover{background:#eff2ff}
+.loan-download-dialog{border:1px solid #c0cce0;border-radius:12px;padding:24px;min-width:min(380px,92vw)}.loan-download-dialog::backdrop{background:#1a233a55}.loan-download-dialog h2{margin:0 0 4px}.loan-download-dialog .field{margin-top:12px}.loan-download-dialog .field.hide{display:none}.loan-download-dialog select{width:100%}.loan-download-dialog .dialog-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:20px}

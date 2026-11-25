@@ -203,7 +203,7 @@ test('company names are borrowers and loan contacts are optional display details
   assert.ok(app.innerHTML.includes('Amount Given</span><strong>₹9,00,000.00'));
   assert.ok(app.innerHTML.includes('Amount Collected</span><strong>₹0.00'));
   assert.ok(app.innerHTML.includes('Yet to Collect</span><strong>₹10,00,000.00'));
-  assert.ok(app.innerHTML.includes('05 NOV 26'));
+  assert.ok(app.innerHTML.includes('class="installment-date" data-id="inst-1" value="2026-11-05"'), 'pending installment date is editable');
   assert.ok(app.innerHTML.includes('data-id="cheque-1" data-status="PASSED"'));
   assert.ok(app.innerHTML.includes('id="toggle-installments"'));
   assert.ok(app.innerHTML.includes('id="toggle-allocation"'));
@@ -216,12 +216,11 @@ test('company names are borrowers and loan contacts are optional display details
   assert.ok(!app.innerHTML.includes('One form for the full recorded account scope.'));
   assert.ok(!app.innerHTML.includes('Start by adding any missing borrower'));
   assert.ok(app.innerHTML.includes('class="new-loan-review"'), 'Live amount summary is present');
-  assert.ok(app.innerHTML.includes('Loan Amount</span><strong id="preview-loan"'));
-  assert.ok(app.innerHTML.includes('Amount Given</span><strong id="preview-net"'));
-  assert.ok(app.innerHTML.includes('Interest Amount</span><strong id="preview-interest"'));
-  assert.ok(app.innerHTML.includes('Total to Collect</span><strong id="preview-face"'));
+  assert.ok(app.innerHTML.includes('id="preview-disbursement"') && app.innerHTML.includes('id="preview-commission"'));
+  assert.ok(app.innerHTML.includes('Interest</span><strong id="preview-interest"'));
+  assert.ok(!app.innerHTML.includes('Loan Summary'));
   assert.equal(elementMap.get('#preview-loan').textContent, '₹10,00,000.00');
-  assert.equal(elementMap.get('#preview-net').textContent, '₹9,00,000.00');
+  assert.equal(elementMap.get('#preview-disbursement').textContent, '₹9,00,000.00');
   assert.ok(app.innerHTML.includes('id="managerField"'), 'External manager field remains available');
   assert.ok(app.innerHTML.includes('id="partnersSection"'), 'Investor section remains available');
   assert.ok(app.innerHTML.includes('id="scheduleFields"'), 'Repayment schedule remains available');
@@ -243,7 +242,7 @@ test('company names are borrowers and loan contacts are optional display details
   Object.assign(form, {
     borrowerId: { value: 'org-2' }, managerId: { value: '' },
     ownerCashSource: { value: 'MANAGED' },
-    agreementDate: { value: '2026-11-06' }, notes: { value: '' },
+    agreementDate: { value: '2026-11-06' }, notes: { value: '' }, mediatorName: { value: '' },
     firstDate: { value: '2026-11-06' }, intervalDays: { value: '7' },
     weekday: { value: '' }, count: { value: '1' }, installmentAmount: { value: '' },
     elements: { namedItem: () => ({ value: '' }) }

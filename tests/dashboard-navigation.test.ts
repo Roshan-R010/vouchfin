@@ -103,9 +103,10 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   const fetch = async (path: string) => {
     requests.push(path);
     let data: any;
-    if (path === '/api/me') data = { username: 'test', ownerId: 'test-owner', csrf: 'test-csrf' };
+    if (path === '/api/me') data = { username: 'test', ownerId: 'test-owner', csrf: 'test-csrf', role: 'OWNER' };
     else if (path === '/api/cash') data = { started: true, managed: 100000000, personal: 90000000, partnerHeld: 10000000, activity: [] };
     else if (path === '/api/dashboard/business') data = { today, yesterday: '2026-11-04', weekEnd: '2026-11-12', metrics };
+    else if (path === '/api/dashboard/collections-forecast') data = { days: Array.from({ length: 10 }, (_, i) => ({ date: `2026-11-${String(10 + i).padStart(2, '0')}`, total: 0, pdf: 0 })), grandTotal: 0 }; // server always returns 10 days
     else if (path.startsWith('/api/dashboard/business/analytics?')) data = {
       period: { mode: 'current', start: '2026-11-01', end: '2026-11-30', chartStart: '2025-12-01', chartEnd: '2026-11-30', label: 'Current month' },
       totals: { count: 1, net: 90000000, profit: 10000000, face: 100000000 },
@@ -142,6 +143,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
       data = { view, date, endDate: params.get('to') || date, today, yesterday: '2026-11-04', weekEnd: '2026-11-12', rows, count: rows.length, amount: rows.reduce((n, r) => n + r.amount_paise, 0) };
     } else if (path === '/api/accounts') data = [];
     else if (path === '/api/parties') data = [];
+    else if (path === '/api/external-managers') data = [];
     else if (path === '/api/notifications') data = { unread_count: 0, items: [] };
     else if (path === '/api/bounce-reminders') data = { pending: [], pending_count: 0 };
     else throw Error('Unexpected request ' + path);
@@ -169,13 +171,14 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   // 1. Sidebar Structure
   assert.ok(app.innerHTML.includes('Dashboard'));
   const nav = app.innerHTML.match(/<nav class="nav"[^>]*>(.*?)<\/nav>/)?.[1] || '';
-  assert.equal((nav.match(/<a /g) || []).length, 7);
+  assert.equal((nav.match(/<a /g) || []).length, 8); // owner also sees Employees
   assert.ok(nav.includes('Cheque Schedule'));
   assert.ok(nav.includes("Yesterday's Cheques"));
   assert.ok(nav.includes("All Loans"));
   assert.ok(nav.includes('Add Loan'));
   assert.ok(nav.includes('Borrowers & Partners'));
   assert.ok(nav.includes('Cash Activity'));
+  assert.ok(nav.includes('Employees'));
 
   // 2. SVG Icons
   assert.ok(nav.includes('<svg'));
@@ -258,7 +261,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   assert.ok(app.innerHTML.includes('<strong>2</strong>'));
   assert.ok(app.innerHTML.includes('₹30.00L'));
   assert.ok(app.innerHTML.includes('Older pending'));
-  assert.ok(app.innerHTML.includes('href="#/cheques/older?date=2026-11-04"'));
+  assert.ok(app.innerHTML.includes('href="#/cheques/older"'));
   assert.ok(app.innerHTML.includes('class="yesterday-table"'));
   assert.ok(app.innerHTML.includes('href="#/loans/test-loan"'));
   assert.ok(app.innerHTML.includes('<strong>Test Borrower</strong>'));

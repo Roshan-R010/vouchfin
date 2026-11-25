@@ -70,7 +70,9 @@ export function summarizeBusiness(period:ReturnType<typeof reportingPeriod>,toda
 export async function businessAnalytics(mode:string,now:string,start?:string,end?:string){
   const period=reportingPeriod(mode,now,start,end);
   const loans=await all(db,`SELECT a.id,a.type,a.agreement_date,a.face_paise,a.net_paise,a.interest_paise,
-    CASE WHEN a.funded_date IS NOT NULL OR EXISTS (
+    CASE WHEN a.funded_date IS NOT NULL
+      OR NOT EXISTS (SELECT 1 FROM cash_cutover cc WHERE cc.id=1 AND a.agreement_date>=cc.effective_date)
+      OR EXISTS (
       SELECT 1 FROM cash_movements m WHERE m.source_id=a.id AND m.kind='LOAN_OUT' AND m.reversal_of IS NULL
       AND NOT EXISTS (SELECT 1 FROM cash_movements rev WHERE rev.reversal_of=m.id)
     ) THEN 1 ELSE 0 END funded

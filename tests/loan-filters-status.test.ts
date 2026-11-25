@@ -189,6 +189,7 @@ test('loan type multi-select categories and status filter with completed and def
   assert.equal(document.querySelector('#loanSort').value, 'old');
   document.querySelector('#loanStatus').value = '';
   document.querySelector('#loanSort').value = 'new';
+  runInNewContext('state.loanFilters=null', context); // filters now persist across visits; start fresh
   await runInNewContext('route()', context);
 
   // 3. Verify Status filter has Active, Completed, and Defaulted (Stopped paying)

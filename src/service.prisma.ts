@@ -7,6 +7,7 @@ import { externalManagerRule } from './external-managers.ts';
 import { postLoanCash, postReceiptCash, reverseCashSource, loanCashChoices } from './cash.prisma.ts';
 import { getOwnerPartyId } from './owner-party.ts';
 import type { GoogleIdentity } from './auth/google.ts';
+import { ALL_PAGE_KEYS, ALL_ACTION_KEYS } from './auth/permissions.ts';
 
 import { db } from './prisma-db.ts';
 export { db };
@@ -48,11 +49,24 @@ export function scheduleInput(data: any, face: bigint, required: boolean) {
   if(s.mode==='COUNT') amounts=scheduleByCount(face,Number(s.count));
   else if(s.mode==='AMOUNT')amounts=scheduleByAmount(face,money(s.amount));
   else {const groups=(s.groups||[]).map((g:any)=>({amount:money(g.amount),count:Number(g.count)}));if(groups.every((g:any)=>g.amount>0n&&Number.isSafeInteger(g.count)&&g.count>0)&&groups.reduce((n:bigint,g:any)=>n+g.amount*BigInt(g.count),0n)!==face)fail('Installment amounts must add up to the loan amount.',422);amounts=manualSchedule(face,groups);}
-  const dates=scheduleDates(date(s.firstDate),amounts.length,Number(s.intervalDays),s.weekday===''||s.weekday==null?undefined:Number(s.weekday));
+  const dates=scheduleDates(date(s.firstDate),amounts.length,s.intervalDays===''||s.intervalDays==null?7:Number(s.intervalDays),s.weekday===''||s.weekday==null?undefined:Number(s.weekday));
   const changed=new Set<number>();
   if(Array.isArray(s.overrides))for(const change of s.overrides){if(!Number.isInteger(change.index)||change.index<0||change.index>=dates.length||changed.has(change.index))fail('Invalid schedule override.');changed.add(change.index);if(change.date!==undefined)dates[change.index]=date(change.date);if(change.amount!==undefined)amounts[change.index]=money(change.amount);}
   if(amounts.some(x=>x<=0n)||amounts.reduce((n,x)=>n+x,0n)!==face)fail('Installment amounts must add up to the loan amount.',422);
   return amounts.map((amount,i)=>({date:dates[i],amount:num(amount),overridden:changed.has(i)}));
+}
+
+// Joint partners come from the Partners directory: Investor or Manager role (e.g. Ganesh). Other loan types keep the Investor-only rule.
+function jointPartnerRoleSql(type:string,isOwner:boolean){
+  return type==='JOINT_SELF_MANAGED'&&!isOwner?"SELECT id FROM parties WHERE id=? AND active=true AND (roles ILIKE '%INVESTOR%' OR roles ILIKE '%MANAGER%')":"SELECT id FROM parties WHERE id=? AND active=true AND roles ILIKE '%INVESTOR%'";
+}
+function assertJointPartners(partnerEntries:{id:string}[],ownerPartyId:string){
+  const seen=new Set<string>();
+  for(const entry of partnerEntries){
+    if(entry.id===ownerPartyId)fail('Ayyappan is already the default contributor; choose a different partner.');
+    if(seen.has(entry.id))fail('Each partner can only be added once.');
+    seen.add(entry.id);
+  }
 }
 
 export async function createAccount(data:any,actor:string) {
@@ -67,8 +81,9 @@ export async function createAccount(data:any,actor:string) {
   const [cWhole,cFraction='']=(commissionRaw||'0').split('.');
   const cNumerator=BigInt(cWhole+cFraction),cDenominator=10n**BigInt(cFraction.length);
   const hasCommission=cNumerator>0n; // a literal "0"/"0.00" normalizes to "no commission", same as blank
-  if(hasCommission&&type!=='SOLO_SELF_MANAGED')fail('Mediator commission is currently supported for Ayyappan Solo loans only.');
   const commissionText=hasCommission?commissionRaw:'';
+  const mediatorName=optional(data.mediatorName,120);
+  if(mediatorName&&!hasCommission)fail('Enter the mediator commission to save a mediator name.');
   const commissionResult=(()=>{try{return applyMediatorCommission(rawLoan,cNumerator,cDenominator,'half-up');}catch(e:any){return fail(e.message);}})();
   const loan=commissionResult.effectiveLoan,commissionPaise=commissionResult.commission;
   const managerRule=type==='EXTERNAL'?externalManagerRule(data.managerId):undefined;
@@ -80,13 +95,14 @@ export async function createAccount(data:any,actor:string) {
   const partnerEntries=partners.map((p:any)=>({id:str(p.partyId,'an investor'),amount:money(p.amount)}));
   if((type==='SOLO_SELF_MANAGED'||arrangement==='OWN_STAKE_EXTERNALLY_MANAGED')&&partners.length)fail('This account cannot have other investors.');
   if(type==='JOINT_SELF_MANAGED'&&!partners.length)fail('Add at least one investor.');
+  if(type==='JOINT_SELF_MANAGED')assertJointPartners(partnerEntries,ownerPartyId);
   if(managerRule&&partnerEntries.some((entry:any)=>!managerRule.allowedContributorIds.includes(entry.id)))fail('This Through manager does not allow that contributor.');
   const remainder=expected-partnerEntries.reduce((n:bigint,p:any)=>n+p.amount,0n);
   if(remainder<=0n)fail('Ayyappan must have a positive contribution until zero-capital management is approved.');
   const entries=[{id:ownerPartyId,amount:remainder},...partnerEntries];
   const scope=classifyAccount({type,arrangement,borrowerId:data.borrowerId||undefined,externalManagerId:data.managerId||undefined,ownerId:ownerPartyId,contributorIds:entries.map(x=>x.id),hasSchedule:!!data.schedule});
   if(scope.scheduleRequired&&!data.schedule)fail('A schedule is required.');
-  for(const entry of entries)if(!await one(db,"SELECT id FROM parties WHERE id=? AND active=true AND roles ILIKE '%INVESTOR%'",entry.id))fail('Select an active registered investor.');
+  for(const entry of entries)if(!await one(db,jointPartnerRoleSql(type,entry.id===ownerPartyId),entry.id))fail('Select an active registered investor.');
   if(data.borrowerId&&!await one(db,"SELECT id FROM parties WHERE id=? AND active=true AND (roles ILIKE '%BORROWER%' OR kind='ORGANIZATION')",data.borrowerId))fail('Select an active registered borrower or organisation.');
   if(type!=='EXTERNAL'&&!data.borrowerId)fail('Choose the borrower for this loan.');
   if(data.managerId&&!await one(db,"SELECT id FROM parties WHERE id=? AND active=true AND roles ILIKE '%MANAGER%'",data.managerId))fail('Select an active registered manager.');
@@ -98,7 +114,7 @@ export async function createAccount(data:any,actor:string) {
   const dateRefs=await all(db,'SELECT reference FROM accounts WHERE reference LIKE ?',`LN${month}${dayNumber}-%`);
   const sequence=Math.max(Number(dateCount.total),...dateRefs.map(row=>Number(row.reference.match(/-(\d+)$/)?.[1]||0)))+1;
   const id=uuid(),reference=`LN${month}${dayNumber}-${sequence}`,stamp=now();
-  await run(db,'INSERT INTO accounts (id,reference,type,arrangement,borrower_id,manager_id,face_paise,interest_paise,net_paise,rate_text,commission_percent,commission_paise,rounding_policy,agreement_date,funded_date,status,notes,created_at,updated_at,contact_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,reference,type,arrangement,data.borrowerId||null,data.managerId||null,num(face),num(loan.interest),num(loan.netCash),rate,commissionText||null,num(commissionPaise),'half-up',agreementDate,null,'ACTIVE',optional(data.notes),stamp,stamp,optional(data.contactName,120));
+  await run(db,'INSERT INTO accounts (id,reference,type,arrangement,borrower_id,manager_id,face_paise,interest_paise,net_paise,rate_text,commission_percent,commission_paise,rounding_policy,agreement_date,funded_date,status,notes,created_at,updated_at,contact_name,mediator_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,reference,type,arrangement,data.borrowerId||null,data.managerId||null,num(face),num(loan.interest),num(loan.netCash),rate,commissionText||null,num(commissionPaise),'half-up',agreementDate,null,'ACTIVE',optional(data.notes),stamp,stamp,optional(data.contactName,120),mediatorName);
   for(const s of splits)await run(db,'INSERT INTO contributions VALUES (?,?,?,?,?,?,?,?)',uuid(),id,s.id,basis,num(entries.find(x=>x.id===s.id)!.amount),num(s.face),num(s.netCash),num(s.expectedProfit));
   for(const [i,row] of installments.entries()){const installmentId=uuid();await run(db,'INSERT INTO installments VALUES (?,?,?,?,?,?)',installmentId,id,i+1,row.date,row.amount,row.overridden?1:0);if(type==='SOLO_SELF_MANAGED'||type==='JOINT_SELF_MANAGED')await run(db,'INSERT INTO cheques (id,account_id,installment_id,scheduled_date,amount_paise,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',uuid(),id,installmentId,row.date,row.amount,'PENDING',stamp,stamp);}
   await postLoanCash(id,actor,data);
@@ -118,8 +134,8 @@ export async function accountView(id:string) {
     LEFT JOIN parties m ON m.id=a.manager_id
     WHERE a.id=?`,id);
   if(!account)fail('Loan not found.',404);
-  const contributions=await all(db,'SELECT c.*,p.name party_name FROM contributions c JOIN parties p ON p.id=c.party_id WHERE account_id=? ORDER BY p.name',id);
-  const installments=await all(db,`SELECT i.*,c.id cheque_id,c.status cheque_status,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise FROM installments i LEFT JOIN cheques c ON c.installment_id=i.id WHERE i.account_id=? ORDER BY i.sequence_no`,id);
+  const contributions=await all(db,'SELECT c.*,p.name party_name FROM contributions c JOIN parties p ON p.id=c.party_id WHERE account_id=? ORDER BY (CASE WHEN p.roles ILIKE \'%OWNER%\' THEN 0 ELSE 1 END),p.name',id);
+  const installments=await all(db,`SELECT i.*,c.id cheque_id,c.status cheque_status,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise FROM installments i LEFT JOIN cheques c ON c.installment_id=i.id WHERE i.account_id=? ORDER BY i.sequence_no`,id);
   const receipts=await all(db,`SELECT r.*,i.sequence_no,(SELECT COUNT(*) FROM receipts x WHERE x.reversal_of=r.id) reversed FROM receipts r LEFT JOIN installments i ON i.id=r.installment_id WHERE r.account_id=? ORDER BY r.created_at DESC`,id);
   const distributions=await all(db,'SELECT d.*,p.name party_name FROM distributions d JOIN contributions c ON c.id=d.contribution_id JOIN parties p ON p.id=c.party_id WHERE d.account_id=? ORDER BY d.paid_date DESC',id);
   const collected=receipts.reduce((n,r)=>n+(r.reversal_of?-r.amount_paise:r.amount_paise),0);
@@ -171,6 +187,9 @@ export async function updateAccount(id:string,data:any,actor:string) {
     if(commissionRaw&&!/^\d{1,2}(\.\d{1,4})?$/.test(commissionRaw))fail('Mediator commission must be a valid percentage below 100%.');
   }
 
+  const mediatorName=data.mediatorName!==undefined?optional(data.mediatorName,120):existing.mediator_name;
+  if(mediatorName&&!(Number(commissionRaw)>0))fail('Enter the mediator commission to save a mediator name.');
+
   let status=existing.status;
   if(data.status!==undefined){
     const valid:Record<string,string>={ACTIVE:'ACTIVE',COMPLETED:'COMPLETED',DEFAULTED:'DEFAULTED',STOPPED_PAYING:'DEFAULTED'};
@@ -200,12 +219,12 @@ export async function updateAccount(id:string,data:any,actor:string) {
     const [cWhole,cFraction='']=(commissionRaw||'0').split('.');
     const cNumerator=BigInt(cWhole+cFraction),cDenominator=10n**BigInt(cFraction.length);
     const hasCommission=cNumerator>0n;
-    if(hasCommission&&type!=='SOLO_SELF_MANAGED')fail('Mediator commission is currently supported for Ayyappan Solo loans only.');
     const commissionText=hasCommission?commissionRaw:'';
     const commissionResult=(()=>{try{return applyMediatorCommission(rawLoan,cNumerator,cDenominator,'half-up');}catch(e:any){return fail(e.message);}})();
     const loan=commissionResult.effectiveLoan,commissionPaise=commissionResult.commission;
     const oldContribs=await all(db,'SELECT * FROM contributions WHERE account_id=?',id);
-    const basis=data.basis==='NET_CASH'?'NET_CASH':(oldContribs[0]?.input_basis||'FACE_SHARE');
+    // basis only switches with freshly entered partner amounts; reused old entries keep their stored basis
+    const basis=data.partners!==undefined&&(data.basis==='NET_CASH'||data.basis==='FACE_SHARE')?data.basis:(oldContribs[0]?.input_basis||'FACE_SHARE');
     const expected=basis==='NET_CASH'?loan.netCash:loan.face;
 
     const partners=Array.isArray(data.partners)?data.partners:[];
@@ -217,6 +236,10 @@ export async function updateAccount(id:string,data:any,actor:string) {
 
     if((type==='SOLO_SELF_MANAGED'||arrangement==='OWN_STAKE_EXTERNALLY_MANAGED')&&partnerEntries.length)fail('This account cannot have other investors.');
     if(type==='JOINT_SELF_MANAGED'&&!partnerEntries.length)fail('Add at least one investor.');
+    if(type==='JOINT_SELF_MANAGED'){
+      assertJointPartners(partnerEntries,ownerPartyId);
+      if(data.partners!==undefined)for(const entry of partnerEntries)if(!await one(db,jointPartnerRoleSql(type,false),entry.id))fail('Select an active registered partner.');
+    }
     if(type==='EXTERNAL'){
       const rule=externalManagerRule(managerId);
       if(!rule)return fail('Select Ganesh or True Finance in Through.');
@@ -263,6 +286,7 @@ export async function updateAccount(id:string,data:any,actor:string) {
 
     if(installments.length){
       await run(db,'DELETE FROM cheques WHERE account_id=?',id);
+      await run(db,'DELETE FROM installment_decisions WHERE installment_id IN (SELECT id FROM installments WHERE account_id=?)',id);
       await run(db,'DELETE FROM installments WHERE account_id=?',id);
       for(const [i,row] of installments.entries()){
         const installmentId=uuid();
@@ -279,6 +303,7 @@ export async function updateAccount(id:string,data:any,actor:string) {
       borrowerId,managerId,agreementDate,notes,status,stamp,contactName,id);
   }
 
+  await run(db,'UPDATE accounts SET mediator_name=? WHERE id=?',mediatorName,id);
   await audit(actor,'account',id,'updated',`Updated loan ${existing.reference}`);
   return {id,ok:true};
 }
@@ -331,8 +356,8 @@ export async function listContacts(borrowerId:string) {
 
 export async function saveContacts(borrowerId:string,contacts:{label:string;phoneNumber:string;isPrimary?:boolean}[],actor:string) {
   const rows=contacts.map(c=>({label:String(c.label||'').trim(),phoneNumber:String(c.phoneNumber||'').trim(),isPrimary:!!c.isPrimary})).filter(c=>{
-    if(!c.label&&!c.phoneNumber)return false;
-    if(!c.label||!c.phoneNumber)fail('Each phone number needs both a label and a number.');
+    if(!c.phoneNumber)return false;
+    if(!c.label)fail('Each phone number needs a label.');
     return true;
   });
   const markedIndex=rows.findIndex(c=>c.isPrimary);
@@ -470,7 +495,7 @@ export async function deleteDocumentRecord(accountId:string,docId:string,actor:s
 
 export async function chequeList(view:string,selectedDate?:string,endDate?:string) {
   const current=today(),yesterday=shiftDate(current,-1),weekEnd=shiftDate(current,7);
-  const selected=date(selectedDate||(view==='yesterday'||view==='older'?yesterday:current));
+  const selected=date(selectedDate||(view==='yesterday'?yesterday:current));
   const selectedEnd=date(endDate||selected);
   if(view==='today'&&selectedEnd<selected)fail('End date must be on or after start date.');
   const filters:Record<string,{where:string;params:string[]}>={
@@ -493,6 +518,44 @@ export async function chequeList(view:string,selectedDate?:string,endDate?:strin
     WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED') AND a.status='ACTIVE'
   ) SELECT * FROM operational WHERE ${filter.where} ORDER BY scheduled_date,borrower_name,sequence_no`,...filter.params);
   return {view,date:selected,endDate:selectedEnd,today:current,yesterday,weekEnd,rows,count:rows.length,amount:rows.reduce((n,r)=>n+r.amount_paise,0)};
+}
+
+export async function setInstallmentDate(id:string,dueDate:string,actor:string) {
+  const due=date(dueDate);
+  const row=await one(db,`SELECT i.due_date,a.status account_status,c.status cheque_status FROM installments i JOIN accounts a ON a.id=i.account_id LEFT JOIN cheques c ON c.installment_id=i.id WHERE i.id=?`,id);
+  if(!row)fail('Installment not found.',404);
+  if(row.cheque_status&&row.cheque_status!=='PENDING')fail('This cheque already has a bank result, so its date cannot change.',409);
+  if(row.due_date===due)return {id,dueDate:due};
+  await transaction(db,async()=>{
+    await run(db,'UPDATE installments SET due_date=?,manually_overridden=1 WHERE id=?',due,id);
+    await run(db,'UPDATE cheques SET scheduled_date=?,updated_at=? WHERE installment_id=?',due,now(),id);
+    await audit(actor,'installment',id,'date_changed',`${row.due_date} -> ${due}`);
+  });
+  return {id,dueDate:due};
+}
+
+/** External loans have no cheques: an installment is marked Passed (records a return) or Cancelled (no money expected). OPEN undoes a cancel. */
+export async function setInstallmentDecision(id:string,decision:string,actor:string) {
+  if(!['PASSED','CANCELLED','OPEN'].includes(decision))fail('Choose Passed or Cancelled.');
+  const row=await one(db,`SELECT i.account_id,i.amount_paise,a.type,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,
+    COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise
+    FROM installments i JOIN accounts a ON a.id=i.account_id WHERE i.id=?`,id);
+  if(!row)fail('Installment not found.',404);
+  if(row.type!=='EXTERNAL')fail('Confirm the cheque result for this loan instead.');
+  const remaining=Number(row.amount_paise)-Number(row.paid_paise);
+  if(decision==='PASSED'){
+    if(row.decision==='CANCELLED')fail('This installment is cancelled. Undo the cancel first.',409);
+    if(remaining<=0)fail('This installment is already paid.',409);
+    await recordReceipt({amount:(remaining/100).toFixed(2),method:'BANK_TRANSFER',installmentId:id,receivedDate:today(),reference:'',cashDestination:'MANAGED'},row.account_id,actor);
+    return {id,decision};
+  }
+  if(decision==='CANCELLED'&&Number(row.paid_paise)>0)fail('A return is recorded on this installment. Reverse it before cancelling.',409);
+  await transaction(db,async()=>{
+    if(decision==='OPEN')await run(db,'DELETE FROM installment_decisions WHERE installment_id=?',id);
+    else await run(db,'INSERT INTO installment_decisions (installment_id,decision,decided_on,actor_id,updated_at) VALUES (?,?,?,?,?) ON CONFLICT (installment_id) DO UPDATE SET decision=EXCLUDED.decision,decided_on=EXCLUDED.decided_on,actor_id=EXCLUDED.actor_id,updated_at=EXCLUDED.updated_at',id,decision,today(),actor,now());
+    await audit(actor,'installment',id,decision==='OPEN'?'cancel_undone':'cancelled');
+  });
+  return {id,decision};
 }
 
 export async function confirmChequeResult(id:string,result:string,actor:string) {
@@ -518,14 +581,37 @@ export async function confirmChequeResult(id:string,result:string,actor:string) 
     if(result==='BOUNCED'){
       const account=await one(db,'SELECT borrower_id FROM accounts WHERE id=?',cheque.account_id);
       const reminderId=uuid();
-      await run(db,`INSERT INTO bounce_reminders (id,cheque_id,account_id,borrower_id,amount_paise,bounce_date,status,created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (cheque_id) DO NOTHING`,reminderId,id,cheque.account_id,account.borrower_id,cheque.amount_paise,confirmedOn,'PENDING',stamp);
+      await run(db,`INSERT INTO bounce_reminders (id,cheque_id,account_id,borrower_id,amount_paise,bounce_date,status,created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (cheque_id) DO UPDATE SET status='PENDING',bounce_date=EXCLUDED.bounce_date,amount_paise=EXCLUDED.amount_paise,resolved_at=NULL,resolved_by=NULL`,reminderId,id,cheque.account_id,account.borrower_id,cheque.amount_paise,confirmedOn,'PENDING',stamp);
       const inserted=await one(db,'SELECT id FROM bounce_reminders WHERE cheque_id=?',id);
       if(inserted){
-        await run(db,`INSERT INTO notifications (id,kind,bounce_reminder_id,read_at,created_at) VALUES (?,?,?,NULL,?) ON CONFLICT (bounce_reminder_id) DO NOTHING`,uuid(),'CHEQUE_BOUNCED',inserted.id,stamp);
+        await run(db,`INSERT INTO notifications (id,kind,bounce_reminder_id,read_at,created_at) VALUES (?,?,?,NULL,?) ON CONFLICT (bounce_reminder_id) DO UPDATE SET read_at=NULL,created_at=EXCLUDED.created_at`,uuid(),'CHEQUE_BOUNCED',inserted.id,stamp);
       }
     }
   });
   return {id,status:result,confirmedOn,receiptId};
+}
+
+/** Undo a Passed/Bounced click made by mistake: cheque back to PENDING; Passed also reverses its receipt and cash. */
+export async function resetChequeResult(id:string,actor:string) {
+  const cheque=await one(db,'SELECT c.*,a.type FROM cheques c JOIN accounts a ON a.id=c.account_id WHERE c.id=?',id);
+  if(!cheque||!['SOLO_SELF_MANAGED','JOINT_SELF_MANAGED'].includes(cheque.type))fail('Cheque not found.',404);
+  if(cheque.status==='PENDING')fail('This cheque has no result to undo.',409);
+  await transaction(db,async()=>{
+    const stamp=now();
+    if(cheque.status==='PASSED'&&cheque.receipt_id&&!await one(db,'SELECT id FROM receipts WHERE reversal_of=?',cheque.receipt_id)){
+      const r=await one(db,'SELECT * FROM receipts WHERE id=?',cheque.receipt_id);
+      await run(db,'INSERT INTO receipts VALUES (?,?,?,?,?,?,?,?,?,?,?)',uuid(),r.account_id,r.installment_id,r.source,r.method,r.amount_paise,today(),'Cheque result undone','REVERSAL',r.id,stamp);
+      await reverseCashSource(r.id,actor);
+    }
+    if(cheque.status==='BOUNCED'){
+      await run(db,"UPDATE bounce_reminders SET status='CANCELLED',resolved_at=?,resolved_by=? WHERE cheque_id=? AND status='PENDING'",stamp,actor,id);
+      await run(db,'UPDATE notifications SET read_at=? WHERE bounce_reminder_id IN (SELECT id FROM bounce_reminders WHERE cheque_id=?) AND read_at IS NULL',stamp,id);
+    }
+    const changed=await run(db,"UPDATE cheques SET status='PENDING',result_confirmed_on=NULL,result_confirmed_at=NULL,result_actor_id=NULL,receipt_id=NULL,updated_at=? WHERE id=? AND status=?",stamp,id,cheque.status);
+    if(changed.changes===0)fail('This cheque result just changed. Refresh and try again.',409);
+    await audit(actor,'cheque',id,'result_undone',`Was ${cheque.status}; scheduled ${cheque.scheduled_date}; amount ${cheque.amount_paise} paise`);
+  });
+  return {id,status:'PENDING'};
 }
 
 export async function getBounceReminders() {
@@ -559,6 +645,7 @@ export async function getNotifications() {
     JOIN bounce_reminders br ON br.id=n.bounce_reminder_id
     LEFT JOIN parties p ON p.id=br.borrower_id
     LEFT JOIN parties o ON o.id=p.organization_id
+    WHERE br.status<>'CANCELLED'
     ORDER BY n.created_at DESC`);
   const unread_count=items.filter((x:any)=>!x.read_at).length;
   return {unread_count,items};
@@ -569,28 +656,87 @@ export async function markNotificationRead(id:string) {
   return {id,ok:true};
 }
 
-export async function listEmployees(): Promise<Array<{id:string;email:string;username:string;role:string;allowedPages:string[];allowedActions:string[];revokedAt:string|null}>> {
-  const rows=await all(db,'SELECT id,email,username,role,allowed_pages,allowed_actions,revoked_at FROM users ORDER BY created_at');
-  return rows.map(r=>({id:r.id,email:r.email,username:r.username,role:r.role,allowedPages:r.allowed_pages,allowedActions:r.allowed_actions,revokedAt:r.revoked_at}));
+type TeamRow={id:string;email:string|null;username:string;role:string;allowed_pages:string[];allowed_actions:string[];revoked_at:string|null};
+const cleanKeys=(value:unknown,allowed:string[],label:string)=>{
+  const list=Array.isArray(value)?value:[];
+  const bad=list.find(k=>typeof k!=='string'||!allowed.includes(k));
+  if(bad!==undefined)fail(`Unknown ${label}.`);
+  return [...new Set(list as string[])];
+};
+/** What `actor` may do to `target`. The Owner row is never editable; only the Owner touches Admins or roles. */
+export function teamPermissions(actor:TeamRow,target:TeamRow){
+  const none={manage:false,editRole:false};
+  if(actor.revoked_at||target.role==='OWNER'||actor.id===target.id)return none;
+  if(actor.role==='OWNER')return {manage:true,editRole:true};
+  if(target.role!=='EMPLOYEE')return none;
+  if(actor.role==='ADMIN')return {manage:true,editRole:false};
+  if(actor.role==='EMPLOYEE'&&actor.allowed_pages.includes('employees'))return {manage:true,editRole:false};
+  return none;
+}
+// Anyone who is not Admin/Owner may only hand out what they hold themselves, and never Employee Management.
+function assertCanGrant(actor:TeamRow,pages:string[],actions:string[]){
+  if(actor.role==='OWNER'||actor.role==='ADMIN')return;
+  if(pages.includes('employees'))fail('Only an Admin can give Employee Management access.',403);
+  if(pages.some(k=>!actor.allowed_pages.includes(k))||actions.some(k=>!actor.allowed_actions.includes(k)))fail('You can only give permissions you have yourself.',403);
+}
+const teamRow=async(id:string):Promise<TeamRow|undefined>=>one(db,'SELECT id,email,username,role,allowed_pages,allowed_actions,revoked_at FROM users WHERE id=?',id);
+const teamActor=async(id:string)=>{const a=await teamRow(id);if(!a||a.revoked_at)fail('Not permitted.',403);return a!;};
+
+export async function listEmployees(actorId:string){
+  const actor=await teamActor(actorId);
+  const rows=await all(db,"SELECT id,email,username,role,allowed_pages,allowed_actions,revoked_at FROM users ORDER BY (CASE role WHEN 'OWNER' THEN 0 WHEN 'ADMIN' THEN 1 ELSE 2 END),created_at") as TeamRow[];
+  return rows.map(r=>{const can=teamPermissions(actor,r);return {id:r.id,name:r.username,email:r.email,role:r.role,allowedPages:r.allowed_pages,allowedActions:r.allowed_actions,revokedAt:r.revoked_at,isYou:r.id===actor.id,canManage:can.manage,canEditRole:can.editRole};});
 }
 
-export async function inviteEmployee(email: string, allowedPages: string[], allowedActions: string[]): Promise<{id:string}> {
-  const id=uuid();
-  const username=email.split('@')[0]; // shortcut: two invites sharing an email local part collide on the username unique constraint; upgrade to a suffix retry loop if that happens in practice
-  await run(db,'INSERT INTO users (id,username,password_hash,created_at,email,role,allowed_pages,allowed_actions) VALUES (?,?,?,?,?,?,?,?)',id,username,randomBytes(32).toString('hex'),now(),email,'EMPLOYEE',allowedPages,allowedActions);
-  return {id};
+export async function inviteEmployee(actorId:string,emailRaw:string,pagesRaw:unknown,actionsRaw:unknown):Promise<{id:string}> {
+  const email=emailRaw.trim().toLowerCase();
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))fail('Enter a valid email address.');
+  const pages=cleanKeys(pagesRaw,ALL_PAGE_KEYS,'page'),actions=cleanKeys(actionsRaw,ALL_ACTION_KEYS,'action');
+  return transaction(db,async()=>{
+    const actor=await teamActor(actorId);
+    if(actor.role==='EMPLOYEE'&&!actor.allowed_pages.includes('employees'))fail('Not permitted.',403);
+    assertCanGrant(actor,pages,actions);
+    if(await one(db,'SELECT id FROM users WHERE lower(email)=?',email))fail('That email already has an account.');
+    const base=email.split('@')[0].replace(/[^a-z0-9._-]/g,'')||'user';
+    let username=base,n=1;
+    while(await one(db,'SELECT id FROM users WHERE username=?',username))username=`${base}${++n}`;
+    const id=uuid();
+    await run(db,'INSERT INTO users (id,username,password_hash,created_at,email,role,allowed_pages,allowed_actions) VALUES (?,?,?,?,?,?,?,?)',id,username,randomBytes(32).toString('hex'),now(),email,'EMPLOYEE',pages,actions);
+    await audit(actorId,'user',id,'invited',JSON.stringify({email,pages,actions}));
+    return {id};
+  });
 }
 
-export async function updateEmployeePermissions(id: string, allowedPages: string[], allowedActions: string[]): Promise<void> {
-  await run(db,'UPDATE users SET allowed_pages=?,allowed_actions=? WHERE id=?',allowedPages,allowedActions,id);
-}
-
-export async function revokeEmployee(id: string): Promise<void> {
-  const target=await one(db,'SELECT role FROM users WHERE id=?',id);
-  if(target?.role==='ADMIN')fail('The admin account cannot be revoked.');
+export async function updateEmployee(actorId:string,targetId:string,change:{role?:unknown;allowedPages?:unknown;allowedActions?:unknown;revoke?:unknown;restore?:unknown}):Promise<void> {
+  const hasPerms=change.allowedPages!==undefined||change.allowedActions!==undefined;
   await transaction(db,async()=>{
-    await run(db,'UPDATE users SET revoked_at=? WHERE id=?',now(),id);
-    await run(db,'DELETE FROM sessions WHERE user_id=?',id);
+    const actor=await teamActor(actorId),target=await teamRow(targetId);
+    if(!target)fail('Account not found.',404);
+    const can=teamPermissions(actor,target!);
+    if(!can.manage)fail('You cannot change this account.',403);
+    const before={role:target!.role,pages:target!.allowed_pages,actions:target!.allowed_actions,revoked:!!target!.revoked_at};
+    let role=target!.role,pages=target!.allowed_pages,actions=target!.allowed_actions;
+    if(change.role!==undefined&&change.role!==role){
+      if(!can.editRole)fail('Only the Owner can change roles.',403);
+      if(change.role!=='ADMIN'&&change.role!=='EMPLOYEE')fail('Choose Admin or Employee.');
+      role=change.role as string;
+    }
+    if(hasPerms){
+      pages=cleanKeys(change.allowedPages??pages,ALL_PAGE_KEYS,'page');actions=cleanKeys(change.allowedActions??actions,ALL_ACTION_KEYS,'action');
+      assertCanGrant(actor,pages,actions);
+    }
+    const owners=await one(db,"SELECT COUNT(*) AS n FROM users WHERE role='OWNER' AND revoked_at IS NULL");
+    if(Number(owners.n)>0&&target!.role==='OWNER')fail('The Owner account cannot be changed.',403); // last-Owner guard: Owner rows are immutable here
+    const revoking=change.revoke===true&&!target!.revoked_at,restoring=change.restore===true&&!!target!.revoked_at;
+    if(revoking)await run(db,'UPDATE users SET revoked_at=? WHERE id=?',now(),targetId);
+    if(restoring)await run(db,'UPDATE users SET revoked_at=NULL WHERE id=?',targetId);
+    if(role!==target!.role||hasPerms)await run(db,'UPDATE users SET role=?,allowed_pages=?,allowed_actions=? WHERE id=?',role,pages,actions,targetId);
+    if(revoking||role!==target!.role)await run(db,'DELETE FROM sessions WHERE user_id=?',targetId); // role/access change signs them in again with fresh state
+    const email=target!.email;
+    if(role!==target!.role)await audit(actorId,'user',targetId,'role_changed',JSON.stringify({email,before:before.role,after:role}));
+    if(hasPerms&&(JSON.stringify(before.pages)!==JSON.stringify(pages)||JSON.stringify(before.actions)!==JSON.stringify(actions)))await audit(actorId,'user',targetId,'permissions_updated',JSON.stringify({email,before:{pages:before.pages,actions:before.actions},after:{pages,actions}}));
+    if(revoking)await audit(actorId,'user',targetId,'revoked',JSON.stringify({email}));
+    if(restoring)await audit(actorId,'user',targetId,'restored',JSON.stringify({email}));
   });
 }
 

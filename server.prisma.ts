@@ -2,12 +2,16 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './src/prisma-db.ts';
-import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployeePermissions, revokeEmployee } from './src/service.prisma.ts';
+import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, resetChequeResult, setInstallmentDate, setInstallmentDecision, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployee } from './src/service.prisma.ts';
 import { verifyGoogleIdToken } from './src/auth/google.ts';
 import { requiredPermission, isAuthorized } from './src/auth/permissions.ts';
 import { getOwnerPartyId } from './src/owner-party.ts';
 import { makePdf } from './src/pdf.ts';
+import { isAdminOrOwner } from './src/auth/roles.ts';
+import { PERMISSION_GROUPS } from './src/auth/permissions.ts';
 import { chequeDepositPdf } from './src/cheque-pdf.ts';
+import { loanListPdf } from './src/loan-list-pdf.ts';
+import { repaymentSchedulePdf } from './src/schedule-pdf.ts';
 import { externalManagerRules } from './src/external-managers.ts';
 import { cashSummary, openCash, addCashFund, postDistributionCash, cashStatement } from './src/cash.prisma.ts';
 import { businessAnalytics } from './src/business-analytics.ts';
@@ -63,7 +67,7 @@ async function cachedQuery<T>(key:string,fn:()=>Promise<T>):Promise<T>{
 
 function invalidateCache(){queryCache.clear();}
 
-const staticFiles:Record<string,string>={'/styles.css':'text/css','/responsive.css':'text/css','/design.css':'text/css','/yesterday.css':'text/css','/today.css':'text/css','/new-loan.css':'text/css','/dashboard.css':'text/css','/personal.css':'text/css','/app.js':'text/javascript'};
+const staticFiles:Record<string,string>={'/styles.css':'text/css','/responsive.css':'text/css','/design.css':'text/css','/yesterday.css':'text/css','/today.css':'text/css','/new-loan.css':'text/css','/dashboard.css':'text/css','/personal.css':'text/css','/team.css':'text/css','/app.js':'text/javascript'};
 const assetCache=new Map<string,{content:Buffer|string;etag:string;mtimeMs:number}>();
 
 async function loadStaticAsset(name:string,isText=false){
@@ -122,7 +126,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     return;
   }
   if(devMode&&req.method==='GET'&&path==='/dev.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store'});res.end(`let revision;setInterval(async()=>{try{const r=await fetch('/__dev/revision',{cache:'no-store'});const v=await r.text();if(revision&&revision!==v)location.reload();revision=v;}catch{}},1000);`);return;}
-  if(devMode&&req.method==='GET'&&path==='/__dev/revision'){const files=['index.html','styles.css','responsive.css','design.css','yesterday.css','today.css','new-loan.css','personal.css','app.js'];const stamps=await Promise.all(files.map(f=>stat(asset(f)).then(x=>x.mtimeMs)));res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(String(Math.max(...stamps)));return;}
+  if(devMode&&req.method==='GET'&&path==='/__dev/revision'){const files=['index.html','styles.css','responsive.css','design.css','yesterday.css','today.css','new-loan.css','personal.css','team.css','app.js'];const stamps=await Promise.all(files.map(f=>stat(asset(f)).then(x=>x.mtimeMs)));res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(String(Math.max(...stamps)));return;}
   if(req.method==='GET'&&staticFiles[path]){
     const item=await loadStaticAsset(path.slice(1));
     if(req.headers['if-none-match']===item.etag){res.writeHead(304);res.end();return;}
@@ -135,7 +139,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='GET'&&path==='/api/me'){
     if(isConfigured===null){const u=await one(db,'SELECT id FROM users LIMIT 1');isConfigured=!!u;}
     if(!isConfigured)return respond(res,200,{setup:true});
-    try{const user=await auth(req);return respond(res,200,{username:user.username,ownerId:user.user_id,csrf:user.csrf_token,role:user.role,allowedPages:user.allowed_pages,ownerPartyId:await getOwnerPartyId()});}
+    try{const user=await auth(req);return respond(res,200,{username:user.username,ownerId:user.user_id,csrf:user.csrf_token,role:user.role,allowedPages:user.allowed_pages,allowedActions:user.allowed_actions,ownerPartyId:await getOwnerPartyId()});}
     catch(e:any){if(e?.status===401||e?.status===403)return respond(res,200,{login:true});throw e;} // only "not signed in" collapses to the login screen; a real misconfiguration (e.g. no owner party flagged) must surface as its own error, not a silent, undiagnosable login loop
   }
   if(req.method==='POST'&&path==='/api/setup'){
@@ -145,7 +149,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(!isLocal&&(!setupToken||req.headers['x-setup-token']!==setupToken))fail('Initial setup is local-only.',403);
     const data=await readBody(req),username=str(data.username,'a username',80),password=str(data.password,'a password',200);
     if(password.length<12)fail('Use at least 12 characters for the password.');
-    const id=uuid();await transaction(db,async()=>{await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,'Ayyappan','PERSON','OWNER,INVESTOR','','',now(),true);await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,username,passHash(password),now(),'ADMIN');await audit(id,'user',id,'created');});
+    const id=uuid();await transaction(db,async()=>{await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,'Ayyappan','PERSON','OWNER,INVESTOR','','',now(),true);await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,username,passHash(password),now(),'OWNER');await audit(id,'user',id,'created');});
     isConfigured=true;invalidateCache();
     return respond(res,201,{ok:true});
   }
@@ -185,19 +189,19 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     res.setHeader('set-cookie','session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
     return respond(res,200,{ok:true});
   }
-  if(req.method==='GET'&&path==='/api/admin/employees')return respond(res,200,await listEmployees());
+  if(req.method==='GET'&&path==='/api/admin/employees')return respond(res,200,{employees:await listEmployees(actor),groups:PERMISSION_GROUPS});
   if(req.method==='POST'&&path==='/api/admin/employees'){
     const data=await readBody(req);
-    const result=await inviteEmployee(str(data.email,'an email address',255),Array.isArray(data.allowedPages)?data.allowedPages:[],Array.isArray(data.allowedActions)?data.allowedActions:[]);
-    await audit(actor,'user',result.id,'invited',data.email);
+    const result=await inviteEmployee(actor,str(data.email,'an email address',255),data.allowedPages,data.allowedActions);
+    queryCache.clear();
     return respond(res,201,result);
   }
   const employeeId=path.match(/^\/api\/admin\/employees\/([a-f0-9-]+)$/);
   if(req.method==='PATCH'&&employeeId){
     const data=await readBody(req);
-    if(data.revoke){await revokeEmployee(employeeId[1]);await audit(actor,'user',employeeId[1],'revoked');return respond(res,200,{ok:true});}
-    await updateEmployeePermissions(employeeId[1],Array.isArray(data.allowedPages)?data.allowedPages:[],Array.isArray(data.allowedActions)?data.allowedActions:[]);
-    await audit(actor,'user',employeeId[1],'permissions_updated');
+    await updateEmployee(actor,employeeId[1],{role:data.role,allowedPages:data.allowedPages,allowedActions:data.allowedActions,revoke:data.revoke,restore:data.restore});
+    for(const [key,value] of sessionCache)if(value.user_id===employeeId[1])sessionCache.delete(key);
+    queryCache.clear();
     return respond(res,200,{ok:true});
   }
   if(req.method==='GET'&&path==='/api/external-managers'){
@@ -252,11 +256,21 @@ async function handle(req:IncomingMessage,res:ServerResponse){
       return result;
     }));
   }
-  if(req.method==='GET'&&path==='/api/accounts')return respond(res,200,await cachedQuery('accounts',()=>all(db,`SELECT a.id,a.reference,a.type,a.arrangement,a.face_paise,a.interest_paise,a.net_paise,a.commission_percent,a.commission_paise,a.funded_date,a.status,a.agreement_date,a.rate_text,a.notes,a.borrower_id,a.manager_id,a.contact_name,
+  if(req.method==='GET'&&path==='/api/accounts/list.pdf'){
+    // shortcut: ids travel in the URL, fine for a few hundred loans; switch to POST beyond ~300
+    const ids=(url.searchParams.get('ids')||'').split(',').filter(x=>/^[a-f0-9-]{36}$/.test(x)).slice(0,300);
+    const found=ids.length?await all(db,`SELECT a.id,a.reference,COALESCE(o.name||' ('||b.name||')',b.name,m.name,'') name FROM accounts a LEFT JOIN parties b ON b.id=a.borrower_id LEFT JOIN parties o ON o.id=b.organization_id AND o.id<>b.id LEFT JOIN parties m ON m.id=a.manager_id WHERE a.id IN (${ids.map(()=>'?').join(',')})`,...ids):[];
+    const byId=new Map(found.map((r:any)=>[r.id,r]));
+    const title=(url.searchParams.get('title')||'Loans').slice(0,90);
+    res.writeHead(200,{'content-type':'application/pdf','content-disposition':'attachment; filename="loan-list.pdf"','cache-control':'no-store'});
+    res.end(loanListPdf(title,(url.searchParams.get('sub')||'').slice(0,120),ids.map(id=>byId.get(id)).filter(Boolean) as any));return;
+  }
+  if(req.method==='GET'&&path==='/api/accounts')return respond(res,200,await cachedQuery('accounts',()=>all(db,`SELECT a.id,a.reference,a.type,a.arrangement,a.face_paise,a.interest_paise,a.net_paise,a.commission_percent,a.commission_paise,a.mediator_name,a.funded_date,a.status,a.agreement_date,a.rate_text,a.notes,a.borrower_id,a.manager_id,a.contact_name,
     CASE WHEN b.kind = 'PERSON' THEN b.name ELSE '' END AS borrower_person_name,
     CASE WHEN b.kind = 'ORGANIZATION' THEN b.name ELSE o.name END AS organization_name,
     COALESCE(o.name,b.name) borrower_name,
     m.name manager_name,
+    (SELECT STRING_AGG(c.party_id::text,',') FROM contributions c WHERE c.account_id=a.id) partner_ids,
     COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.account_id=a.id),0) collected_paise,
     (SELECT COUNT(*) FROM receipts r WHERE r.account_id=a.id AND r.reversal_of IS NULL) receipt_count,
     schedule.next_due_date,schedule.installments_left,schedule.missed_count
@@ -287,6 +301,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='GET'&&account)return respond(res,200,await cachedQuery(`account:${account[1]}`,()=>accountView(account[1])));
   if((req.method==='PATCH'||req.method==='PUT')&&account){
     const data=await readBody(req);
+    if(!isAdminOrOwner(user.role)&&!user.allowed_actions.includes('edit_finalized_records')&&await one(db,"SELECT 1 AS x FROM receipts WHERE account_id=? UNION ALL SELECT 1 FROM cheques WHERE account_id=? AND status<>'PENDING' LIMIT 1",account[1],account[1]))fail('Editing a loan with confirmed payments or cheque results needs extra permission.',403);
     return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
       const result=await updateAccount(account[1],data,actor);
       invalidateCache();
@@ -327,6 +342,12 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="cheques-to-deposit-${report.date}${report.endDate!==report.date?'-to-'+report.endDate:''}.pdf"`,'cache-control':'no-store'});
     res.end(chequeDepositPdf(report));return;
   }
+  const installmentDate=path.match(/^\/api\/installments\/([a-f0-9-]+)\/date$/);
+  if(req.method==='POST'&&installmentDate){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await setInstallmentDate(installmentDate[1],data.dueDate,actor);invalidateCache();return result;}));}
+  const installmentDecision=path.match(/^\/api\/installments\/([a-f0-9-]+)\/decision$/);
+  if(req.method==='POST'&&installmentDecision){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await setInstallmentDecision(installmentDecision[1],data.decision,actor);invalidateCache();return result;}));}
+  const chequeReset=path.match(/^\/api\/cheques\/([a-f0-9-]+)\/reset$/);
+  if(req.method==='POST'&&chequeReset)return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await resetChequeResult(chequeReset[1],actor);invalidateCache();return result;}));
   const chequeResult=path.match(/^\/api\/cheques\/([a-f0-9-]+)\/result$/);
   if(req.method==='POST'&&chequeResult){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await confirmChequeResult(chequeResult[1],data.status,actor);invalidateCache();return result;}));}
   const receipt=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/receipts$/);
@@ -420,7 +441,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   }
   if(req.method==='GET'&&path==='/api/audit')return respond(res,200,await cachedQuery('audit',()=>all(db,'SELECT a.*,u.username FROM audit_events a JOIN users u ON u.id=a.actor_id ORDER BY a.created_at DESC LIMIT 100')));
   const schedulePdf=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/schedule.pdf$/);
-  if(req.method==='GET'&&schedulePdf){const v=await accountView(schedulePdf[1]);if(v.account.type==='EXTERNAL')fail('Borrower schedules are for self-managed loans only.');const amount=(paise:number)=>'INR '+new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}).format(paise/100);const displayDate=(value:string)=>{const [year,month,day]=value.split('-');return `${day} ${['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][Number(month)-1]} ${year.slice(-2)}`;};return pdf(res,[`Repayment schedule - ${v.account.reference}`,`Borrower: ${v.account.borrower_name}`,`Agreement date: ${displayDate(v.account.agreement_date)}`,`Total to repay: ${amount(v.account.face_paise)}`,'',...v.installments.map(i=>`${i.sequence_no}.  ${displayDate(i.due_date)}    ${amount(i.amount_paise)}`)],`${v.account.reference}-schedule.pdf`);}
+  if(req.method==='GET'&&schedulePdf){const v=await accountView(schedulePdf[1]);if(v.account.type==='EXTERNAL')fail('Borrower schedules are for self-managed loans only.');let body:Buffer;try{body=await repaymentSchedulePdf({borrowerName:v.account.borrower_name||'Borrower',agreementDate:v.account.agreement_date,facePaise:Number(v.account.face_paise),installments:v.installments.map(i=>({dueDate:i.due_date,amountPaise:Number(i.amount_paise)}))});}catch(e:any){return fail(e.message,409);}res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="${v.account.reference}-schedule.pdf"`,'cache-control':'no-store'});return res.end(body);}
   if(req.method==='GET'&&path==='/api/bounce-reminders')return respond(res,200,await cachedQuery('bounce-reminders',()=>getBounceReminders()));
   const collectReminder=path.match(/^\/api\/bounce-reminders\/([a-f0-9-]+)\/collect$/);
   if(req.method==='PATCH'&&collectReminder){return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await collectBounceReminder(collectReminder[1],actor);invalidateCache();return result;}));}

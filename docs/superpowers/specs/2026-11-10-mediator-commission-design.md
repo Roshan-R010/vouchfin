@@ -3,6 +3,8 @@
 **Date:** 2026-11-10
 **Author:** Ayyappan Finance
 
+> **SUPERSEDED 2026-11-17.** Mediator rule is now: Interest Amount = Loan x Interest% (all profit). Total You Pay = Loan - Interest Amount. Mediator Amount = Loan x Mediator%, paid out of Total You Pay. Amount Given = Total You Pay - Mediator Amount. Nothing is subtracted twice. Applies to Solo, Joint and External loans. Sections 2-5 below describe the old rule.
+
 ---
 
 ## 1. Purpose

@@ -1,201 +1,224 @@
 # CLAUDE.md — Ayyappan Finance
 
-Private family finance management app for Ayyappan's money-lending business in India.
-Tracks loans, repayments, cheques, investor shares, and cash balances.
+Private family finance app for Ayyappan's money-lending business in India.
+Tracks loans, repayments, cheques, partner shares, cash balances, loan documents and a small staff team.
 
 ---
 
 ## Architecture
 
-**Stack**: Node.js ≥24 (ESM), TypeScript, Prisma ORM, PostgreSQL (Supabase hosted).
-No framework — vanilla HTTP server via `node:http`. No build step; TypeScript runs with `node --watch`.
+**Stack**: Node.js ≥24 (ESM, TypeScript run directly — no build step), Prisma 7 + PostgreSQL (Supabase hosted), vanilla `node:http` server.
 
-**Active server**: `server.prisma.ts` — Prisma/PostgreSQL. Run with `npm run dev`.
-**Legacy server**: `server.ts` — old SQLite version kept as historical reference. Do NOT use.
+**Active server**: `server.prisma.ts`. Run with `npm run dev` (watch) or `npm start`.
+**Legacy, do NOT use**: `server.ts`, `src/db.ts`, `src/service.ts`, `data/finance.sqlite` (old SQLite version).
 
-**Frontend**: Single-page app in `public/app.js`. Vanilla JS, hash-based routing (`#/page`), no framework.
-CSS split: `styles.css` (global), `design.css` (cards/layout), `dashboard.css` (dashboard), `today.css`, `yesterday.css`, `new-loan.css`, `responsive.css`.
+**Frontend**: single-page app in `public/app.js` — vanilla JS, hash routing (`#/page`), no framework, no bundler.
+CSS: `styles.css` (global), `design.css` (cards/layout), `dashboard.css`, `today.css`, `yesterday.css`, `new-loan.css`, `responsive.css`.
 
-**Data layer**: `src/prisma-db.ts` wraps Prisma with raw SQL helpers (`one`, `all`, `run`, `transaction`).
-All write transactions use `Serializable` isolation. `src/db.ts` is the old SQLite equivalent — legacy only.
+**Data layer**: `src/prisma-db.ts` — raw SQL helpers over Prisma (`one`, `all`, `run`, `transaction`). Write transactions use `Serializable` isolation.
 
 **Domain logic** (pure, no I/O):
-- `src/domain/money.ts` — `calculateLoan`, `allocate` (largest-remainder), `contributions`
+- `src/domain/money.ts` — `calculateLoan`, `applyMediatorCommission`, `allocate` (largest remainder), `contributions`
 - `src/domain/accounts.ts` — `classifyAccount` (validates type/arrangement combos)
 - `src/domain/schedule.ts` — `scheduleByCount`, `scheduleByAmount`, `manualSchedule`, `scheduleDates`
+- `src/domain/document-processing.ts` — `compressImage` (sharp → WebP q85, max 2000px), `compressPdf` (signed PDFs left untouched)
 
 **Service layer**:
-- `src/service.prisma.ts` — CRUD for accounts, parties, receipts; dashboard data; cheque confirmation
-- `src/cash.prisma.ts` — cash movement ledger (see Cash Tracking below)
-- `src/business-analytics.ts` — reporting period, profit forecast, partner breakdown
-- `src/external-managers.ts` — Ganesh and True Finance manager rules (ID-based, never name-based)
+- `src/service.prisma.ts` — loans, parties, contacts, receipts, cheques, dashboards, collections forecast, bounce reminders, notifications, documents, Google login, employees
+- `src/cash.prisma.ts` — cash movement ledger
+- `src/business-analytics.ts` — business reporting period, profit forecast, partner breakdown
+- `src/personal-analytics.ts` — personal dashboard analytics
+- `src/external-managers.ts` — Ganesh / True Finance rules (ID-based, never name-based)
+- `src/owner-party.ts` — `getOwnerPartyId()`: the ONE place that resolves whose money this is
+- `src/document-storage.ts` — Supabase Storage upload/delete/signed URL
+- `src/auth/` — `google.ts` (ID-token verify), `roles.ts`, `permissions.ts` (page/action map)
 
-**Reports**: `src/pdf.ts` (plain-text PDF via text stream), `src/cheque-pdf.ts` (deposit worklist PDF).
+**Reports**: `src/pdf.ts` (text-stream PDF), `src/cheque-pdf.ts` (deposit worklist), `src/schedule-pdf.ts` (borrower repayment schedule, pdf-lib).
 
 ---
 
 ## Database Schema
 
-All amounts are **integer paise** (1 paise = ₹0.01). Dates are ISO strings (`YYYY-MM-DD`). Timestamps are ISO strings.
-
-Key tables:
+All money is **integer paise** (`BIGINT`; ₹1 = 100 paise). Dates are `YYYY-MM-DD` strings; timestamps are ISO strings.
 
 | Table | Purpose |
 |---|---|
-| `parties` | Borrowers, investors, managers, organisations. Roles are comma-separated strings. `kind`: PERSON or ORGANIZATION. |
-| `accounts` | Loans. `type`: SOLO_SELF_MANAGED, JOINT_SELF_MANAGED, EXTERNAL. `arrangement`: NONE, OWN_STAKE_EXTERNALLY_MANAGED, MANAGED_POOL. |
-| `contributions` | Per-investor share of a loan. `input_basis`: FACE_SHARE or NET_CASH. |
-| `installments` | Repayment schedule rows. Each has `sequence_no`, `due_date`, `amount_paise`. |
-| `receipts` | Confirmed payments. `reversal_of` links a reversal to the original. |
-| `cheques` | One cheque per installment (self-managed loans only). `status`: PENDING → PASSED or BOUNCED. |
-| `distributions` | Recorded payouts to external investors (External loans only). |
-| `audit_events` | Immutable event log for every write. |
+| `parties` | Borrowers, partners/investors, managers, organisations. `roles` comma-separated; `kind` PERSON/ORGANIZATION; `organization_id` links a person to a company. `is_owner` = Ayyappan (partial unique — at most one row ever). |
+| `borrower_contacts` | Labelled phone numbers per party, one marked primary. |
+| `accounts` | Loans. `type` SOLO_SELF_MANAGED / JOINT_SELF_MANAGED / EXTERNAL; `arrangement` NONE / OWN_STAKE_EXTERNALLY_MANAGED / MANAGED_POOL. Stores `face_paise`, `interest_paise`, `net_paise`, `commission_percent`, `commission_paise`, `mediator_name`, `contact_name`. |
+| `contributions` | One row per person per loan: `input_basis` (FACE_SHARE/NET_CASH), `entered_paise` (what was typed), `face_paise` (share of loan amount), `net_paise` (cash given), `profit_paise` (interest share). All three are always stored, whatever the basis. |
+| `installments` | Schedule rows (`sequence_no`, `due_date`, `amount_paise`, `manually_overridden`). |
+| `installment_decisions` | External-loan only: an installment marked CANCELLED (no money expected). |
+| `receipts` | Payments. `reversal_of` links a reversal to the original. |
+| `cheques` | One per installment, self-managed loans only. PENDING → PASSED / BOUNCED. |
+| `bounce_reminders` | Created when a cheque is confirmed BOUNCED (one per cheque). PENDING → RESOLVED ("collected") or CANCELLED (bounce undone). |
+| `notifications` | Bell items, one per bounce reminder; `read_at` set when read or collected. |
+| `distributions` | Payouts to partners (External loans). |
+| `loan_documents` | Metadata for files in Supabase Storage (original vs stored size, category AGREEMENT/CHEQUE/BORROWER_DOCUMENT/OTHER). |
+| `cash_cutover`, `cash_movements`, `cash_allocations` | Cash ledger (see Cash Tracking). |
+| `users` | Login accounts: `email`, `google_sub`, `role` (OWNER/ADMIN/EMPLOYEE), `allowed_pages`, `allowed_actions`, `revoked_at`. |
+| `sessions` | Login sessions (7-day expiry, token hashed SHA-256). |
+| `audit_events` | Immutable log of every write. |
 | `request_keys` | Idempotency cache (one row per write key per actor). |
-| `sessions` | Active login sessions (7-day expiry). |
-| `users` | Credentials. First user is always Ayyappan; their `parties` row has role OWNER. |
-| `cash_cutover` | Singleton (id=1). Cash tracking start date and actor. |
-| `cash_movements` | Each cash event (OPENING, ADD_FUND, LOAN_OUT, COLLECTION, etc.). |
-| `cash_allocations` | Per-party ownership and custody delta for each movement. |
 
-Prisma schema: `prisma/schema.prisma`. Migrations: `prisma/migrations/`.
-Generated client: `src/generated/prisma/` (excluded from git; rebuilt by `npm install`).
+Schema: `prisma/schema.prisma`. Migrations: `prisma/migrations/`. Generated client: `src/generated/prisma/` (rebuilt by `npm install`). See `docs/postgres-backup-and-migrations.md` for backups and the known migration-ordering quirk on fresh databases.
 
 ---
 
 ## Loan Types
 
-### 1. Ayyappan Solo (`SOLO_SELF_MANAGED`, arrangement `NONE`)
-Ayyappan funds 100% and collects repayments. One contributor: Ayyappan.
-Requires a borrower and a schedule. Cheques auto-created per installment.
+UI labels: **Solo**, **Joint**, **Through** (shown as a bright green badge next to the Loan Amount in the Add Loan summary).
+
+### 1. Solo (`SOLO_SELF_MANAGED`, arrangement `NONE`)
+Ayyappan funds 100% and collects. One contributor (Ayyappan). Needs a borrower and a schedule; one cheque per installment.
 
 ### 2. Joint (`JOINT_SELF_MANAGED`, arrangement `NONE`)
-Ayyappan and partners co-invest. Ayyappan manages collections.
-Requires at least one additional investor and a schedule. Face-value installments show full loan amount.
+Ayyappan and one or more partners co-invest; Ayyappan collects. Needs a borrower, at least one partner and a schedule. Ayyappan always gets the remainder.
 
-### 3. External (`EXTERNAL`)
-Ayyappan invests through an outside manager. Two sub-types determined by **Through**:
+### 3. Through (`EXTERNAL`)
+Ayyappan invests through an outside manager. The arrangement comes from the chosen manager, never typed:
+- **Through Ganesh** → `OWN_STAKE_EXTERNALLY_MANAGED`. Ayyappan's stake only; single contributor.
+- **Through True Finance** → `MANAGED_POOL`. A pool Ayyappan manages (may include Ganesh as a partner).
 
-- **Through Ganesh** → arrangement `OWN_STAKE_EXTERNALLY_MANAGED`. Tracks Ayyappan's stake only. No borrower schedule, no cheques. Single contributor (Ayyappan).
-- **Through True Finance** → arrangement `MANAGED_POOL`. Tracks the pool Ayyappan manages (can include Ganesh as investor). No borrower schedule, no cheques.
+Through loans: schedule optional, **no cheques**, no borrower schedule PDF. Installments are marked on the loan page: **Passed** records a receipt for the remaining amount; **Cancelled** writes an `installment_decisions` row (undoable). Manager IDs live in `src/external-managers.ts` (env: `FINFAM_GANESH_MANAGER_ID`, `FINFAM_TRUE_FINANCE_MANAGER_ID`).
 
-The arrangement is derived from the manager ID, never entered separately.
-Manager IDs are configured in `src/external-managers.ts` (env overridable: `FINFAM_GANESH_MANAGER_ID`, `FINFAM_TRUE_FINANCE_MANAGER_ID`).
+Any unpaid installment can have its due date moved; a pending cheque's `scheduled_date` follows.
 
 ---
 
 ## Financial Calculations
 
-### Upfront Interest Deduction
-Interest is **deducted from the face value up front**, never added.
+### Upfront interest
+Interest is **deducted up front**, never added. The borrower repays the full loan amount.
 
 ```
-face_paise = net_paise + interest_paise
+interest = face × rate%          (half-up to the paisa)
+net      = face − interest       (cash Ayyappan + partners lay out)
 ```
+Example: ₹25L at 17% → interest ₹4,25,000 → cash given ₹20,75,000 → borrower repays ₹25,00,000.
 
-Example: ₹5L at 17% → interest = ₹85,000 → net cash disbursed = ₹4,15,000 → borrower owes ₹5,00,000.
+### Mediator (optional, any type)
+```
+mediator amount = face × mediator%
+amount to borrower = net − mediator amount
+```
+The mediator is paid out of the cash laid out; **profit stays the full interest** and `net_paise` is unchanged. Rejected if the mediator amount ≥ net. See `applyMediatorCommission`.
 
-Calculation: `calculateLoan(face, rateNumerator, rateDenominator, 'half-up')` in `src/domain/money.ts`.
+### Contributor split — `contributions(loan, basis, entries)`
+Partners' amounts can be entered two ways (`input_basis`):
+- **`FACE_SHARE` — "Share of loan amount"** (default on Add Loan). Entries sum to `face`. Matches how loans are noted: 25L = Ayyappan 20L + Saravanan 5L.
+- **`NET_CASH` — "Cash given"**. Entries sum to `net`. All loans entered before Nov 2026 use this.
 
-### Contributor Allocations
+Either way, interest is split **in proportion to the entries** with `allocate()` (largest remainder, ties broken by party id) so shares reconcile to the exact paisa, then:
+```
+FACE_SHARE: face share = entry,          cash = entry − interest share
+NET_CASH:   cash       = entry,          face share = entry + interest share
+```
+Worked example (25L @ 17%, FACE_SHARE): Ayyappan 20L share → ₹16,60,000 cash, ₹3,40,000 interest; Saravanan 5L share → ₹4,15,000 cash, ₹85,000 interest.
 
-`contributions(loan, basis, entries)` computes each investor's share:
+Ayyappan's entry is always `expected − sum(partner entries)` and must be > 0.
 
-- **`FACE_SHARE`**: Investors enter face-value shares. Profit allocated proportionally, net cash derived.
-- **`NET_CASH`**: Investors enter actual cash amounts. Face and profit derived.
+### Add Loan form behaviour (`public/app.js`)
+- **Partners enter** switch (`#basis`): Share of loan amount / Cash given. Flipping it rescales typed amounts with `convertShare()` (half-up).
+- New partner rows auto-fill an **equal split** with Ayyappan (1 partner = half, 2 partners = thirds) and keep recalculating as loan amount/rate change, until the user types in that box (`data-auto` flag).
+- Each row and Ayyappan's remainder show "Loan ₹X · Cash ₹Y · Interest ₹Z". This is a display estimate; the server's `allocate()` result can differ by a paisa.
 
-Profit split uses **largest-remainder allocation** (`allocate`) to ensure exact paise reconciliation.
+### Editing contributors
+Edit Loan opens in the loan's stored basis with `entered_paise` values; its switch rescales using the saved face/net. The server only switches basis when new partner amounts are sent (`updateAccount`): otherwise old entries are reused with their stored basis. Contributors cannot be edited after a distribution, and financial terms are locked once payments or cheque results exist.
 
-### Account Reference Format
-`LN{MON}{day}-{sequence}` e.g., `LNNOV9-1` for the first loan agreed 9 Nov. Sequence increments per calendar date.
+### Cash and contributions
+`postLoanCash` always uses `contributions.net_paise` (actual cash), so the basis never affects the cash ledger.
+
+### Account reference
+`LN{MON}{day}-{sequence}`, e.g. `LNNOV9-1` for the first loan agreed 9 Nov.
 
 ---
 
-## Dashboard Separation
+## Dashboards
 
-### Business Dashboard (`/api/dashboard/business`, `#/business`)
-Includes **only `SOLO_SELF_MANAGED` and `JOINT_SELF_MANAGED` loans**.
-Shows: cheque operations (today/yesterday/bounced/upcoming), reporting-period analytics (loans, capital, profit), partner breakdown, profit forecast, available managed cash.
+### Business (`#/business`, `/api/dashboard/business`)
+**SOLO + JOINT only.** Cheque operations (today / yesterday / older pending / bounced / follow-up / upcoming 7 days), reporting-period analytics, partner breakdown, profit forecast, managed cash, Bounce Reminders button with pending count.
+**Collections forecast** (`/api/dashboard/collections-forecast`): always exactly 10 days (today + 9) of pending cheque amounts on active self-managed loans, net of partial payments; `/collections-forecast/:date` gives the per-loan detail.
 
-### Personal Finance Dashboard (`/api/dashboard/personal`, `#/personal`)
-Shows **Ayyappan's own proportional share** across all three loan types.
-Uses `contributions` table filtered to `party_id = actor`. Partner contributions never inflate Ayyappan's totals.
-Also shows cash activity, add-fund form, opening cash setup.
+### Personal (`#/personal`, `/api/dashboard/personal`)
+**Ayyappan's own share across all three types**, from `contributions` filtered to the owner party — partner money never inflates his totals. Also cash activity, add-fund, opening cash, personal statement PDF.
 
 ---
 
 ## Cash Tracking
 
-Dual-ledger system: **Managed cash** (pool held/controlled by Ayyappan) and **Personal cash** (Ayyappan's own wealth).
+Two views: **managed cash** (held/controlled by Ayyappan, including partners' money) and **owned cash** per party.
+Each `cash_movement` has managed in/out; `cash_allocations` hold per-party owned and managed deltas.
+Kinds: `OPENING`, `ADD_FUND`, `LOAN_OUT`, `PARTNER_CASH`, `COLLECTION`, `RECEIPT_REVERSAL`, `PARTNER_PAYOUT`, `CORRECTION`.
 
-Each `cash_movement` has `managed_in_paise` / `managed_out_paise` and per-party `cash_allocations` (owned delta + managed delta).
-
-Movement kinds: `OPENING`, `ADD_FUND`, `LOAN_OUT`, `PARTNER_CASH`, `COLLECTION`, `RECEIPT_REVERSAL`, `PARTNER_PAYOUT`, `CORRECTION`.
-
-Cash tracking starts with a one-time `cash_cutover` record. Loans before the cutover date are excluded. Creating or editing a loan calls `postLoanCash`; confirming a receipt calls `postReceiptCash`. Deleting a loan/receipt calls `reverseCashSource`.
-
-Joint loan funding asks how each partner paid (NEW_HELD = partner handed cash to Ayyappan; ALREADY_HELD = Ayyappan already held it; DIRECT = paid directly, bypass managed pool).
+Starts at a one-time `cash_cutover`; loans dated before it are ignored. Loan create/edit → `postLoanCash` (edit reverses the old one first); receipt → `postReceiptCash`; deletes → `reverseCashSource`.
+Add Loan asks where Ayyappan paid from (`MANAGED` cash for lending / `OUTSIDE` personal cash) and how each partner paid: `NEW_HELD` (gave cash to Ayyappan), `ALREADY_HELD` (Ayyappan already held it), `DIRECT` (paid borrower/manager directly, bypasses managed cash).
 
 ---
 
-## Cheque Workflow
+## Cheques, Reminders and Notifications
 
-One `PENDING` cheque is auto-created per installment when a self-managed loan is saved.
-This represents the post-dated cheque from the borrower — not proof of physical presentation.
+Saving a self-managed loan's schedule auto-creates one `PENDING` cheque per installment (the borrower's post-dated cheque, not proof of deposit).
+- **Cheque Schedule** (`#/cheques/today`): read-only deposit worklist, date-range picker, PDF.
+- **Yesterday's Cheques** (`#/cheques/yesterday`): confirm the bank result.
+  - **Passed** → confirmed receipt, balance reduced.
+  - **Bounced** → balance stays open, a `bounce_reminders` row and a bell `notification` are created.
+- Marking a reminder **collected** resolves it and marks its notification read.
 
-**Today's Cheques** (`#/cheques/today`) — read-only deposit worklist with date-range calendar picker and PDF download.
-**Yesterday's Cheques** (`#/cheques/yesterday`) — confirm bank result: Passed or Bounced.
-- **Passed**: creates a confirmed receipt, reduces loan balance.
-- **Bounced**: leaves balance open.
-
-Confirmed results cannot be reversed via the cheque UI. Receipt reversal requires a separate reversal record.
+**Undo a mistaken result**: loan page → ⋯ menu → *Undo Passed / Bounced* (only shown when a cheque has a result and the user is Owner/Admin or has `edit_finalized_records`). `resetChequeResult` puts the cheque back to PENDING; for Passed it also reverses the receipt and its cash, for Bounced it marks the reminder `CANCELLED` (hidden from the bell). Bouncing the same cheque again reopens its reminder/notification (unique per cheque). The cheque worklists themselves never show an undo button — keep it in the ⋯ menu.
 
 ---
 
-## API Routes (server.prisma.ts)
+## Documents
 
-All writes require `x-csrf-token` header and an `idempotency-key` UUID header.
+Uploaded per loan (`/api/accounts/:id/documents`, multipart via busboy, size limit `FINFAM_MAX_DOCUMENT_MB`). Images are compressed to WebP, PDFs compressed unless digitally signed. Files go to Supabase Storage bucket `FINFAM_DOCUMENTS_BUCKET` (default `loan-documents`); downloads use short-lived signed URLs.
+
+---
+
+## Auth, Roles and Permissions
+
+- **Google Sign-In** (`POST /api/auth/google`) is the main login. A user must already exist by email (invited); the first Google login binds `google_sub`. Revoked users are refused.
+- **Password login** (`POST /api/login`) still works as a fallback — deliberately not removed yet.
+- `/api/setup` (fresh DB, loopback/setup token) creates the first user as `OWNER` with an `is_owner` party. Afterwards run `migrateOwnerAccount(email)` (`scripts/migrate-owner-to-google.ts`) once to bind Google.
+- **Roles** (`src/auth/roles.ts`): OWNER > ADMIN > EMPLOYEE. Owner and Admins can do everything. Employees only get the pages/actions ticked for them.
+- **Permission map** (`src/auth/permissions.ts`) is the single source of truth: every API route maps to a page key (and optionally an action key). Unknown routes are denied. Add new routes here.
+  - Pages: `business_dashboard, personal_dashboard, loans, receipts, cheques, distributions, parties, documents, cash, notifications, audit, employees`
+  - Actions: `delete_account, delete_party, reverse_receipt, confirm_cheque_result, record_distribution, delete_document, edit_finalized_records`
+- **Employees page** (`#/employees`, `/api/admin/employees`): Owner manages everyone except themselves; Admins manage Employees only; an Employee with the `employees` page can manage other Employees but can only grant permissions they have and never Employee Management itself.
+- **Owner vs actor**: `getOwnerPartyId()` = whose money (Ayyappan). `actor` = who is clicking. Never mix them.
+
+Security: HttpOnly SameSite=Strict session cookie (7 days, SHA-256 in DB, 2-minute in-memory cache); `x-csrf-token` + `idempotency-key` on every write; Origin check on non-GET; 5 failed logins → 15-minute IP lockout; CSP on all responses; binds to `127.0.0.1` unless `FINFAM_ALLOW_PUBLIC_HOST`.
+
+---
+
+## API Routes (`server.prisma.ts`)
+
+All writes need `x-csrf-token` and an `idempotency-key` UUID. Permission per route: see `src/auth/permissions.ts`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/me` | Auth check / setup detection |
-| POST | `/api/setup` | First-time admin creation (loopback only) |
-| POST | `/api/login` | Sign in |
-| POST | `/api/logout` | Sign out |
-| GET | `/api/external-managers` | List Ganesh / True Finance |
-| GET/POST | `/api/parties` | Directory |
-| GET/PATCH/DELETE | `/api/parties/:id` | Directory record |
-| GET/POST | `/api/accounts` | Loan list / create |
-| GET/PATCH/DELETE | `/api/accounts/:id` | Loan detail / edit / delete |
-| POST | `/api/accounts/:id/fund` | Confirm funding date |
-| PATCH | `/api/accounts/:id/status` | Change loan status |
-| GET | `/api/cheques` | Cheque lists (view param: today/yesterday/older/followup/upcoming) |
-| GET | `/api/cheques/today.pdf` | Deposit worklist PDF |
-| POST | `/api/cheques/:id/result` | Confirm Passed or Bounced |
-| POST | `/api/accounts/:id/receipts` | Record payment |
-| POST | `/api/receipts/:id/reverse` | Reverse payment |
-| POST | `/api/accounts/:id/distributions` | Record investor payout (External) |
-| GET | `/api/dashboard/business` | Business dashboard data |
-| GET | `/api/dashboard/business/analytics` | Reporting-period analytics |
-| GET | `/api/dashboard/personal` | Personal finance dashboard data |
-| GET | `/api/cash` | Cash summary |
-| POST | `/api/cash/opening` | Set opening cash position |
-| POST | `/api/cash/funds` | Add cash fund |
-| GET | `/api/accounts/:id/schedule.pdf` | Borrower repayment schedule PDF |
-| POST | `/api/schedule/preview` | Preview installment schedule |
-| GET | `/api/audit` | Audit log (last 100) |
-
----
-
-## Auth & Security
-
-- Cookie-based sessions (`HttpOnly`, `SameSite=Strict`, 7-day expiry). Session token hashed with SHA-256 in DB.
-- Passwords hashed with `scrypt` (salt:hash format).
-- CSRF: every mutating request must supply `x-csrf-token` matching the session.
-- Origin check on all non-GET requests.
-- Rate limiting: 5 failed login attempts → 15-minute lockout per IP.
-- Server binds to `127.0.0.1` only. Not ready for public hosting.
-- CSP header set on all responses.
-- Session cache (2-min TTL) in memory to reduce DB queries.
+| GET | `/api/me` | Session check / setup + login detection (returns role, `allowedPages`, `allowedActions`, ownerPartyId) |
+| POST | `/api/setup` · `/api/login` · `/api/auth/google` · `/api/logout` | Setup and sign-in/out |
+| GET/POST · PATCH | `/api/admin/employees` · `/api/admin/employees/:id` | Team list/invite · role, permissions, revoke/restore |
+| GET | `/api/external-managers` | Ganesh / True Finance |
+| GET/POST · GET/PATCH/DELETE | `/api/parties` · `/api/parties/:id` | Directory (with contacts) |
+| GET | `/api/parties/:id/profile` | Borrower profile (loans, outstanding, bounced count) |
+| GET/POST · GET/PATCH/DELETE | `/api/accounts` · `/api/accounts/:id` | Loans |
+| POST · POST/PATCH | `/api/accounts/:id/fund` · `/api/accounts/:id/status` | Funding date · status |
+| POST | `/api/schedule/preview` | Preview installments |
+| GET | `/api/accounts/:id/schedule.pdf` | Borrower schedule PDF (self-managed only) |
+| POST | `/api/installments/:id/date` · `/api/installments/:id/decision` | Move due date · External PASSED/CANCELLED/OPEN |
+| GET · GET | `/api/cheques?view=` · `/api/cheques/today.pdf` | Worklists · deposit PDF |
+| POST | `/api/cheques/:id/result` · `/api/cheques/:id/reset` | Passed / Bounced · undo a result (`edit_finalized_records`) |
+| POST · POST | `/api/accounts/:id/receipts` · `/api/receipts/:id/reverse` | Payment · reversal |
+| POST | `/api/accounts/:id/distributions` | Partner payout |
+| GET/POST · GET · DELETE | `/api/accounts/:id/documents` · `…/documents/:docId/url` · `…/documents/:docId` | Documents |
+| GET | `/api/dashboard/business` · `/business/analytics` · `/collections-forecast[/:date]` | Business dashboard |
+| GET | `/api/dashboard/personal` · `/personal/analytics` · `/api/personal/statement.pdf` | Personal dashboard |
+| GET · POST · POST | `/api/cash` · `/api/cash/opening` · `/api/cash/funds` | Cash |
+| GET · PATCH | `/api/bounce-reminders` · `/api/bounce-reminders/:id/collect` | Bounce reminders |
+| GET · PATCH | `/api/notifications` · `/api/notifications/:id/read` | Bell |
+| GET | `/api/audit` | Last 100 audit events |
 
 ---
 
@@ -203,39 +226,43 @@ All writes require `x-csrf-token` header and an `idempotency-key` UUID header.
 
 ```bash
 cd finance
-npm install
-# Set DATABASE_URL in .env (Supabase session pooler URL)
-npm run dev        # start watched server at http://127.0.0.1:3000
-npm test           # domain/unit tests (no DB)
-npm run typecheck  # TypeScript check
-npm run db:deploy  # apply Prisma migrations
-npm run db:generate # regenerate Prisma client after schema change
+npm install                 # also runs prisma generate
+npm run dev                 # http://127.0.0.1:3000
+npm test                    # unit + UI tests, no database
+npm run typecheck
+npm run test:postgres       # DB tests on an isolated database (TEST_DATABASE_URL)
+npm run test:postgres:current  # DB tests against DATABASE_URL — careful
+npm run db:deploy           # apply migrations
+npm run db:generate         # after schema change
 ```
 
-Test files using real DB (require `DATABASE_URL`):
-```bash
-npm run test:postgres:current  # integration tests against current DB
-```
+**Env** (`.env`): `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `FINFAM_DOCUMENTS_BUCKET`, `FINFAM_MAX_DOCUMENT_MB`, `FINFAM_SETUP_TOKEN`, `OWNER_EMAIL`, `FINFAM_GANESH_MANAGER_ID`, `FINFAM_TRUE_FINANCE_MANAGER_ID`, `FINFAM_BACKUP_*`, `HOST`, `PORT`, `FINFAM_ALLOW_PUBLIC_HOST`.
 
-**Sample data**: The live database contains 6 sample loans and a sample opening balance for design testing. These are **not** real records. `node scripts/seed-design-cash.ts --replace-test-records` replaces them (keeps the login).
+**UI tests** run `public/app.js` in a `node:vm` context with a fake DOM and fake `fetch`. The fake `/api/me` must include `role` (e.g. `'OWNER'`), or pages are hidden by permissions. The fake `/api/dashboard/collections-forecast` must return exactly 10 `days`. The fake DOM has no `dataset` on forms, so keep per-form state in closures.
+
+**Known issue**: about 10 DB test files create their own synthetic owner party, which breaks the `parties_single_owner` constraint once a real owner exists. Deferred — not fixed yet.
+
+**Sample data**: the current database holds 6 sample loans and a sample opening balance for design testing — **not real**. `node scripts/seed-design-cash.ts --replace-test-records` replaces them (keeps the login).
 
 ---
 
 ## Development Rules
 
-1. **Preserve existing data**. Never drop tables or delete records without explicit confirmation.
-2. **All amounts in integer paise**. No floating point for money. Use `BigInt` in TypeScript, `BIGINT` in DB.
-3. **Transactional writes**. Every multi-table write must use `transaction(db, async () => {...})` with `Serializable` isolation.
-4. **Idempotency**. All `POST`/`PATCH`/`DELETE` routes use `idempotent()` wrapper.
-5. **Audit every write**. All service-layer writes must call `audit(actor, entity, id, action)`.
-6. **No external manager confusion**. Ganesh = `OWN_STAKE_EXTERNALLY_MANAGED` (personal stake). True Finance = `MANAGED_POOL`. Both are `EXTERNAL` type. Arrangement is derived from manager ID via `externalManagerRule()`.
-7. **Dashboard scope**. Business Dashboard = SOLO + JOINT only. Personal Dashboard = Ayyappan's share across all types.
-8. **Contributions reconcile exactly**. Sum of contributor shares must equal `face_paise` (FACE_SHARE basis) or `net_paise` (NET_CASH basis). Use `allocate()` for paise-accurate splits.
-9. **Face value = sum of installments**. All installment amounts must sum exactly to `face_paise`.
-10. **Cheques are auto-created**. When saving a self-managed loan's schedule, one PENDING cheque per installment is inserted. Do not create or delete cheques manually outside this flow.
-11. **External loans have no cheques or borrower schedule**. `classifyAccount` enforces this.
-12. **No WhatsApp automation**, no compulsory External cheque schedules, no complex transaction ledgers.
-13. **Frontend is vanilla JS**. No React, no bundler. Keep changes in `public/app.js` and the CSS files. The app is a single HTML page with hash routing.
+1. **Preserve data.** Never drop tables or delete records without explicit confirmation.
+2. **Money is integer paise** — `BigInt` in TS, `BIGINT` in DB, no floats. Rounding is half-up.
+3. **Transactional writes** with `transaction(db, async () => {...})` (Serializable).
+4. **Idempotency**: every POST/PATCH/DELETE route uses `idempotent()`.
+5. **Audit every write**: `audit(actor, entity, id, action)`.
+6. **Every new route goes in `src/auth/permissions.ts`**, or it is denied.
+7. **Owner ≠ actor**: use `getOwnerPartyId()` for whose money, `actor` for who acted.
+8. **Through managers**: Ganesh = `OWN_STAKE_EXTERNALLY_MANAGED`, True Finance = `MANAGED_POOL`, both `EXTERNAL`; arrangement derived via `externalManagerRule()`.
+9. **Dashboard scope**: Business = SOLO + JOINT. Personal = Ayyappan's share across all types.
+10. **Contributions reconcile exactly** to `face` (FACE_SHARE) or `net` (NET_CASH) using `allocate()`.
+11. **Installments sum exactly to `face_paise`.**
+12. **Cheques are auto-created** for self-managed loans only; never create/delete them outside that flow. Through loans have no cheques.
+13. **Mediator never reduces profit**; it comes out of the cash laid out.
+14. **No WhatsApp automation**, no compulsory External cheque schedules.
+15. **Frontend stays vanilla JS** in `public/app.js` + CSS files.
 
 ---
 
@@ -243,20 +270,22 @@ npm run test:postgres:current  # integration tests against current DB
 
 | File | Role |
 |---|---|
-| `server.prisma.ts` | Active HTTP server and all API routes |
-| `src/service.prisma.ts` | Main business logic (create/edit/delete loans, receipts, dashboard) |
-| `src/cash.prisma.ts` | Cash movement ledger |
-| `src/business-analytics.ts` | Reporting-period analytics and profit forecast |
-| `src/external-managers.ts` | Ganesh / True Finance manager rules |
-| `src/domain/money.ts` | `calculateLoan`, `allocate`, `contributions` — pure maths |
-| `src/domain/accounts.ts` | `classifyAccount` — validates loan type + arrangement |
-| `src/domain/schedule.ts` | Installment schedule generation and date arithmetic |
-| `src/prisma-db.ts` | Prisma wrapper (`one`, `all`, `run`, `transaction`) |
-| `src/pdf.ts` | Simple text-stream PDF generator |
-| `src/cheque-pdf.ts` | Cheque deposit worklist PDF |
-| `prisma/schema.prisma` | Authoritative database schema |
-| `public/app.js` | Entire frontend (SPA, vanilla JS) |
-| `public/index.html` | HTML shell |
-| `data/finance.sqlite` | Old SQLite backup — historical reference only, not in use |
-| `server.ts` | Old SQLite server — not in use |
-| `src/db.ts` | Old SQLite DB module — not in use |
+| `server.prisma.ts` | HTTP server and all API routes |
+| `src/service.prisma.ts` | Main business logic |
+| `src/cash.prisma.ts` | Cash ledger |
+| `src/domain/money.ts` | Loan maths, mediator, `allocate`, `contributions` |
+| `src/domain/accounts.ts` | `classifyAccount` |
+| `src/domain/schedule.ts` | Schedule generation |
+| `src/domain/document-processing.ts` | Image/PDF compression |
+| `src/auth/permissions.ts` | Route → page/action map, permission groups |
+| `src/auth/google.ts`, `src/auth/roles.ts` | Google token verify, role ranks |
+| `src/owner-party.ts` | `getOwnerPartyId()` |
+| `src/migrate-owner.ts` | `migrateOwnerAccount(email)` |
+| `src/business-analytics.ts`, `src/personal-analytics.ts` | Dashboard analytics |
+| `src/external-managers.ts` | Ganesh / True Finance rules |
+| `src/document-storage.ts` | Supabase Storage client |
+| `src/pdf.ts`, `src/cheque-pdf.ts`, `src/schedule-pdf.ts` | PDFs |
+| `src/prisma-db.ts` | DB helpers |
+| `prisma/schema.prisma` | Authoritative schema |
+| `public/app.js`, `public/index.html` | Frontend |
+| `docs/postgres-backup-and-migrations.md` | Backups and migration notes |

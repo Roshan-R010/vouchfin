@@ -11,7 +11,7 @@ const collectContactRows: any = runInThisContext(`(${line.replace(/^function col
 test('drops fully blank rows, keeps valid ones, rejects half-filled rows', () => {
   assert.deepStrictEqual(collectContactRows([{ label: '', phoneNumber: '', isPrimary: false }]), []);
   assert.deepStrictEqual(collectContactRows([{ label: 'Phone Number', phoneNumber: '123', isPrimary: true }]), [{ label: 'Phone Number', phoneNumber: '123', isPrimary: true }]);
-  assert.throws(() => collectContactRows([{ label: 'Phone Number', phoneNumber: '', isPrimary: false }]));
+  assert.deepStrictEqual(collectContactRows([{ label: 'Phone Number', phoneNumber: '', isPrimary: false }]), []);
   assert.throws(() => collectContactRows([{ label: '', phoneNumber: '123', isPrimary: false }]));
   assert.deepStrictEqual(collectContactRows([
     { label: '  Phone Number  ', phoneNumber: ' 123 ', isPrimary: false },

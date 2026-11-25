@@ -64,7 +64,7 @@ function makeContext(notifUnread = 3) {
 
   const fetch = async (path: string) => {
     let data: any;
-    if (path === '/api/me') data = { username: 'test', ownerId: 'owner-1', csrf: 'csrf-1' };
+    if (path === '/api/me') data = { username: 'test', ownerId: 'owner-1', csrf: 'csrf-1', role: 'OWNER' };
     else if (path === '/api/notifications') data = { unread_count: notifUnread, items: [] };
     else if (path === '/api/bounce-reminders') data = { pending: [], pending_count: 0 };
     else if (path === '/api/cash') data = { started: true, managed: 0, personal: 0, partnerHeld: 0, activity: [] };
@@ -72,6 +72,7 @@ function makeContext(notifUnread = 3) {
       today: '2026-11-09', yesterday: '2026-11-08', weekEnd: '2026-11-16',
       metrics: { today: { count: 0, amount: 0 }, yesterday: { count: 0, amount: 0 }, olderPending: { count: 0, amount: 0 }, bounced: { count: 0, amount: 0 }, followup: { count: 0, amount: 0 }, upcoming: { count: 0, amount: 0 } }
     };
+    else if (path === '/api/dashboard/collections-forecast') data = { days: Array.from({ length: 10 }, (_, i) => ({ date: `2026-11-${String(10 + i).padStart(2, '0')}`, total: 0, pdf: 0 })), grandTotal: 0 }; // server always returns 10 days
     else if (path.startsWith('/api/dashboard/business/analytics?')) data = {
       period: { mode: 'current', start: '2026-11-01', end: '2026-11-30', chartStart: '2025-12-01', chartEnd: '2026-11-30', label: 'Current month' },
       totals: { count: 0, net: 0, profit: 0, face: 0 }, monthly: [], partners: [], forecast: [], forecastTotals: { realized: 0, atRisk: 0, future: 0 }
@@ -132,7 +133,7 @@ test('borrowers table has Bounced Cheques column', async () => {
   const { app, context } = makeContext(0);
   context.location.hash = '#/parties';
   context.fetch = async (path: string) => {
-    if (path === '/api/me') return { ok: true, json: async () => ({ username: 'test', ownerId: 'owner-1', csrf: 'csrf-1' }) };
+    if (path === '/api/me') return { ok: true, json: async () => ({ username: 'test', ownerId: 'owner-1', csrf: 'csrf-1', role: 'OWNER' }) };
     if (path === '/api/parties') return { ok: true, json: async () => ([
       { id: 'p1', name: 'Ram Kumar', phone: '9876543210', roles: 'BORROWER', kind: 'PERSON', active: true, loan_count: 2, bounced_cheque_count: 3 }
     ]) };

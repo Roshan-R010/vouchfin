@@ -54,9 +54,10 @@ test('schedule totals and date-only recurrence', () => {
 test('applyMediatorCommission matches the confirmed 10L/11%/1% example', () => {
   const loan = calculateLoan(100000000n, 11n, 1n, 'half-up');
   const result = applyMediatorCommission(loan, 1n, 1n, 'half-up');
+  // mediator is paid from Ayyappan's outlay; profit stays the full interest (CLAUDE.md)
   assert.equal(result.commission, 1000000n);
-  assert.equal(result.effectiveLoan.interest, 9000000n);
-  assert.equal(result.effectiveLoan.netCash, 91000000n);
+  assert.equal(result.effectiveLoan.interest, 11000000n);
+  assert.equal(result.effectiveLoan.netCash, 89000000n);
   assert.equal(result.effectiveLoan.face, 100000000n);
 });
 
@@ -64,8 +65,8 @@ test('applyMediatorCommission matches the confirmed 20L/15%/2% example', () => {
   const loan = calculateLoan(200000000n, 15n, 1n, 'half-up');
   const result = applyMediatorCommission(loan, 2n, 1n, 'half-up');
   assert.equal(result.commission, 4000000n);
-  assert.equal(result.effectiveLoan.interest, 22000000n);
-  assert.equal(result.effectiveLoan.netCash, 178000000n);
+  assert.equal(result.effectiveLoan.interest, 30000000n);
+  assert.equal(result.effectiveLoan.netCash, 170000000n);
 });
 
 test('applyMediatorCommission with zero commission is identical to the base loan', () => {
@@ -81,7 +82,8 @@ test('applyMediatorCommission handles a decimal commission percentage', () => {
   assert.equal(result.commission, 1500000n);
 });
 
-test('applyMediatorCommission rejects commission that would make net profit negative', () => {
-  const loan = calculateLoan(100000000n, 10n, 1n, 'half-up'); // interest = 10,000,000 paise
-  assert.throws(() => applyMediatorCommission(loan, 6n, 1n, 'half-up'), /too high/);
+test('applyMediatorCommission rejects commission that leaves nothing for the borrower', () => {
+  const loan = calculateLoan(100000000n, 10n, 1n, 'half-up'); // net cash = 90,000,000 paise
+  assert.throws(() => applyMediatorCommission(loan, 90n, 1n, 'half-up'), /too high/);
+  assert.doesNotThrow(() => applyMediatorCommission(loan, 89n, 1n, 'half-up'));
 });

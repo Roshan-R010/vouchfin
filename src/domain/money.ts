@@ -16,16 +16,14 @@ export function calculateLoan(face: bigint, rateNumerator: bigint, rateDenominat
   return { face, interest, netCash: face - interest, expectedGrossProfit: interest };
 }
 
-/** Splits a loan's interest into mediator commission (paid in cash alongside disbursement) and
- * Ayyappan's net retained profit (raw interest minus commission paid once in cash, minus commission
- * lost a second time as no-longer-collectible interest). Returns an effectiveLoan with the same shape
- * calculateLoan produces, so existing contributions()/cash code needs no changes to consume it. */
+/** Mediator amount = face x commission %. It is paid out of the cash Ayyappan lays out (face - interest),
+ * so the loan itself is unchanged: profit stays the full interest and nothing is subtracted twice.
+ * Amount given to the borrower = loan.netCash - commission. */
 export function applyMediatorCommission(loan: ReturnType<typeof calculateLoan>, commissionNumerator: bigint, commissionDenominator: bigint, rounding: Rounding) {
   if (commissionNumerator < 0n || commissionDenominator <= 0n || commissionNumerator >= 100n * commissionDenominator) throw new Error('Invalid commission percentage');
   const commission = commissionNumerator > 0n ? calculateLoan(loan.face, commissionNumerator, commissionDenominator, rounding).interest : 0n;
-  const netRetained = loan.interest - 2n * commission;
-  if (netRetained < 0n) throw new Error('Mediator commission is too high — net expected profit would be negative.');
-  return { commission, effectiveLoan: { face: loan.face, interest: netRetained, netCash: loan.face - netRetained, expectedGrossProfit: netRetained } };
+  if (commission >= loan.netCash) throw new Error('Mediator amount is too high - nothing would be left to give the borrower.');
+  return { commission, effectiveLoan: loan };
 }
 
 /** Largest remainder allocation with stable caller-supplied unique IDs for tie breaks. */

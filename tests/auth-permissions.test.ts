@@ -40,7 +40,7 @@ test('requiredPermission returns unknown for a real path with a method nothing h
 test('isAuthorized: ADMIN role is always authorized regardless of allowed_pages/allowed_actions', () => {
   const admin={role:'ADMIN',allowed_pages:[],allowed_actions:[]};
   assert.equal(isAuthorized({page:'loans'},admin),true);
-  assert.equal(isAuthorized({page:'admin',action:'delete_account'},admin),true);
+  assert.equal(isAuthorized({page:'employees',action:'delete_account'},admin),true);
 });
 
 test('isAuthorized: EMPLOYEE needs the page in allowed_pages, and the action in allowed_actions when one is required', () => {
@@ -51,9 +51,12 @@ test('isAuthorized: EMPLOYEE needs the page in allowed_pages, and the action in 
   assert.equal(isAuthorized({page:'parties'},employee),false,'missing page entirely');
 });
 
-test('isAuthorized: the admin page can never be satisfied via allowed_pages, only via role===ADMIN', () => {
-  const employee={role:'EMPLOYEE',allowed_pages:['admin'],allowed_actions:[]};
-  assert.equal(isAuthorized({page:'admin'},employee),false);
+test('isAuthorized: OWNER and ADMIN always pass; an EMPLOYEE needs the employees page granted explicitly',()=>{
+  assert.equal(isAuthorized({page:'employees'},{role:'OWNER',allowed_pages:[],allowed_actions:[]}),true);
+  assert.equal(isAuthorized({page:'employees'},{role:'ADMIN',allowed_pages:[],allowed_actions:[]}),true);
+  assert.equal(isAuthorized({page:'employees'},{role:'EMPLOYEE',allowed_pages:[],allowed_actions:[]}),false);
+  assert.equal(isAuthorized({page:'employees'},{role:'EMPLOYEE',allowed_pages:['employees'],allowed_actions:[]}),true);
+  assert.equal(isAuthorized({page:'loans',action:'edit_finalized_records'},{role:'EMPLOYEE',allowed_pages:['loans'],allowed_actions:[]}),false);
 });
 
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
