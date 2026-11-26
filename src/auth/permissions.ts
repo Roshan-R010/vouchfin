@@ -26,6 +26,7 @@ const ROUTES:{methods:string[];pattern:RegExp;page:PageKey;action?:ActionKey}[]=
   {methods:['GET'],pattern:/^\/api\/external-managers$/,page:'loans'},
   {methods:['POST'],pattern:/^\/api\/schedule\/preview$/,page:'loans'},
   {methods:['GET'],pattern:/^\/api\/parties\/[a-f0-9-]+\/profile$/,page:'parties'},
+  {methods:['GET'],pattern:/^\/api\/parties\/[a-f0-9-]+\/loans$/,page:'parties'},
   {methods:['GET','PATCH'],pattern:/^\/api\/parties\/[a-f0-9-]+$/,page:'parties'},
   {methods:['DELETE'],pattern:/^\/api\/parties\/[a-f0-9-]+$/,page:'parties',action:'delete_party'},
   {methods:['GET','POST'],pattern:/^\/api\/parties$/,page:'parties'},

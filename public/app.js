@@ -132,10 +132,10 @@ function shell(active, content, title = 'Workspace') {
   };
   const navLink=([key,icon,label])=>`<a href="#/${key}" title="${label}" class="${isLinkActive(key)?'active':''}"><span class="icon" aria-hidden="true">${icon}</span><span class="nav-label">${label}</span></a>`;
   const mainLinks=links.slice(0,5).filter(l=>canSeePage(l[3]));
-  const managementItems=[canSeePage('parties')?navLink(links[5]):'',canSeePage('cash')?`<a href="#/personal?section=cash" title="Cash Activity" class="${active==='cash'?'active':''}"><span class="icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M17 12h4M5 9h8"/></svg></span><span class="nav-label">Cash Activity</span></a>`:'',canManageTeam()?`<a href="#/admin/employees" title="Employees" class="${active==='admin-employees'?'active':''}"><span class="icon" aria-hidden="true">${ICONS.parties}</span><span class="nav-label">Employees</span></a>`:''].filter(Boolean).join('');
+  const managementItems=[canSeePage('parties')?navLink(links[5]):'',canSeePage('cash')?`<a href="#/personal?section=cash" title="Cash Activity" class="${active==='cash'?'active':''}"><span class="icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M17 12h4M5 9h8"/></svg></span><span class="nav-label">Cash Activity</span></a>`:'',canSeePage('audit')?navLink(['audit','<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>','Activity']):'',canManageTeam()?`<a href="#/admin/employees" title="Employees" class="${active==='admin-employees'?'active':''}"><span class="icon" aria-hidden="true">${ICONS.parties}</span><span class="nav-label">Employees</span></a>`:''].filter(Boolean).join('');
   const navHtml=`<div class="nav-title">Main</div>${mainLinks.map(navLink).join('')}${managementItems?`<div class="nav-title management-title">Management</div>${managementItems}`:''}`;
 
-  app.innerHTML = `<div class="shell ${localStorage.getItem('sidebarCollapsed') === '1' ? 'sidebar-collapsed' : ''}"><div class="sidebar-scrim" id="sidebarScrim" tabindex="-1"></div><aside class="sidebar" id="sidebar" aria-label="Main Navigation"><a href="#/business" class="brand" title="Ayyappan Finance"><div class="brand-mark">AF</div><div class="brand-copy"><strong>Ayyappan Finance</strong><small>PRIVATE WORKSPACE</small></div></a><div class="side-navigation"><nav class="nav" aria-label="Primary navigation">${navHtml}</nav></div><div class="side-bottom"><div class="side-account" title="${esc(state.me.username)}"><span class="avatar">${esc(state.me.username.slice(0,1).toUpperCase())}</span><span class="account-name">${esc(state.me.username)}</span></div><button id="collapseSidebar" class="collapse-sidebar-btn" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar (Ctrl+B)"><span class="collapse-icon-wrap" aria-hidden="true"><span class="icon collapse-icon-open">${ICONS.collapseOpen}</span><span class="icon collapse-icon-closed">${ICONS.collapseClosed}</span></span><span class="collapse-label">Collapse</span><kbd class="collapse-kbd" aria-hidden="true">Ctrl+B</kbd></button><button id="logout" type="button" title="Sign out" aria-label="Sign out"><span class="icon" aria-hidden="true">${ICONS.logout}</span><span class="logout-label">Sign out</span></button></div></aside><div class="main"><header class="topbar"><div class="route-progress" id="routeProgress" aria-hidden="true"></div><button id="menuToggle" type="button" aria-label="Open navigation" aria-expanded="false">${ICONS.menu}</button><span class="location">${esc(title)}</span><div class="top-actions"><button id="notifBell" class="notif-bell" aria-label="Notifications" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="notif-badge hide" id="notifBadge" aria-live="polite">0</span></button><span class="mini muted">${esc(state.me.username)}</span><span class="avatar">${esc(state.me.username.slice(0,1).toUpperCase())}</span></div></header><main class="content content-animating">${content}<div class="footer-note">All amounts in INR · Dates use Asia/Kolkata · Expected profit is not received profit</div></main></div></div>`;
+  app.innerHTML = `<div class="shell ${localStorage.getItem('sidebarCollapsed') === '1' ? 'sidebar-collapsed' : ''}"><div class="sidebar-scrim" id="sidebarScrim" tabindex="-1"></div><aside class="sidebar" id="sidebar" aria-label="Main Navigation"><a href="#/business" class="brand" title="Priyam Finance"><div class="brand-mark">PF</div><div class="brand-copy"><strong>Priyam Finance</strong><small>PRIVATE WORKSPACE</small></div></a><div class="side-navigation"><nav class="nav" aria-label="Primary navigation">${navHtml}</nav></div><div class="side-bottom"><div class="side-account" title="${esc(state.me.username)}"><span class="avatar">${esc(state.me.username.slice(0,1).toUpperCase())}</span><span class="account-name">${esc(state.me.username)}</span></div><button id="collapseSidebar" class="collapse-sidebar-btn" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar (Ctrl+B)"><span class="collapse-icon-wrap" aria-hidden="true"><span class="icon collapse-icon-open">${ICONS.collapseOpen}</span><span class="icon collapse-icon-closed">${ICONS.collapseClosed}</span></span><span class="collapse-label">Collapse</span><kbd class="collapse-kbd" aria-hidden="true">Ctrl+B</kbd></button><button id="logout" type="button" title="Sign out" aria-label="Sign out"><span class="icon" aria-hidden="true">${ICONS.logout}</span><span class="logout-label">Sign out</span></button></div></aside><div class="main"><header class="topbar"><div class="route-progress" id="routeProgress" aria-hidden="true"></div><button id="menuToggle" type="button" aria-label="Open navigation" aria-expanded="false">${ICONS.menu}</button><span class="location">${esc(title)}</span><div class="top-actions"><button id="notifBell" class="notif-bell" aria-label="Notifications" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="notif-badge hide" id="notifBadge" aria-live="polite">0</span></button><span class="mini muted">${esc(state.me.username)}</span><span class="avatar">${esc(state.me.username.slice(0,1).toUpperCase())}</span></div></header><main class="content content-animating">${content}<div class="footer-note">All amounts in INR · Dates use Asia/Kolkata · Expected profit is not received profit</div></main></div></div>`;
 
   const root = document.querySelector('.shell'), menu = document.querySelector('#menuToggle'), scrim = document.querySelector('#sidebarScrim');
   const closeSidebar = () => { if (root) root.classList.remove('sidebar-open'); if (menu) menu.setAttribute('aria-expanded', 'false'); };
@@ -457,6 +457,13 @@ async function renderPersonal(params=new URLSearchParams()){
     document.querySelector('#cashOpeningForm')?.addEventListener('submit',async ev=>{ev.preventDefault();const form=ev.currentTarget,btn=form.querySelector('button[type="submit"]');btn.disabled=true;try{await post('/cash/opening',{date:form.date.value,ownManaged:form.ownManaged.value,ownOutside:form.ownOutside.value,partners:[...document.querySelectorAll('#openingPartnerRows .partner-row')].map(r=>({partyId:r.querySelector('.opening-partner-id').value,amount:r.querySelector('.opening-partner-amount').value}))});await renderPersonal(params);}catch(err){error(form,err);btn.disabled=false;}});
   }
 }
+const loanRowHtml=(a,selectCell='<td class="select-column hide"></td>')=>`<tr class="loan-${loanTone(a)}">${selectCell}<td><a class="text-link" href="#/loans/${a.id}">${esc(a.reference)}</a><div class="muted mini">${esc(shortDate(a.agreement_date))}</div></td><td>${partyDisplay(a)}</td><td>${pill(labelType(a),a.type==='EXTERNAL'?'amber':'')}</td><td class="money" title="${fmt(a.face_paise)}"><span class="card-amount">${fmtCompact(a.face_paise)}</span></td><td class="money" title="${fmt(a.face_paise-a.collected_paise)}"><strong class="card-amount" title="${a.type==='EXTERNAL'&&!a.receipt_count?'No collections recorded':fmt(a.face_paise-a.collected_paise)}">${a.type==='EXTERNAL'&&!a.receipt_count?'Not tracked':fmtCompact(a.face_paise-a.collected_paise)}</strong></td><td>${statusPill(a)}<span class="loan-list-terms"><span class="loan-amount">${fmt(a.face_paise)}</span><small>${esc(a.rate_text)}%</small></span></td><td><a class="text-link" href="#/loans/${a.id}">Open</a></td></tr>`;
+function wireLoanRow(card,loan,activate){
+  card.tabIndex=0;
+  card.setAttribute('aria-label',`${loan.reference}, ${borrowerName(loan)||loan.manager_name||'borrower'}, open loan`);
+  card.addEventListener('click',event=>{if(!event.target.closest('a,button,input,select,textarea'))activate();});
+  card.addEventListener('keydown',event=>{if(event.target===card&&(event.key==='Enter'||event.key===' ')){event.preventDefault();activate();}});
+}
 async function renderLoans(){
   const [rows,managers]=await Promise.all([api('/accounts'),api('/external-managers')]);
   const borrowerOptions=[];
@@ -507,19 +514,15 @@ async function renderLoans(){
     document.querySelector('#loanPage').textContent=`Page ${page} of ${pages}`;
     document.querySelector('#prevLoans').disabled=page===1;
     document.querySelector('#nextLoans').disabled=page===pages;
-document.querySelector('#loanRows').innerHTML=filtered.slice((page-1)*perPage,page*perPage).map(a=>`<tr class="loan-${loanTone(a)}"><td class="select-column ${mode?'':'hide'}"><input class="loan-choice" type="${mode==='edit'?'radio':'checkbox'}" name="loanChoice" value="${a.id}" ${selected.has(a.id)?'checked':''} aria-label="Select ${esc(a.reference)}"></td><td><a class="text-link" href="#/loans/${a.id}">${esc(a.reference)}</a><div class="muted mini">${esc(shortDate(a.agreement_date))}</div></td><td>${partyDisplay(a)}</td><td>${pill(labelType(a),a.type==='EXTERNAL'?'amber':'')}</td><td class="money" title="${fmt(a.face_paise)}"><span class="card-amount">${fmtCompact(a.face_paise)}</span></td><td class="money" title="${fmt(a.face_paise-a.collected_paise)}"><strong class="card-amount" title="${a.type==='EXTERNAL'&&!a.receipt_count?'No collections recorded':fmt(a.face_paise-a.collected_paise)}">${a.type==='EXTERNAL'&&!a.receipt_count?'Not tracked':fmtCompact(a.face_paise-a.collected_paise)}</strong></td><td>${statusPill(a)}<span class="loan-list-terms"><span class="loan-amount">${fmt(a.face_paise)}</span><small>${esc(a.rate_text)}%</small></span></td><td><a class="text-link" href="#/loans/${a.id}">Open</a></td></tr>`).join('')||`<tr><td colspan="7">No matching loans.</td></tr>`;
+document.querySelector('#loanRows').innerHTML=filtered.slice((page-1)*perPage,page*perPage).map(a=>loanRowHtml(a,`<td class="select-column ${mode?'':'hide'}"><input class="loan-choice" type="${mode==='edit'?'radio':'checkbox'}" name="loanChoice" value="${a.id}" ${selected.has(a.id)?'checked':''} aria-label="Select ${esc(a.reference)}"></td>`)).join('')||`<tr><td colspan="7">No matching loans.</td></tr>`;
     document.querySelectorAll('.select-column').forEach(x=>x.classList.toggle('hide',!mode));document.querySelector('#loanSelectionActions').classList.toggle('hide',!mode);document.querySelector('#selectionCount').textContent=selected.size+' selected';document.querySelector('#applySelection').textContent=mode==='edit'?'Edit selected':'Delete selected';document.querySelector('#applySelection').disabled=!selected.size;document.querySelectorAll('.loan-choice').forEach(x=>x.onchange=()=>{if(mode==='edit')selected.clear();if(x.checked)selected.add(x.value);else selected.delete(x.value);draw();});
     document.querySelectorAll('#loanRows tr').forEach((card,index)=>{
       const loan=filtered[(page-1)*perPage+index];
       if(!loan)return;
-      card.tabIndex=0;
-      card.setAttribute('aria-label',`${loan.reference}, ${borrowerName(loan)||loan.manager_name||'borrower'}, open loan`);
-      const activate=()=>{
+      wireLoanRow(card,loan,()=>{
         if(mode){const choice=card.querySelector('.loan-choice');if(choice){choice.checked=!choice.checked;choice.dispatchEvent(new Event('change',{bubbles:true}));}return;}
         location.hash='#/loans/'+loan.id;
-      };
-      card.addEventListener('click',event=>{if(!event.target.closest('a,button,input,select,textarea'))activate();});
-      card.addEventListener('keydown',event=>{if(event.target===card&&(event.key==='Enter'||event.key===' ')){event.preventDefault();activate();}});
+      });
     });
     document.querySelectorAll('.delete-loan-btn').forEach(btn=>{
       btn.onclick=async()=>{
@@ -588,41 +591,87 @@ document.querySelector('#loanRows').innerHTML=filtered.slice((page-1)*perPage,pa
 }
 const contactRowMarkup=(c)=>`<div class="contact-row"><div class="field"><label>Label</label><input class="contact-label" type="text" value="${esc(c.label)}" placeholder="Phone Number"></div><div class="field"><label>Phone</label><input class="contact-phone" type="tel" value="${esc(c.phoneNumber||'')}"></div><label class="inline contact-primary-label"><input class="contact-primary" type="radio" name="primaryContact" ${c.isPrimary?'checked':''}> Primary</label><button class="button ghost remove-row" type="button">Remove</button></div>`;
 async function renderParties(params=new URLSearchParams()){
-  await loadParties();const tab=['borrowers','partners'].includes(params.get('tab'))?params.get('tab'):'borrowers',id=params.get('id'),edit=params.get('edit'),add=params.has('add'),returnTo=params.get('return'),record=state.parties.find(p=>p.id===(id||edit));
+  if(params.get('id')){location.hash='#/parties/'+params.get('id');return;}
+  await loadParties();const tab=['borrowers','partners'].includes(params.get('tab'))?params.get('tab'):'borrowers',edit=params.get('edit'),add=params.has('add'),returnTo=params.get('return'),record=state.parties.find(p=>p.id===edit);
   const editContacts=(edit&&tab==='borrowers')?((await api('/parties/'+edit)).contacts||[]):[];
   const initialContacts=editContacts.length?editContacts.map(c=>({label:c.label,phoneNumber:c.phone_number,isPrimary:c.is_primary})):[{label:'Phone Number',phoneNumber:'',isPrimary:false}];
   const contactsField=`<div class="field full contacts-field"><label>Phone Numbers</label><div id="contactRows">${initialContacts.map(contactRowMarkup).join('')}</div><button type="button" class="button secondary small" id="addContactRow">+ Add Phone Number</button></div>`;
   const belongs=p=>tab==='partners'?/INVESTOR|MANAGER|OWNER/i.test(p.roles||''):isBorrower(p);
-  const list=state.parties.filter(belongs),tabs=['borrowers','partners'].map(t=>`<a class="${tab===t?'active':''}" href="#/parties?tab=${t}">${t[0].toUpperCase()+t.slice(1)}</a>`).join('');
+  const list=state.parties.filter(belongs),partners=tab==='partners',one=partners?'partner':'borrower';
+  const countOf=t=>state.parties.filter(p=>t==='partners'?/INVESTOR|MANAGER|OWNER/i.test(p.roles||''):isBorrower(p)).length;
+  const tabs=['borrowers','partners'].map(t=>`<a class="${tab===t?'active':''}" ${tab===t?'aria-current="page"':''} href="#/parties?tab=${t}">${t[0].toUpperCase()+t.slice(1)}<span>${countOf(t)}</span></a>`).join('');
   const form=(add||edit)?`<section class="card directory-profile"><h2>${edit?'Edit':'Add'} ${tab==='partners'?'partner':'borrower'}</h2><form id="party-form"><div class="form-grid">${field('name',tab==='borrowers'?'Borrower name (company or individual)':'Partner name','text',record?.name||params.get('name')||'','required')}${tab==='partners'?`<div class="field"><label for="kind">Classification</label><select id="kind" name="kind"><option value="PERSON" ${record?.kind==='PERSON'?'selected':''}>Individual</option><option value="ORGANIZATION" ${record?.kind==='ORGANIZATION'?'selected':''}>Company</option></select></div><div class="field"><label>Responsibilities</label><label class="inline"><input id="roleInvestor" type="checkbox" ${/INVESTOR/i.test(record?.roles||'')||(!record&&returnTo!=='manager')?'checked':''}> Capital contributor</label><label class="inline"><input id="roleManager" type="checkbox" ${/MANAGER/i.test(record?.roles||'')||(!record&&returnTo==='manager')?'checked':''}> External manager</label></div>`:''}${tab==='borrowers'?contactsField:field('phone','Phone','tel',record?.phone||'')}${field('address','Address','text',record?.address||'')}<div class="field full"><label for="notes">Notes</label><textarea id="notes" name="notes">${esc(record?.notes||'')}</textarea></div>${edit?`<label class="inline"><input type="checkbox" name="active" ${record?.active?'checked':''}> Active</label>`:''}</div><div class="form-actions"><button class="button" type="submit">${edit?'Save changes':'Save record'}</button><a class="button secondary" href="${returnTo?'#/new':'#/parties?tab='+tab}">Cancel</a>${edit?`<button class="button danger delete-party-btn" type="button" data-id="${record.id}" data-name="${esc(record.name)}" style="margin-left:auto">Delete</button>`:''}<span class="form-error" role="alert"></span></div></form></section>`:'';
-  shell('parties',`${heading('DIRECTORY','Borrowers & Partners','Use the company name as the borrower. Individual borrowers can be added here too.',`<a class="button" href="#/parties?tab=${tab}&add=1${returnTo?'&return='+encodeURIComponent(returnTo):''}">＋ Add ${tab==='partners'?'partner':'borrower'}</a>`)}<div class="directory-tabs">${tabs}</div><div class="field" style="max-width:360px;margin-bottom:18px"><label for="directorySearch">Search ${tab}</label><input id="directorySearch" type="search" placeholder="Name or phone"></div><section class="card"><div class="card-head"><h2>${tab[0].toUpperCase()+tab.slice(1)}</h2>${pill(`${list.length} records`)}</div>${list.length?`<div class="table-wrap"><table class="table directory-table"><thead><tr><th>Name</th><th>Phone</th>${tab==='partners'?'<th>Type</th>':''}<th>Loans</th>${tab==='borrowers'?'<th>Bounced Cheques</th>':''}<th>Status</th><th></th></tr></thead><tbody>${list.map(p=>`<tr><td><a class="text-link" href="#/parties?tab=${tab}&id=${p.id}">${esc(p.name)}</a></td><td>${esc((tab==='borrowers'?p.primary_phone:p.phone)||'—')}</td>${tab==='partners'?`<td>${esc(p.kind==='PERSON'?'Individual':'Company')}</td>`:''}<td>${p.loan_count||0}</td>${tab==='borrowers'?`<td>${Number(p.bounced_cheque_count)>0?p.bounced_cheque_count:'—'}</td>`:''}<td>${pill(p.active?'Active':'Inactive',p.active?'':'gray')}</td><td><a class="text-link" href="#/parties?tab=${tab}&edit=${p.id}">Edit</a> · <button class="button-link danger delete-party-btn" data-id="${p.id}" data-name="${esc(p.name)}" type="button">Delete</button></td></tr>`).join('')}</tbody></table></div>`:empty(`No ${tab} found. Add the first record.`)}</section>${form}<div id="directoryProfile"></div>`, 'Directory');
-  document.querySelector('#directorySearch').oninput=ev=>{const term=ev.target.value.toLocaleLowerCase();document.querySelectorAll('.directory-table tbody tr').forEach(row=>row.classList.toggle('hide',!row.textContent.toLocaleLowerCase().includes(term)));};
+  const phoneOf=p=>(partners?p.phone:p.primary_phone)||'';
+  const row=p=>`<tr data-id="${p.id}" data-search="${esc((p.name+' '+phoneOf(p)).toLocaleLowerCase())}"><td class="dir-name"><a href="#/parties/${p.id}">${esc(p.name)}</a>${p.active?'':pill('Inactive','gray')}</td><td class="dir-phone" data-label="Phone">${phoneOf(p)?esc(phoneOf(p)):'<span class="dir-none">—</span>'}</td>${partners?`<td data-label="Type">${p.kind==='PERSON'?'Individual':'Company'}</td>`:''}<td class="dir-num" data-label="Loans">${p.loan_count||0}</td>${partners?'':`<td class="dir-num" data-label="Bounced">${Number(p.bounced_cheque_count)>0?pill(String(p.bounced_cheque_count),'red'):'<span class="dir-none">—</span>'}</td>`}<td class="dir-actions"><a href="#/parties?tab=${tab}&edit=${p.id}">Edit</a><button class="delete-party-btn" data-id="${p.id}" data-name="${esc(p.name)}" type="button">Delete</button></td></tr>`;
+  const table=list.length?`<table class="directory-table"><thead><tr><th>Name</th><th>Phone</th>${partners?'<th>Type</th>':''}<th class="dir-num">Loans</th>${partners?'':'<th class="dir-num">Bounced Cheques</th>'}<th><span class="sr-only">Actions</span></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table><div class="directory-none hide" id="directoryNone">No ${tab} match your search.</div>`:empty(`No ${tab} yet. Add your first ${one}.`);
+  shell('parties',`<div class="directory-page"><div class="directory-head"><h1>Borrowers & Partners</h1><a class="button" href="#/parties?tab=${tab}&add=1${returnTo?'&return='+encodeURIComponent(returnTo):''}">Add ${one}</a></div>${form}<div class="directory-bar"><nav class="directory-tabs" aria-label="Directory list">${tabs}</nav><input id="directorySearch" type="search" placeholder="Search name or phone" aria-label="Search ${tab}"></div><div class="directory-list">${table}</div></div>`, 'Directory');
+  document.querySelector('#directorySearch').oninput=ev=>{
+    const term=ev.target.value.trim().toLocaleLowerCase();let found=0;
+    document.querySelectorAll('.directory-table tbody tr').forEach(row=>{const match=row.dataset.search.includes(term);row.classList.toggle('hide',!match);if(match)found++;});
+    document.querySelector('#directoryNone')?.classList.toggle('hide',found>0);
+  };
+  // the whole row opens the page; links and buttons inside keep their own action
+  document.querySelectorAll('.directory-table tbody tr').forEach(row=>{row.onclick=ev=>{if(!ev.target.closest('a,button'))location.hash='#/parties/'+row.dataset.id;};});
   if(add||edit)document.querySelector('#party-form')?.scrollIntoView({behavior:'smooth',block:'start'});
   if(add)document.querySelector('#party-form [name=name]')?.focus({preventScroll:true});
   const contactRow=(label='',phone='',primary=false)=>{const div=document.createElement('div');div.className='contact-row';div.innerHTML=contactRowMarkup({label,phoneNumber:phone,isPrimary:primary});div.querySelector('.remove-row').onclick=()=>div.remove();document.querySelector('#contactRows')?.append(div);};
   const addContactBtn=document.querySelector('#addContactRow');if(addContactBtn)addContactBtn.onclick=()=>contactRow(`Phone Number ${document.querySelectorAll('.contact-row').length+1}`);
-  const wireDeleteParty=()=>{
-    document.querySelectorAll('.delete-party-btn').forEach(btn=>{
-      btn.onclick=async()=>{
-        const pName=btn.dataset.name;
-        if(!confirm(`Are you sure you want to permanently delete "${pName}"?`))return;
-        btn.disabled=true;
-        try{
-          await api('/parties/'+btn.dataset.id,{method:'DELETE'});
-          location.hash='#/parties?tab='+tab;
-          await renderParties(params);
-        }catch(err){
-          btn.disabled=false;
-          alert(err.message);
-        }
-      };
-    });
-  };
-  wireDeleteParty();
-  const f=document.querySelector('#party-form');if(f)f.onsubmit=async ev=>{ev.preventDefault();const data=Object.fromEntries(new FormData(f));data.kind=tab==='partners'?data.kind:(record?.kind||'ORGANIZATION');data.roles=tab==='partners'?[f.querySelector('#roleInvestor').checked?'INVESTOR':'',f.querySelector('#roleManager').checked?'MANAGER':''].filter(Boolean).join(','):(record?.roles||'BORROWER');if(tab==='partners'&&!data.roles){error(f,Error('Choose at least one responsibility.'));return;}data.active=edit?f.elements.namedItem('active').checked:true;if(tab==='borrowers'){try{data.contacts=collectContactRows([...f.querySelectorAll('.contact-row')].map(row=>({label:row.querySelector('.contact-label').value,phoneNumber:row.querySelector('.contact-phone').value,isPrimary:row.querySelector('.contact-primary').checked})));}catch(err){error(f,err);return;}}try{const saved=edit?await api('/parties/'+edit,{method:'PATCH',body:JSON.stringify(data)}):await post('/parties',data);if(returnTo){sessionStorage.setItem('newDirectorySelection',JSON.stringify({id:saved.id,role:returnTo}));location.hash='#/new';}else location.hash='#/parties?tab='+tab+'&id='+saved.id;}catch(err){error(f,err);}};
-  if(id){const detail=await api('/parties/'+id);document.querySelector('#directoryProfile').innerHTML=`<section class="card directory-profile"><div class="card-head"><div><h2>${esc(detail.record.name)}</h2><p class="card-sub">${esc(detail.record.address||'')}${detail.record.notes?' · '+esc(detail.record.notes):''}</p></div><div><a class="button secondary" href="#/parties?tab=${tab}&edit=${id}">Edit</a><button class="button danger small delete-party-btn" data-id="${id}" data-name="${esc(detail.record.name)}" type="button" style="margin-left:8px">Delete</button></div></div><h2>Linked loans</h2>${detail.loans.length?`<div class="table-wrap"><table class="table"><thead><tr><th>Reference</th><th>Recorded face</th><th>Collected</th><th>Still to collect</th><th>Status</th></tr></thead><tbody>${detail.loans.map(a=>`<tr><td><a class="text-link" href="#/loans/${a.id}">${esc(a.reference)}</a></td><td class="money">${fmt(a.face_paise)}</td><td class="money">${fmt(a.collected_paise)}</td><td class="money">${fmt(a.face_paise-a.collected_paise)}</td><td>${pill(a.status)}</td></tr>`).join('')}</tbody></table></div>`:empty('No linked loans yet.')}</section>`;wireDeleteParty();}
+  wireDeleteParty(async()=>{location.hash='#/parties?tab='+tab;await renderParties(params);});
+  const f=document.querySelector('#party-form');if(f)f.onsubmit=async ev=>{ev.preventDefault();const data=Object.fromEntries(new FormData(f));data.kind=tab==='partners'?data.kind:(record?.kind||'ORGANIZATION');data.roles=tab==='partners'?[f.querySelector('#roleInvestor').checked?'INVESTOR':'',f.querySelector('#roleManager').checked?'MANAGER':''].filter(Boolean).join(','):(record?.roles||'BORROWER');if(tab==='partners'&&!data.roles){error(f,Error('Choose at least one responsibility.'));return;}data.active=edit?f.elements.namedItem('active').checked:true;if(tab==='borrowers'){try{data.contacts=collectContactRows([...f.querySelectorAll('.contact-row')].map(row=>({label:row.querySelector('.contact-label').value,phoneNumber:row.querySelector('.contact-phone').value,isPrimary:row.querySelector('.contact-primary').checked})));}catch(err){error(f,err);return;}}try{const saved=edit?await api('/parties/'+edit,{method:'PATCH',body:JSON.stringify(data)}):await post('/parties',data);if(returnTo){sessionStorage.setItem('newDirectorySelection',JSON.stringify({id:saved.id,role:returnTo}));location.hash='#/new';}else location.hash='#/parties/'+saved.id;}catch(err){error(f,err);}};
 }
 
+function wireDeleteParty(after){
+  document.querySelectorAll('.delete-party-btn').forEach(btn=>{
+    btn.onclick=async()=>{
+      if(!confirm(`Are you sure you want to permanently delete "${btn.dataset.name}"?`))return;
+      btn.disabled=true;
+      try{await api('/parties/'+btn.dataset.id,{method:'DELETE'});await after();}
+      catch(err){btn.disabled=false;alert(err.message);}
+    };
+  });
+}
+async function renderParty(id){
+  const [{record,contacts},{loans,late}]=await Promise.all([api('/parties/'+id),api('/parties/'+id+'/loans')]);
+  const tab=isBorrower(record)?'borrowers':'partners';
+  // loanTone is 'closed' for finished loans; defaulted ones are neither running nor finished
+  const closed=a=>loanTone(a)==='closed',defaulted=a=>!closed(a)&&(a.status==='DEFAULTED'||a.status==='STOPPED_PAYING');
+  const untracked=a=>a.type==='EXTERNAL'&&!a.receipt_count;
+  const running=loans.filter(a=>a.status==='ACTIVE'&&!closed(a));
+  // late payments are a borrower matter; partners get a Through / Joint filter instead
+  const isPartner=tab==='partners',showLate=!isPartner&&late.length>0;
+  const badge=loans.some(defaulted)?pill('Defaulted','red'):showLate?pill('Late','red'):running.length?pill(isPartner?'Running':'On time','green'):pill('No running loans','gray');
+  const filters=isPartner?`<div class="party-filter" role="group" aria-label="Loan type"><button type="button" id="filterThrough" aria-pressed="false">Through</button><button type="button" id="filterJoint" aria-pressed="false">Joint</button></div>`:'';
+  const sorted=[...loans].sort((a,b)=>Number(closed(a))-Number(closed(b))||b.agreement_date.localeCompare(a.agreement_date));
+  const phones=contacts?.length?contacts.map(c=>`${c.label}: ${c.phone_number}`):[record.phone];
+  const about=[...phones,record.address,record.notes].filter(Boolean).map(esc).join(' · ');
+  const lateSection=showLate?`<section class="card party-late"><h2>Late payments</h2><div class="table-wrap"><table class="table"><thead><tr><th>Loan</th><th>Due date</th><th>Amount due</th><th></th></tr></thead><tbody>${late.map(x=>`<tr><td><a class="text-link" href="#/loans/${x.account_id}">${esc(x.reference)}</a></td><td>${esc(shortDate(x.due_date))}</td><td class="money">${fmt(x.due_paise)}</td><td>${x.bounced?pill('Cheque bounced','red'):''}</td></tr>`).join('')}</tbody></table></div></section>`:'';
+  shell('parties',`<div class="party-page"><a class="text-link" href="#/parties?tab=${tab}">‹ Directory</a><div class="heading"><div><div class="eyebrow">${tab==='borrowers'?'BORROWER':'PARTNER'}</div><h1>${esc(record.name)} ${badge}</h1><p>${about||'No contact details yet.'}</p></div><div class="party-actions"><a class="button secondary" href="#/parties?tab=${tab}&edit=${id}">Edit</a><button class="button danger small delete-party-btn" data-id="${id}" data-name="${esc(record.name)}" type="button">Delete</button></div></div>
+  <div class="party-stats" id="partyStats"></div>${lateSection}
+  <div class="loans-page loan-list-view"><section class="card"><div class="card-head"><div class="party-loans-title"><h2>Their loans</h2>${filters}</div><span class="pill" id="partyLoanCount"></span></div><div class="table-wrap"><table class="table"><tbody id="partyLoanRows"></tbody></table></div></section></div></div>`,'Directory');
+  const draw=type=>{
+    const list=type?sorted.filter(a=>a.type===type):sorted,open=list.filter(a=>!closed(a)),skipped=open.filter(untracked).length;
+    const total=list.reduce((n,a)=>n+a.face_paise,0),due=open.filter(a=>!untracked(a)).reduce((n,a)=>n+a.face_paise-a.collected_paise,0);
+    const count=`${list.length} loan${list.length===1?'':'s'}`;
+    const sum=key=>list.reduce((n,a)=>n+(a[key]||0),0);
+    // partners see their own money; borrowers see what was lent and what is left
+    const money=isPartner?metric('Amount invested',fmt(sum('party_net_paise')),count)+metric('Profit',fmt(sum('party_profit_paise'))):metric('Loans total',fmt(total),count)+metric('Still to collect',fmt(due),skipped?`${skipped} Through loan${skipped===1?'':'s'} not tracked, left out`:'')+metric('Late payments',late.length,'',late.length>0);
+    document.querySelector('#partyStats').innerHTML=metric('Running loans',list.filter(a=>running.includes(a)).length)+money;
+    document.querySelector('#partyLoanCount').textContent=count;
+    document.querySelector('#partyLoanRows').innerHTML=list.map(a=>loanRowHtml(a)).join('')||`<tr><td colspan="7">${type?'No loans of this type.':'No linked loans yet.'}</td></tr>`;
+    document.querySelectorAll('#partyLoanRows tr').forEach((card,index)=>{const loan=list[index];if(loan)wireLoanRow(card,loan,()=>{location.hash='#/loans/'+loan.id;});});
+  };
+  if(isPartner){
+    let picked='';
+    const buttons=[['#filterThrough','EXTERNAL'],['#filterJoint','JOINT_SELF_MANAGED']];
+    for(const [id,type] of buttons)document.querySelector(id).onclick=()=>{
+      picked=picked===type?'':type;
+      for(const [other,otherType] of buttons)document.querySelector(other).setAttribute('aria-pressed',String(picked===otherType));
+      draw(picked);
+    };
+  }
+  draw('');
+  wireDeleteParty(()=>{location.hash='#/parties?tab='+tab;});
+}
 async function renderNew(){
   try{await loadParties();}catch{}const externalManagers=await api('/external-managers'),people=state.parties.filter(p=>p.id!==state.me.ownerPartyId),today=localDate();
   shell('new',`<div class="new-loan-page"><header class="new-loan-header"><div><h1>Add Loan</h1><p>Enter loan details and generate the repayment schedule.</p></div><a href="#/loans">Cancel</a></header>
@@ -935,8 +984,37 @@ async function renderDetail(id,openEdit=false){
   document.querySelectorAll('.reverse-receipt').forEach(b=>b.onclick=async()=>{const reason=prompt('Reason for reversing this receipt:');if(!reason)return;try{await post(`/receipts/${b.dataset.id}/reverse`,{reason,receivedDate:localDate()});await renderDetail(id);}catch(err){alert(err.message);}});
 }
 
-async function renderAudit(){const rows=await api('/audit');shell('audit',`${heading('RECORD HISTORY','Activity','Recent financial and account actions. Corrections are added as events.')}
-  <section class="card"><h2>Recent events</h2><div class="timeline">${rows.length?rows.map(x=>`<div class="timeline-item"><strong>${esc(x.action)} · ${esc(x.entity)}</strong><span class="mini">${esc(x.detail||x.entity_id)}</span><br><small>${esc(x.created_at)} · ${esc(x.username)}</small></div>`).join(''):empty('No activity yet.')}</div></section>`, 'Activity');}
+const istTime=iso=>new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(iso));
+const istDay=iso=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso));
+const shiftMonth=(month,by)=>{const [y,m]=month.split('-').map(Number);return new Date(Date.UTC(y,m-1+by,1)).toISOString().slice(0,7);};
+const countsAsReceived=e=>e.isMoney&&!e.undone&&!e.deleted;
+function activityRow(e){
+  const name=[e.who||e.note,e.reference].filter(Boolean).map(esc).join(' · ')||'—';
+  const tags=[e.undone?pill('Undone','amber'):'',e.deleted?'<span class="activity-note">(removed since)</span>':'',e.receivedOn?`<span class="activity-note">received on ${esc(shortDate(e.receivedOn))}</span>`:'',e.note&&e.who?`<span class="activity-note">${esc(e.note)}</span>`:''].join(' ');
+  return `<li class="activity-row${e.isMoney?' is-money':''}${e.undone?' is-undone':''}${e.deleted?' is-removed':''}"><div class="activity-who">${e.accountId?`<a href="#/loans/${e.accountId}">${name}</a>`:`<span>${name}</span>`}</div><div class="activity-what">${esc(e.title)} ${tags}</div><div class="activity-amount money">${e.amountPaise==null?'':fmt(e.amountPaise)}</div><time class="activity-time">${esc(istTime(e.at))}</time></li>`;
+}
+function activityDays(events){
+  const days=new Map();
+  for(const e of [...events].sort((a,b)=>b.at.localeCompare(a.at))){const day=istDay(e.at);if(!days.has(day))days.set(day,[]);days.get(day).push(e);}
+  return [...days].map(([day,list])=>{const received=list.filter(countsAsReceived).reduce((n,e)=>n+e.amountPaise,0);return `<section class="activity-day"><header><h2>${esc(shortDate(day))}</h2>${received?`<strong>Received ${fmt(received)}</strong>`:''}</header><ul>${list.map(activityRow).join('')}</ul></section>`;}).join('');
+}
+async function renderAudit(params=new URLSearchParams()){
+  const current=localDate().slice(0,7),month=/^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('month')||'')?params.get('month'):current;
+  const {events}=await api('/audit?month='+month);
+  const label=new Intl.DateTimeFormat('en-IN',{timeZone:'UTC',month:'long',year:'numeric'}).format(new Date(month+'-01T00:00:00Z'));
+  shell('audit',`<div class="activity-page"><div class="activity-head"><h1>Activity</h1><div class="activity-month"><a href="#/audit?month=${shiftMonth(month,-1)}" aria-label="Previous month">‹</a><strong>${esc(label)}</strong>${month<current?`<a href="#/audit?month=${shiftMonth(month,1)}" aria-label="Next month">›</a>`:'<span class="is-off" aria-hidden="true">›</span>'}</div></div>
+  <div class="activity-filter" role="group" aria-label="Show"><button type="button" id="activityMoney">Money received</button><button type="button" id="activityAll">All</button></div><div id="activityList"></div></div>`,'Activity');
+  const draw=moneyOnly=>{
+    state.activityMoneyOnly=moneyOnly;
+    const list=moneyOnly?events.filter(e=>e.isMoney):events;
+    document.querySelector('#activityList').innerHTML=list.length?activityDays(list):empty(moneyOnly?'No money received this month.':'No activity this month.');
+    document.querySelector('#activityAll').setAttribute('aria-pressed',String(!moneyOnly));
+    document.querySelector('#activityMoney').setAttribute('aria-pressed',String(moneyOnly));
+  };
+  document.querySelector('#activityAll').onclick=()=>draw(false);
+  document.querySelector('#activityMoney').onclick=()=>draw(true);
+  draw(state.activityMoneyOnly!==false);
+}
 const isAdminOrOwner=()=>['OWNER','ADMIN'].includes(state.me?.role);
 const canManageTeam=()=>isAdminOrOwner()||(state.me?.allowedPages||[]).includes('employees');
 const ROLE_LABEL={OWNER:'Owner',ADMIN:'Admin',EMPLOYEE:'Employee'};
@@ -997,7 +1075,7 @@ function defaultLandingPage(){
   for(const key of state.me.allowedPages||[])if(routeForPage[key])return routeForPage[key];
   return 'business'; // shortcut: no allowedPages key maps to a standalone route for this employee; falls back to business and relies on renderBusiness's own per-widget fallbacks rather than crashing
 }
-async function route(){if(!state.me)return;const [path,query='']=(location.hash.replace(/^#\/?/,'')||defaultLandingPage()).split('?'),parts=path.split('/'),params=new URLSearchParams(query);try{if(parts[0]==='business')await renderBusiness(params);else if(parts[0]==='personal')await renderPersonal(params);else if(parts[0]==='cheques'&&['today','yesterday','older','followup','upcoming'].includes(parts[1]))await renderCheques(parts[1],params.get('date')||undefined,params.get('to')||undefined);else if(parts[0]==='loans'&&parts[1])await renderDetail(parts[1],params.get('edit')==='1');else if(parts[0]==='loans')await renderLoans();else if(parts[0]==='new')await renderNew();else if(parts[0]==='parties')await renderParties(params);else if(parts[0]==='audit')await renderAudit();else if(parts[0]==='admin'&&parts[1]==='employees'){if(!canManageTeam()){location.hash='#/business';return;}await renderAdminEmployees();}else location.hash='#/'+defaultLandingPage();}catch(err){app.innerHTML=`<div class="loading"><div><h2>Unable to load this page</h2><p>${esc(err.message)}</p><a class="button" href="#/business">Dashboard</a></div></div>`;}}
+async function route(){if(!state.me)return;const [path,query='']=(location.hash.replace(/^#\/?/,'')||defaultLandingPage()).split('?'),parts=path.split('/'),params=new URLSearchParams(query);try{if(parts[0]==='business')await renderBusiness(params);else if(parts[0]==='personal')await renderPersonal(params);else if(parts[0]==='cheques'&&['today','yesterday','older','followup','upcoming'].includes(parts[1]))await renderCheques(parts[1],params.get('date')||undefined,params.get('to')||undefined);else if(parts[0]==='loans'&&parts[1])await renderDetail(parts[1],params.get('edit')==='1');else if(parts[0]==='loans')await renderLoans();else if(parts[0]==='new')await renderNew();else if(parts[0]==='parties'&&parts[1])await renderParty(parts[1]);else if(parts[0]==='parties')await renderParties(params);else if(parts[0]==='audit')await renderAudit(params);else if(parts[0]==='admin'&&parts[1]==='employees'){if(!canManageTeam()){location.hash='#/business';return;}await renderAdminEmployees();}else location.hash='#/'+defaultLandingPage();}catch(err){app.innerHTML=`<div class="loading"><div><h2>Unable to load this page</h2><p>${esc(err.message)}</p><a class="button" href="#/business">Dashboard</a></div></div>`;}}
 async function init(){try{const me=await api('/me');if(me.setup||me.login){state.me=null;loginPage(!!me.setup);}else{state.me=me;await route();if(typeof setTimeout!=='undefined'){setTimeout(()=>{prefetch('/dashboard/business');prefetch('/cheques?view=today');prefetch('/cheques?view=yesterday');prefetch('/accounts');prefetch('/parties');},80);}}}catch(err){app.innerHTML=`<div class="loading">${esc(err.message)}</div>`;}}
 window.addEventListener('hashchange',route);init();
 

@@ -21,6 +21,7 @@ test('requiredPermission returns gated with the right page/action for a represen
   assert.deepEqual(requiredPermission('GET','/api/cash'),{kind:'gated',page:'cash'});
   assert.deepEqual(requiredPermission('GET','/api/dashboard/personal'),{kind:'gated',page:'personal_dashboard'});
   assert.deepEqual(requiredPermission('GET','/api/audit'),{kind:'gated',page:'audit'});
+  assert.deepEqual(requiredPermission('GET','/api/parties/0a1b2c3d-0000-4000-8000-000000000000/loans'),{kind:'gated',page:'parties'});
   assert.deepEqual(requiredPermission('GET','/api/notifications'),{kind:'gated',page:'notifications'});
   assert.deepEqual(requiredPermission('GET','/api/me'),{kind:'public'});
   assert.deepEqual(requiredPermission('POST','/api/login'),{kind:'public'});

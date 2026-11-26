@@ -13,6 +13,8 @@ import { chequeDepositPdf } from './src/cheque-pdf.ts';
 import { loanListPdf } from './src/loan-list-pdf.ts';
 import { repaymentSchedulePdf } from './src/schedule-pdf.ts';
 import { externalManagerRules } from './src/external-managers.ts';
+import { activityFeed } from './src/activity.ts';
+import { loanListRows, partyLoans } from './src/loan-list.ts';
 import { cashSummary, openCash, addCashFund, postDistributionCash, cashStatement } from './src/cash.prisma.ts';
 import { businessAnalytics } from './src/business-analytics.ts';
 import { personalAnalytics } from './src/personal-analytics.ts';
@@ -213,6 +215,8 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='POST'&&path==='/api/schedule/preview'){const data=await readBody(req);return respond(res,200,scheduleInput(data,money(data.face),true));}
   const profileRoute=path.match(/^\/api\/parties\/([a-f0-9-]+)\/profile$/);
   if(req.method==='GET'&&profileRoute)return respond(res,200,await cachedQuery(`party-profile:${profileRoute[1]}`,()=>borrowerProfile(profileRoute[1])));
+  const partyLoanList=path.match(/^\/api\/parties\/([a-f0-9-]+)\/loans$/);
+  if(req.method==='GET'&&partyLoanList)return respond(res,200,await cachedQuery(`party-loans:${partyLoanList[1]}`,()=>partyLoans(partyLoanList[1],today())));
   const party=path.match(/^\/api\/parties\/([a-f0-9-]+)$/);
   if(req.method==='GET'&&party){
     return respond(res,200,await cachedQuery(`party:${party[1]}`,async()=>{
@@ -265,31 +269,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     res.writeHead(200,{'content-type':'application/pdf','content-disposition':'attachment; filename="loan-list.pdf"','cache-control':'no-store'});
     res.end(loanListPdf(title,(url.searchParams.get('sub')||'').slice(0,120),ids.map(id=>byId.get(id)).filter(Boolean) as any));return;
   }
-  if(req.method==='GET'&&path==='/api/accounts')return respond(res,200,await cachedQuery('accounts',()=>all(db,`SELECT a.id,a.reference,a.type,a.arrangement,a.face_paise,a.interest_paise,a.net_paise,a.commission_percent,a.commission_paise,a.mediator_name,a.funded_date,a.status,a.agreement_date,a.rate_text,a.notes,a.borrower_id,a.manager_id,a.contact_name,
-    CASE WHEN b.kind = 'PERSON' THEN b.name ELSE '' END AS borrower_person_name,
-    CASE WHEN b.kind = 'ORGANIZATION' THEN b.name ELSE o.name END AS organization_name,
-    COALESCE(o.name,b.name) borrower_name,
-    m.name manager_name,
-    (SELECT STRING_AGG(c.party_id::text,',') FROM contributions c WHERE c.account_id=a.id) partner_ids,
-    COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.account_id=a.id),0) collected_paise,
-    (SELECT COUNT(*) FROM receipts r WHERE r.account_id=a.id AND r.reversal_of IS NULL) receipt_count,
-    schedule.next_due_date,schedule.installments_left,schedule.missed_count
-    FROM accounts a
-    LEFT JOIN parties b ON b.id=a.borrower_id
-    LEFT JOIN parties o ON o.id=b.organization_id
-    LEFT JOIN parties m ON m.id=a.manager_id
-    LEFT JOIN LATERAL (
-      SELECT MIN(due_date) FILTER (WHERE paid_paise<amount_paise) next_due_date,
-        COUNT(*) FILTER (WHERE paid_paise<amount_paise) installments_left,
-        COUNT(*) FILTER (WHERE paid_paise<amount_paise AND due_date<?) missed_count
-      FROM (
-        SELECT i.due_date,i.amount_paise,
-          COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END)
-            FROM receipts r WHERE r.installment_id=i.id),0) paid_paise
-        FROM installments i WHERE i.account_id=a.id
-      ) scheduled
-    ) schedule ON true
-    ORDER BY a.created_at DESC`,today())));
+  if(req.method==='GET'&&path==='/api/accounts')return respond(res,200,await cachedQuery('accounts',()=>loanListRows(today())));
   if(req.method==='POST'&&path==='/api/accounts'){
     const data=await readBody(req);return respond(res,201,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
       const result=await createAccount(data,actor);
@@ -439,7 +419,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     const data=await readBody(req);
     return respond(res,201,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await addCashFund(data,actor);invalidateCache();return result;}));
   }
-  if(req.method==='GET'&&path==='/api/audit')return respond(res,200,await cachedQuery('audit',()=>all(db,'SELECT a.*,u.username FROM audit_events a JOIN users u ON u.id=a.actor_id ORDER BY a.created_at DESC LIMIT 100')));
+  if(req.method==='GET'&&path==='/api/audit'){const month=url.searchParams.get('month')||today().slice(0,7);return respond(res,200,await cachedQuery(`audit:${month}`,()=>activityFeed(month)));}
   const schedulePdf=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/schedule.pdf$/);
   if(req.method==='GET'&&schedulePdf){const v=await accountView(schedulePdf[1]);if(v.account.type==='EXTERNAL')fail('Borrower schedules are for self-managed loans only.');let body:Buffer;try{body=await repaymentSchedulePdf({borrowerName:v.account.borrower_name||'Borrower',agreementDate:v.account.agreement_date,facePaise:Number(v.account.face_paise),installments:v.installments.map(i=>({dueDate:i.due_date,amountPaise:Number(i.amount_paise)}))});}catch(e:any){return fail(e.message,409);}res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="${v.account.reference}-schedule.pdf"`,'cache-control':'no-store'});return res.end(body);}
   if(req.method==='GET'&&path==='/api/bounce-reminders')return respond(res,200,await cachedQuery('bounce-reminders',()=>getBounceReminders()));

@@ -1,4 +1,4 @@
-# CLAUDE.md — Ayyappan Finance
+# CLAUDE.md — Priyam Finance
 
 Private family finance app for Ayyappan's money-lending business in India.
 Tracks loans, repayments, cheques, partner shares, cash balances, loan documents and a small staff team.
@@ -26,6 +26,8 @@ CSS: `styles.css` (global), `design.css` (cards/layout), `dashboard.css`, `today
 **Service layer**:
 - `src/service.prisma.ts` — loans, parties, contacts, receipts, cheques, dashboards, collections forecast, bounce reminders, notifications, documents, Google login, employees
 - `src/cash.prisma.ts` — cash movement ledger
+- `src/activity.ts` (query) + `src/domain/activity.ts` (pure mapper) — Activity page feed from `audit_events`
+- `src/loan-list.ts` — shared loan-list rows (All Loans and borrower/partner page) and late installments
 - `src/business-analytics.ts` — business reporting period, profit forecast, partner breakdown
 - `src/personal-analytics.ts` — personal dashboard analytics
 - `src/external-managers.ts` — Ganesh / True Finance rules (ID-based, never name-based)
@@ -169,6 +171,13 @@ Saving a self-managed loan's schedule auto-creates one `PENDING` cheque per inst
 
 ---
 
+## Activity and Borrower / Partner pages
+
+- **Activity** (`#/audit`, `audit` permission): one month of `audit_events` grouped by India-time day. Opens on *Money received* (cheques passed + payments recorded); *All* is the optional view. A passed cheque is listed once; undone, reversed and removed records are struck through and excluded from day totals. "Removed since" also covers cheques and installments replaced when a loan's schedule is edited. Marking a bounce reminder collected records no receipt, so it is not counted.
+- **Borrower / partner page** (`#/parties/:id`): standing badge and their loans in the All Loans row format. Partners see their own **Amount invested** (`contributions.net_paise`) and **Profit** (`profit_paise`, expected interest share) across the listed loans; borrowers see full-amount totals. Borrowers also see late installments (past due, unpaid, not cancelled, loan not completed). Partners see no late payments; they get **Through** / **Joint** filter buttons (click again to show all) that also filter the totals.
+
+---
+
 ## Documents
 
 Uploaded per loan (`/api/accounts/:id/documents`, multipart via busboy, size limit `FINFAM_MAX_DOCUMENT_MB`). Images are compressed to WebP, PDFs compressed unless digitally signed. Files go to Supabase Storage bucket `FINFAM_DOCUMENTS_BUCKET` (default `loan-documents`); downloads use short-lived signed URLs.
@@ -203,6 +212,7 @@ All writes need `x-csrf-token` and an `idempotency-key` UUID. Permission per rou
 | GET | `/api/external-managers` | Ganesh / True Finance |
 | GET/POST · GET/PATCH/DELETE | `/api/parties` · `/api/parties/:id` | Directory (with contacts) |
 | GET | `/api/parties/:id/profile` | Borrower profile (loans, outstanding, bounced count) |
+| GET | `/api/parties/:id/loans` | Loan rows and late installments for the borrower/partner page |
 | GET/POST · GET/PATCH/DELETE | `/api/accounts` · `/api/accounts/:id` | Loans |
 | POST · POST/PATCH | `/api/accounts/:id/fund` · `/api/accounts/:id/status` | Funding date · status |
 | POST | `/api/schedule/preview` | Preview installments |
@@ -218,7 +228,7 @@ All writes need `x-csrf-token` and an `idempotency-key` UUID. Permission per rou
 | GET · POST · POST | `/api/cash` · `/api/cash/opening` · `/api/cash/funds` | Cash |
 | GET · PATCH | `/api/bounce-reminders` · `/api/bounce-reminders/:id/collect` | Bounce reminders |
 | GET · PATCH | `/api/notifications` · `/api/notifications/:id/read` | Bell |
-| GET | `/api/audit` | Last 100 audit events |
+| GET | `/api/audit?month=YYYY-MM` | Activity feed for one India-time month |
 
 ---
 

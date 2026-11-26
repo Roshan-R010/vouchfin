@@ -6,7 +6,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test tests/domain.test.ts tests/edge.test.ts tests/accounts.test.ts tests/three-loan-types.test.ts tests/dashboard-navigation.test.ts tests/business-analytics.test.ts tests/perf-timing.test.ts tests/loan-filters-status.test.ts tests/edit-loan-and-company-layout.test.ts tests/bounce-reminder-ui.test.ts tests/document-processing.test.ts tests/document-storage.test.ts tests/contact-rows.test.ts tests/google-auth-permissions-ui.test.ts tests/auth-google.test.ts tests/schedule-pdf.test.ts",
+    "test": "node --test tests/domain.test.ts tests/edge.test.ts tests/accounts.test.ts tests/three-loan-types.test.ts tests/dashboard-navigation.test.ts tests/business-analytics.test.ts tests/perf-timing.test.ts tests/loan-filters-status.test.ts tests/edit-loan-and-company-layout.test.ts tests/bounce-reminder-ui.test.ts tests/document-processing.test.ts tests/document-storage.test.ts tests/contact-rows.test.ts tests/google-auth-permissions-ui.test.ts tests/auth-google.test.ts tests/schedule-pdf.test.ts tests/activity.test.ts tests/activity-party-ui.test.ts",
     "start": "node server.prisma.ts",
     "dev": "node --watch server.prisma.ts",
     "typecheck": "tsc --noEmit",

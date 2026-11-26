@@ -153,6 +153,7 @@ test('company names are borrowers and loan contacts are optional display details
         record: parties[2],
         loans: []
       };
+      else if (path === '/api/parties/bor-1/loans') data = { loans: [], late: [] };
       else if (path === '/api/accounts/loan-1') data = {
         account: accounts[0],
         installments: [{ id: 'inst-1', cheque_id: 'cheque-1', sequence_no: 1, due_date: '2026-11-05', amount_paise: 10000000, paid_paise: 0, cheque_status: 'PENDING' }],
@@ -270,15 +271,15 @@ test('company names are borrowers and loan contacts are optional display details
   context.location.hash = '#/parties?tab=borrowers';
   await runInNewContext('route()', context);
   assert.ok(app.innerHTML.includes('delete-party-btn'), 'Directory list rows have delete party button');
-  assert.ok(app.innerHTML.includes('tab=borrowers&id=org-1'), 'Company appears in Borrowers directory');
-  assert.ok(app.innerHTML.includes('tab=borrowers&id=org-2'), 'All existing company borrowers remain accessible');
+  assert.ok(app.innerHTML.includes('#/parties/org-1"'), 'Company appears in Borrowers directory');
+  assert.ok(app.innerHTML.includes('#/parties/org-2"'), 'All existing company borrowers remain accessible');
   assert.ok(!app.innerHTML.includes('tab=organisations'), 'No Organisations tab');
   assert.ok(!app.innerHTML.includes('<th>Organisation</th>'), 'No Organisation directory column');
 
-  context.location.hash = '#/parties?tab=borrowers&id=bor-1';
+  context.location.hash = '#/parties/bor-1';
   await runInNewContext('route()', context);
-  const profileHtml = elementMap.get('#directoryProfile')?.innerHTML || '';
-  assert.ok(profileHtml.includes('delete-party-btn'), 'Directory profile card has delete party button');
+  const profileHtml = app.innerHTML;
+  assert.ok(profileHtml.includes('delete-party-btn'), 'Party page has delete party button');
 
   context.location.hash = '#/parties?tab=borrowers&edit=bor-1';
   await runInNewContext('route()', context);
