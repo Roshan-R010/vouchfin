@@ -132,7 +132,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='GET'&&staticFiles[path]){
     const item=await loadStaticAsset(path.slice(1));
     if(req.headers['if-none-match']===item.etag){res.writeHead(304);res.end();return;}
-    res.writeHead(200,{'content-type':staticFiles[path]+'; charset=utf-8','etag':item.etag,'cache-control':devMode?'no-cache':'public, max-age=3600, stale-while-revalidate=86400'});
+    res.writeHead(200,{'content-type':staticFiles[path]+'; charset=utf-8','etag':item.etag,'cache-control':'no-cache'}); // revalidate by ETag every load, so a deploy shows at once
     res.end(item.content);
     return;
   }
