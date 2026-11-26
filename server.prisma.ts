@@ -131,7 +131,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(devMode&&req.method==='GET'&&path==='/__dev/revision'){const files=['index.html','styles.css','responsive.css','design.css','yesterday.css','today.css','new-loan.css','personal.css','team.css','app.js'];const stamps=await Promise.all(files.map(f=>stat(asset(f)).then(x=>x.mtimeMs)));res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(String(Math.max(...stamps)));return;}
   if(req.method==='GET'&&staticFiles[path]){
     const item=await loadStaticAsset(path.slice(1));
-    if(req.headers['if-none-match']===item.etag){res.writeHead(304);res.end();return;}
+    if(req.headers['if-none-match']===item.etag){res.writeHead(304,{'etag':item.etag,'cache-control':'no-cache'});res.end();return;} // repeat the rule, or a copy saved under the old max-age keeps it
     res.writeHead(200,{'content-type':staticFiles[path]+'; charset=utf-8','etag':item.etag,'cache-control':'no-cache'}); // revalidate by ETag every load, so a deploy shows at once
     res.end(item.content);
     return;
