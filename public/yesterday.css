@@ -75,3 +75,22 @@ html,body{overflow-x:clip}
 }
 .older-cheque-date strong{display:block;color:var(--tc-ink);font-size:14px;font-weight:700;white-space:nowrap}
 .older-cheque-date span{display:block;margin-top:2px;color:#b45309;font-size:12px;font-weight:600}
+
+/* Phone: only what is needed to mark a cheque Passed or Bounced */
+@media(max-width:620px){
+.yesterday-heading{margin-bottom:12px}
+.yesterday-page .yesterday-overview>.yesterday-stat,.yesterday-heading p,.older-pending-page .yesterday-overview,.yesterday-table-head,.yesterday-visible-count,.result-done{display:none}
+.yesterday-page .yesterday-overview{grid-template-columns:1fr}
+.yesterday-page .yesterday-table tbody tr{grid-template-columns:minmax(0,1fr) auto;align-items:start}
+.yesterday-page .yesterday-table td[data-label="Borrower"]{grid-column:1;grid-row:1}
+.yesterday-page .yesterday-table td[data-label="Amount"]{grid-column:2;grid-row:1;width:auto;text-align:right;font-size:17px;font-weight:700}
+.yesterday-page .yesterday-table td[data-label="Cheque date"]{grid-column:1/-1;width:auto}
+.yesterday-page .yesterday-table td[data-label="Status"]{grid-column:1/-1;width:auto;padding:0}
+.yesterday-page .yesterday-table td[data-label="Actions"]{grid-column:1/-1}
+.yesterday-page .yesterday-table tr.yesterday-cheque-pending td[data-label="Status"],
+.yesterday-page .yesterday-table tr:not(.yesterday-cheque-pending) td[data-label="Actions"]{display:none}
+.yesterday-page .yesterday-table .result-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.yesterday-page .yesterday-table .cheque-result{min-height:48px;font-size:15px}
+.yesterday-page .yesterday-table tbody tr td[data-label]{border:0;box-shadow:none}
+.yesterday-page .yesterday-table tbody tr{box-shadow:inset 5px 0 var(--cheque-marker,#aeb4b0)}
+}

@@ -85,3 +85,20 @@ html,body{overflow-x:clip}
 @media(prefers-reduced-motion:reduce){.today-page *{transition:none!important;animation:none!important}}
 
 .today-header h1,.today-list-head h2{text-wrap:balance}
+
+/* Phone: deposit list only (download, Today/Tomorrow, borrower, amount, total) */
+@media(max-width:620px){
+.today-header p,.today-range-form,.today-range-option:nth-child(n+3),.today-summary,.today-list-head,#todayVisibleCount,
+.today-table thead,.today-table td:nth-child(2){display:none}
+.today-header{margin-bottom:12px}
+.today-download{min-height:44px;font-size:14px}
+.today-range{padding:8px}
+.today-table,.today-table tbody{display:block}
+.today-table tr{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.today-table .today-date-heading th{flex:1}
+.today-table td{height:auto;border:0;padding-top:14px;padding-bottom:14px}
+.today-table tr[data-amount]{border-top:1px solid var(--tc-line)}
+.today-table td:first-child,.today-table td:last-child{font-size:15px}
+.today-table td:last-child{white-space:nowrap}
+.today-list-foot strong{font-size:15px}
+}

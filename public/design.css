@@ -1769,3 +1769,36 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .party-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:20px}
 .party-late{margin-bottom:20px;border-left:4px solid #eda62e}
 .party-loans-title{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.party-loans-title h2{margin:0}.party-filter{display:flex;gap:8px}.party-filter button{min-width:90px;padding:7px 16px;font-size:13px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-weight:700}.party-filter button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--surface)}
+
+/* Phone: All Loans and the loan page are for viewing only (no edit, delete or result buttons) */
+@media(max-width:620px){
+.loans-page.loan-list-view{padding:14px}
+.loans-page.loan-list-view .heading p,.loans-page.loan-list-view .heading .eyebrow,
+.loans-page.loan-list-view .list-controls>.field:not(.search),.loans-page.loan-list-view .card-head,#loanSelectionActions{display:none}
+.loans-page.loan-list-view .table-wrap{overflow:visible}
+.loans-page.loan-list-view .table{min-width:0}
+.loans-page.loan-list-view #loanRows{display:block;min-width:0}
+.loans-page.loan-list-view #loanRows tr{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:8px 12px;align-items:center;min-height:0;padding:14px;border-left-width:6px}
+.loans-page.loan-list-view #loanRows td{padding:0;border:0;min-width:0}
+.loans-page.loan-list-view #loanRows td:nth-child(3){grid-column:1;grid-row:1;overflow-wrap:anywhere}
+.loans-page.loan-list-view #loanRows td:nth-child(7){grid-column:2;grid-row:1;text-align:right}
+.loans-page.loan-list-view #loanRows td:nth-child(7) small{display:none}
+.loans-page.loan-list-view #loanRows td:nth-child(7) .loan-amount{font-size:16px}
+.loan-detail-page .loan-detail-terms strong{font-size:17px}
+.loans-page.loan-list-view #loanRows td:nth-child(2){grid-column:1;grid-row:2}
+.loans-page.loan-list-view #loanRows td:nth-child(4){display:block;grid-column:2;grid-row:2;text-align:right}
+.loans-page.loan-list-view #loanRows td:nth-child(5),.loans-page.loan-list-view #loanRows td:nth-child(6),.loans-page.loan-list-view #loanRows td:last-child{display:none}
+
+.loan-detail-page .loan-detail-actions,.loan-detail-page .loan-detail-result-actions,.loan-detail-page .installment-decision,
+.loan-detail-page section:has(#allocation),.loan-detail-page .external-return,.loan-detail-page .loan-detail-information,
+.loan-detail-page .loan-detail-documents,#editLoanSection,#toggle-installments{display:none}
+.loan-detail-page .installment-date{pointer-events:none;border:0;background:transparent;padding:0;width:auto;appearance:none;-webkit-appearance:none}
+.loan-detail-page .installment-date::-webkit-calendar-picker-indicator{display:none}
+.loan-detail-page .loan-detail-installments{min-width:0;width:100%;table-layout:fixed}
+.loan-detail-page .loan-detail-installments th,.loan-detail-page .loan-detail-installments td{padding-left:10px;padding-right:10px;overflow-wrap:anywhere}
+.loan-detail-page .loan-detail-installments th:nth-child(3),.loan-detail-page .loan-detail-installments td:nth-child(3){display:none}
+.loan-detail-page .loan-detail-installments .dp-trigger{pointer-events:none;border:0;background:transparent;padding:0;min-width:0;font:inherit}
+.loan-detail-page .loan-detail-installments .dp-trigger svg,.loan-detail-page .loan-detail-installments .dp-trigger::after{display:none}
+.loan-detail-page .loan-detail-section-actions,.loan-detail-page .loan-detail-section-actions .button{width:100%;justify-content:center;text-align:center}
+.loan-detail-page .loan-detail-section-actions .button{display:flex;align-items:center;min-height:46px}
+}
