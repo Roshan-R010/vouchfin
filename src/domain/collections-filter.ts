@@ -10,8 +10,14 @@ export function parseCollectionSections(only: string | null | undefined): Collec
 }
 
 type Section = { key: string; count: number; amount: number };
-/** Keep only the chosen sections; totals are recomputed from what is left. */
-export function filterCollectionSections<R extends { sections: Section[]; count: number; amount: number }>(report: R, keys: readonly string[]): R {
+type Leftover = { rows: { section: string; amount_paise: number }[]; count: number; amount: number };
+/** Keep only the chosen sections (and yet-to-collect rows); totals are recomputed from what is left. */
+export function filterCollectionSections<R extends { sections: Section[]; count: number; amount: number; yetToCollect?: Leftover }>(report: R, keys: readonly string[]): R {
   const sections = report.sections.filter(section => keys.includes(section.key));
-  return { ...report, sections, count: sections.reduce((n, s) => n + s.count, 0), amount: sections.reduce((n, s) => n + s.amount, 0) };
+  const filtered = { ...report, sections, count: sections.reduce((n, s) => n + s.count, 0), amount: sections.reduce((n, s) => n + s.amount, 0) };
+  if (report.yetToCollect) {
+    const rows = report.yetToCollect.rows.filter(row => keys.includes(row.section));
+    filtered.yetToCollect = { rows, count: rows.length, amount: rows.reduce((n, r) => n + r.amount_paise, 0) };
+  }
+  return filtered;
 }

@@ -116,7 +116,7 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
   assert.equal((html.match(/class="part-pay-icon"/g) || []).length, 0, 'earliest open installment is in part mode → no icon anywhere');
   assert.ok(html.includes('id="partPaymentMenuBtn"'), '⋯ menu offers Part payment…');
   assert.ok(html.includes('id="partPaymentPanel"'));
-k
+
   // #2 complete → green bar, icon moves to #3
   installments[1].paid_paise = 2000000;
   installments[1].part_payments.push({ id: 'r2', received_date: '2026-11-25', amount_paise: 1000000 });

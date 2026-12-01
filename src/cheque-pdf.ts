@@ -69,8 +69,8 @@ function buildPdf(pages:string[][]):Buffer{
   return Buffer.from(output,'ascii');
 }
 
-type ExpectedPdfRow={due_date:string;amount_paise:number;sequence_no:number;installment_count:number;borrower_name?:string|null;borrower_person_name?:string|null;organization_name?:string|null};
-type ExpectedPdfReport={date:string;endDate:string;count:number;amount:number;sections:{key?:string;label:string;rows:ExpectedPdfRow[];count:number;amount:number}[]};
+type ExpectedPdfRow={due_date:string;amount_paise:number;sequence_no:number;installment_count:number;part_paid_paise?:number|null;borrower_name?:string|null;borrower_person_name?:string|null;organization_name?:string|null};
+type ExpectedPdfReport={date:string;endDate:string;count:number;amount:number;sections:{key?:string;label:string;rows:ExpectedPdfRow[];count:number;amount:number}[];yetToCollect?:{rows:ExpectedPdfRow[];count:number;amount:number}};
 /** Expected collections by date: each day lists Solo/Joint, Ganesh, True Finance and a day total; then an overall block. */
 export function expectedCollectionsPdf(report:ExpectedPdfReport):Buffer{
   const pages:string[][]=[],add=(page:string[],font:'F1'|'F2',size:number,x:number,y:number,value:string)=>{
@@ -143,5 +143,24 @@ export function expectedCollectionsPdf(report:ExpectedPdfReport):Buffer{
     y-=22;
   }
   totalLine('Grand total',report.amount,12);
+  // part-paid on earlier dates and still short: shown for follow-up, never added to the totals above
+  const leftover=report.yetToCollect?.rows||[];
+  if(leftover.length){
+    const title='Yet to collect - not included in the total';
+    need(130);
+    y-=6;
+    dateBar(title);
+    for(const row of leftover){
+      need(90,()=>dateBar(title,true));
+      const name=String(row.borrower_name||row.organization_name||row.borrower_person_name||'Borrower').slice(0,40);
+      add(page,'F2',10,58,y,name);
+      add(page,'F1',9,58+Math.min(name.length*6,300)+8,y,`${row.sequence_no}|${row.installment_count}`);
+      add(page,'F1',10,438,y,formatInr(row.amount_paise));
+      add(page,'F1',8,58,y-12,`due ${shortDate(row.due_date)} | ${formatInr(Number(row.part_paid_paise||0))} paid`);
+      page.push('0.86 0.88 0.85 RG',`50 ${y-20} m 553 ${y-20} l S`,'0.10 0.13 0.11 rg');
+      y-=32;
+    }
+    totalLine('Total yet to collect',report.yetToCollect!.amount);
+  }
   return buildPdf(pages);
 }

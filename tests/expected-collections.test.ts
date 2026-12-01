@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/prisma-db.ts';
-import { uuid, now, createAccount, setInstallmentDecision } from '../src/service.prisma.ts';
+import { uuid, now, today, createAccount, setInstallmentDecision, savePartPayments } from '../src/service.prisma.ts';
 import { expectedCollections } from '../src/expected-collections.ts';
 
 // Everything below rolls back. Uses far-future dates and filters by the loans it creates.
@@ -52,6 +52,25 @@ test('expected collections: own cheques, Ganesh and True Finance sections with f
       for (const s of report.sections) assert.equal(s.amount, s.rows.reduce((n, r) => n + r.amount_paise, 0));
       assert.equal(report.amount, report.sections.reduce((n, s) => n + s.amount, 0));
       await assert.rejects(expectedCollections('2031-03-05', '2031-03-01'), /End date/);
+      assert.deepEqual(report.yetToCollect.rows, [], 'nothing part-paid yet');
+
+      // Part payment on Solo installment 1 (due 3 Mar): ₹40,000 of ₹1,00,000
+      const [soloFirst] = await all(db, 'SELECT id FROM installments WHERE account_id=? ORDER BY sequence_no', solo.id);
+      await savePartPayments(soloFirst.id, [{ receivedDate: today(), amount: '40000' }], actor);
+      const inRange = await expectedCollections(first, '2031-03-05');
+      const partRow = inRange.sections[0].rows.find(r => r.account_id === solo.id && r.sequence_no === 1)!;
+      assert.equal(partRow.amount_paise, 6000000, 'date in range → remaining amount, counted in the total');
+      assert.equal(partRow.part_paid_paise, 4000000);
+      assert.equal(inRange.amount, inRange.sections.reduce((n, s) => n + s.amount, 0));
+      assert.deepEqual(inRange.yetToCollect.rows, [], 'in range, so not repeated below');
+
+      // Range after its date → listed under Yet to collect, not in the total
+      const later = await expectedCollections('2031-03-04', '2031-03-05');
+      assert.equal(later.sections[0].rows.some(r => r.account_id === solo.id && r.sequence_no === 1), false);
+      const left = later.yetToCollect.rows.filter(r => r.account_id === solo.id);
+      assert.deepEqual(left.map(r => [r.sequence_no, r.due_date, r.amount_paise, r.section]), [[1, first, 6000000, 'self']]);
+      assert.equal(later.amount, later.sections.reduce((n, s) => n + s.amount, 0), 'yet to collect not in the total');
+      assert.equal((await expectedCollections('2031-03-04', '2031-03-05', 'ganesh')).yetToCollect.rows.some(r => r.account_id === solo.id), false, 'type filter applies');
 
       throw new Error('ROLLBACK_CHECK');
     }, 60000);

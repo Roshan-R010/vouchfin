@@ -45,6 +45,17 @@ test('expected collections PDF groups by date, then Solo/Joint, Ganesh, True Fin
   assert.match(pdf, /Grand total/);
   assert.match(pdf, /\(INR 80,000\.00\) Tj/);
   assert.doesNotMatch(pdf, /Phone/);
+  assert.doesNotMatch(pdf, /Yet to collect/, 'no block when nothing is left over');
+
+  // Part-paid earlier and still short: listed after the grand total, not added to it
+  const withLeftover = expectedCollectionsPdf({ date: '2026-12-01', endDate: '2026-12-07', count: 1, amount: 2000000,
+    sections: [{ key: 'self', label: 'Solo / Joint', rows: [ownRow], count: 1, amount: 2000000 }],
+    yetToCollect: { rows: [{ ...ownRow, sequence_no: 2, due_date: '2026-11-20', amount_paise: 1200000, part_paid_paise: 800000, section: 'self' }], count: 1, amount: 1200000 } }).toString('ascii');
+  const from = (text: string) => { const i = withLeftover.indexOf(text); assert.ok(i >= 0, text); return i; };
+  assert.ok(from('Grand total') < from('Yet to collect - not included in the total'));
+  assert.ok(from('Yet to collect - not included in the total') < from('(INR 12,000.00) Tj'));
+  assert.match(withLeftover, /due 20 NOV 26 \| INR 8,000\.00 paid/);
+  assert.match(withLeftover, /\(INR 20,000\.00\) Tj/, 'grand total unchanged');
   assert.match(expectedCollectionsPdf({ date: '2026-12-01', endDate: '2026-12-01', count: 0, amount: 0, sections: [] }).toString('ascii'), /Nothing due in these dates/);
 });
 
@@ -171,7 +182,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
         { key: 'self', label: 'Solo / Joint', rows: [own], count: 1, amount: 2000000 },
         { key: 'ganesh', label: 'Ganesh', rows: [through], count: 1, amount: 5000000 },
         { key: 'trueFinance', label: 'True Finance', rows: [pool], count: 1, amount: 1000000 }
-      ] };
+      ], yetToCollect: { rows: [{ ...own, sequence_no: 2, due_date: '2026-10-06', amount_paise: 1200000, part_paid_paise: 800000, section: 'self' }], count: 1, amount: 1200000 } };
     }
     else if (path.startsWith('/api/cheques?')) {
       const params = new URL(path, 'http://localhost').searchParams;
@@ -315,6 +326,9 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   assert.ok(!page.slice(at('<h1>My collections</h1>')).includes('Phone number'), 'no phone column');
   assert.ok(at('<h2>Overall</h2>') > at('Pool Borrower'));
   assert.ok(page.includes('Total · 3 payments'));
+  assert.ok(at('<h2>Yet to collect</h2>') > at('Total · 3 payments'), 'yet to collect comes after the overall total');
+  assert.ok(page.includes('Not included in the total'));
+  assert.ok(page.slice(at('<h2>Yet to collect</h2>')).includes('₹12,000'));
   context.location.hash = '#/cheques/today?tab=collections&date=2026-11-05&to=2026-11-11';
   await runInNewContext('route()', context);
   assert.ok(requests.includes('/api/cheques/expected?date=2026-11-05&to=2026-11-11'));

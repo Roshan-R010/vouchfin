@@ -37,6 +37,8 @@ html,body{overflow-x:clip}
 .collection-filter-option:hover{color:var(--tc-ink);border-color:var(--tc-secondary)}
 .collection-filter-option.is-active{background:var(--tc-blue);border-color:var(--tc-blue);color:#fff}
 .collection-filter-option[aria-disabled="true"]{cursor:default}
+.collection-part-paid{color:var(--tc-secondary);font-size:11px;font-weight:600}
+.collection-yet{border-style:dashed}
 .today-range-form{position:relative;display:flex;align-items:end;flex-wrap:wrap;gap:8px}
 .today-range-date{display:flex;flex-direction:column;gap:4px;color:var(--tc-secondary);font-size:11px;font-weight:650}
 .today-date-trigger{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:142px;min-height:38px;padding:8px 12px;border:1px solid var(--tc-line);border-radius:6px;background:var(--tc-surface);color:var(--tc-ink);font-family:var(--tc-font);font-size:12px;font-weight:650;text-align:left;cursor:pointer}
