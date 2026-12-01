@@ -321,6 +321,18 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   assert.ok(app.innerHTML.includes('/api/cheques/expected.pdf?date=2026-11-05&to=2026-11-11'));
   assert.ok(app.innerHTML.includes('&amp;tab=collections') || app.innerHTML.includes('&tab=collections'), 'range links stay on the tab');
 
+  // 7c. Loan-type filter: all three on by default; choosing some filters the page request and the PDF
+  assert.ok(app.innerHTML.includes('class="collection-filter-option is-active" data-section="trueFinance"'), 'all on by default');
+  context.location.hash = '#/cheques/today?tab=collections&date=2026-11-05&to=2026-11-11&only=self,ganesh';
+  await runInNewContext('route()', context);
+  assert.ok(requests.includes('/api/cheques/expected?date=2026-11-05&to=2026-11-11&only=self%2Cganesh'));
+  assert.ok(app.innerHTML.includes('/api/cheques/expected.pdf?date=2026-11-05&amp;to=2026-11-11&amp;only=self%2Cganesh') || app.innerHTML.includes('/api/cheques/expected.pdf?date=2026-11-05&to=2026-11-11&only=self%2Cganesh'), 'PDF follows the filter');
+  assert.ok(app.innerHTML.includes('class="collection-filter-option" data-section="trueFinance"'), 'True Finance off');
+  assert.ok(app.innerHTML.includes('only=self%2Cganesh%2CtrueFinance') === false, 'turning True Finance back on means all → no only param');
+  context.location.hash = '#/cheques/today?tab=collections&date=2026-11-05&to=2026-11-11&only=ganesh';
+  await runInNewContext('route()', context);
+  assert.ok(app.innerHTML.includes('data-section="ganesh" aria-pressed="true" aria-disabled="true"'), 'last chosen type cannot be switched off');
+
   // 8. Yesterday's cheques has Passed and Bounced buttons
   context.location.hash = '#/cheques/yesterday';
   await runInNewContext('route()', context);

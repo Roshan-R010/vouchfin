@@ -1,6 +1,7 @@
 import { db, all } from './prisma-db.ts';
 import { today, shiftDate, date, fail } from './service.prisma.ts';
 import { externalManagerRules } from './external-managers.ts';
+import { parseCollectionSections, filterCollectionSections } from './domain/collections-filter.ts';
 
 const PAID = `COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0)`;
 const CANCELLED = `EXISTS(SELECT 1 FROM installment_decisions d WHERE d.installment_id=i.id AND d.decision='CANCELLED')`;
@@ -23,7 +24,7 @@ const section = (key: ExpectedSection['key'], label: string, rows: ExpectedRow[]
   ({ key, label, rows, count: rows.length, amount: rows.reduce((total, row) => total + row.amount_paise, 0) });
 
 /** Everything due to come in between two dates: Solo/Joint cheques, then Through loans per manager. Full amounts. */
-export async function expectedCollections(from?: string, to?: string): Promise<ExpectedReport> {
+export async function expectedCollections(from?: string, to?: string, only?: string | null): Promise<ExpectedReport> {
   const start = date(from || today());
   const end = date(to || shiftDate(start, 6));
   if (end < start) fail('End date must be on or after start date.');
@@ -51,5 +52,5 @@ export async function expectedCollections(from?: string, to?: string): Promise<E
     section('ganesh', names.get(ganesh.id) || 'Ganesh', through.filter(row => row.manager_id === ganesh.id)),
     section('trueFinance', names.get(trueFinance.id) || 'True Finance', through.filter(row => row.manager_id === trueFinance.id))
   ];
-  return { date: start, endDate: end, sections, count: sections.reduce((n, s) => n + s.count, 0), amount: sections.reduce((n, s) => n + s.amount, 0) };
+  return filterCollectionSections({ date: start, endDate: end, sections, count: 0, amount: 0 }, parseCollectionSections(only));
 }

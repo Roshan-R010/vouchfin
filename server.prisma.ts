@@ -323,9 +323,9 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="cheques-to-deposit-${report.date}${report.endDate!==report.date?'-to-'+report.endDate:''}.pdf"`,'cache-control':'no-store'});
     res.end(chequeDepositPdf(report));return;
   }
-  if(req.method==='GET'&&path==='/api/cheques/expected')return respond(res,200,await cachedQuery(`cheques-expected:${url.searchParams.get('date')||''}:${url.searchParams.get('to')||''}`,()=>expectedCollections(url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined)));
+  if(req.method==='GET'&&path==='/api/cheques/expected')return respond(res,200,await cachedQuery(`cheques-expected:${url.searchParams.get('date')||''}:${url.searchParams.get('to')||''}:${url.searchParams.get('only')||''}`,()=>expectedCollections(url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined,url.searchParams.get('only'))));
   if(req.method==='GET'&&path==='/api/cheques/expected.pdf'){
-    const report=await expectedCollections(url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined);
+    const report=await expectedCollections(url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined,url.searchParams.get('only'));
     res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="expected-collections-${report.date}-to-${report.endDate}.pdf"`,'cache-control':'no-store'});
     res.end(expectedCollectionsPdf(report));return;
   }

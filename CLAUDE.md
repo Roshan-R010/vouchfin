@@ -162,7 +162,7 @@ Add Loan asks where Ayyappan paid from (`MANAGED` cash for lending / `OUTSIDE` p
 
 Saving a self-managed loan's schedule auto-creates one `PENDING` cheque per installment (the borrower's post-dated cheque, not proof of deposit).
 - **Cheque Schedule** (`#/cheques/today`): read-only deposit worklist, date-range picker, PDF.
-  - **My collections** tab (`#/cheques/today?tab=collections`, `src/expected-collections.ts`): everything due in a date range (default today + 6), grouped by date. Each day lists Solo / Joint cheques, then Through Ganesh, then Through True Finance installments (split by manager ID), each with a subtotal, then the day's total. An Overall block at the end gives section totals and the grand total. No phone column; rows read "AB Traders 3|5" (installment 3 of 5, muted). Through rows show the remaining amount and skip Cancelled or fully paid installments. All amounts are full installment amounts. PDF: `/api/cheques/expected.pdf`.
+  - **My collections** tab (`#/cheques/today?tab=collections`, `src/expected-collections.ts`): everything due in a date range (default today + 6), grouped by date. Each day lists Solo / Joint cheques, then Through Ganesh, then Through True Finance installments (split by manager ID), each with a subtotal, then the day's total. An Overall block at the end gives section totals and the grand total. No phone column; rows read "AB Traders 3|5" (installment 3 of 5, muted). Through rows show the remaining amount and skip Cancelled or fully paid installments. All amounts are full installment amounts. PDF: `/api/cheques/expected.pdf`. A **Show** filter at the top (Solo / Joint · Ganesh · True Finance, all on by default, at least one stays on) narrows both the page and the PDF via `only=self,ganesh,trueFinance` (`src/domain/collections-filter.ts`); omitted or unrecognised means all.
 - **Yesterday's Cheques** (`#/cheques/yesterday`): confirm the bank result.
   - **Passed** → confirmed receipt, balance reduced.
   - **Bounced** → balance stays open, a `bounce_reminders` row and a bell `notification` are created.
@@ -222,7 +222,7 @@ All writes need `x-csrf-token` and an `idempotency-key` UUID. Permission per rou
 | GET | `/api/accounts/:id/schedule.pdf` | Borrower schedule PDF (self-managed only) |
 | POST | `/api/installments/:id/date` · `/api/installments/:id/decision` | Move due date · External PASSED/CANCELLED/OPEN |
 | GET · GET | `/api/cheques?view=` · `/api/cheques/today.pdf` | Worklists · deposit PDF |
-| GET · GET | `/api/cheques/expected?date=&to=` · `/api/cheques/expected.pdf` | My collections (own cheques + Through installments) · PDF |
+| GET · GET | `/api/cheques/expected?date=&to=&only=` · `/api/cheques/expected.pdf` | My collections (own cheques + Through installments) · PDF |
 | POST | `/api/installments/:id/part-payments` | Save an installment's part payments (whole list) |
 | POST | `/api/cheques/:id/result` · `/api/cheques/:id/reset` | Passed / Bounced · undo a result (`edit_finalized_records`) |
 | POST · POST | `/api/accounts/:id/receipts` · `/api/receipts/:id/reverse` | Payment · reversal |
