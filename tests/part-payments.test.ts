@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/prisma-db.ts';
-import { uuid, now, today, shiftDate, createAccount, getAccount, savePartPayments, confirmChequeResult, resetChequeResult, setInstallmentDate, setInstallmentDecision, reverseReceipt } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, accountView, recordReceipt, chequeList, savePartPayments, confirmChequeResult, resetChequeResult, setInstallmentDate, setInstallmentDecision, reverseReceipt } from '../src/service.prisma.ts';
 
 // Requires migration 20261201_cheque_set_aside. Everything below rolls back.
 // Reuses the real owner party when one exists (parties_single_owner).
@@ -62,9 +62,18 @@ test('part payments: set aside the cheque, edit, limits, leave part mode', async
       assert.equal((await one(db, 'SELECT scheduled_date FROM cheques WHERE id=?', c1.id)).scheduled_date, tomorrow);
 
       // Loan page shows the part payments
-      const detail = await getAccount(loan.id);
+      const detail = await accountView(loan.id);
       assert.equal(detail.installments.find((i: any) => i.id === inst1).part_payments.length, 2);
       assert.deepEqual(detail.installments.find((i: any) => i.id === inst2).part_payments, []);
+
+      // Set-aside cheque is not listed as a result on the day it was due
+      await run(db, 'UPDATE installments SET due_date=? WHERE id=?', shiftDate(day, -1), inst1);
+      await run(db, 'UPDATE cheques SET scheduled_date=? WHERE id=?', shiftDate(day, -1), c1.id);
+      const yesterdayRows = (await chequeList('yesterday', shiftDate(day, -1))).rows;
+      assert.equal(yesterdayRows.some((r: any) => r.id === c1.id), false, 'set-aside cheque not shown as a result');
+
+      // A normal payment can't be recorded on an installment in part mode
+      await assert.rejects(recordReceipt({ amount: '100', method: 'CASH', installmentId: inst1, receivedDate: day, reference: '' }, loan.id, actor), /part payments/);
 
       // Remove all → cheque back to pending
       saved = await savePartPayments(inst1, [], actor);
@@ -82,7 +91,7 @@ test('part payments: set aside the cheque, edit, limits, leave part mode', async
       await assert.rejects(savePartPayments(inst2, [{ receivedDate: day, amount: '100' }], actor), /Undo the cheque result first/);
 
       // Through loans: cancelled refused, open installment works without a cheque
-      const through = await createAccount({ type: 'EXTERNAL', managerId: manager, face: '100000', rate: '10', agreementDate: day, basis: 'FACE_SHARE', partners: [], schedule: { mode: 'COUNT', count: 2, firstDate: day, intervalDays: 7 } }, actor);
+      const through = await createAccount({ type: 'EXTERNAL', arrangement: 'OWN_STAKE_EXTERNALLY_MANAGED', managerId: manager, face: '100000', rate: '10', agreementDate: day, basis: 'FACE_SHARE', partners: [], schedule: { mode: 'COUNT', count: 2, firstDate: day, intervalDays: 7 } }, actor);
       const [t1, t2] = await all(db, 'SELECT id FROM installments WHERE account_id=? ORDER BY sequence_no', through.id);
       await setInstallmentDecision(t1.id, 'CANCELLED', actor);
       await assert.rejects(savePartPayments(t1.id, [{ receivedDate: day, amount: '100' }], actor), /cancelled/);

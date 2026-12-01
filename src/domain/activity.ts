@@ -12,6 +12,7 @@ const TITLES: Record<string, string> = {
   'receipt.recorded': 'Payment received', 'receipt.reversed': 'Payment reversed',
   'cheque.passed_confirmed': 'Cheque passed', 'cheque.bounced_confirmed': 'Cheque bounced', 'cheque.result_undone': 'Cheque result undone',
   'installment.date_changed': 'Installment date moved', 'installment.cancelled': 'Installment cancelled', 'installment.cancel_undone': 'Installment cancel undone',
+  'installment.part_payments_saved': 'Part payments updated',
   'document.created': 'Document uploaded', 'document.deleted': 'Document deleted',
   'bounce_reminder.collected': 'Bounced cheque marked collected', 'distribution.recorded': 'Partner payout',
   'user.created': 'Account set up', 'user.invited': 'Employee added', 'user.role_changed': 'Role changed',
@@ -49,7 +50,7 @@ export function activityEvents(rows: any[]): ActivityEvent[] {
       let note = '';
       if (key === 'receipt.reversed') note = detail;
       else if (key === 'account.status_changed') note = detail.toLowerCase();
-      else if (key === 'installment.date_changed') note = detail;
+      else if (key === 'installment.date_changed' || key === 'installment.part_payments_saved') note = detail;
       else if (r.entity === 'user') note = emailIn(detail);
       const loanEvent = !['party', 'user'].includes(r.entity);
       return {

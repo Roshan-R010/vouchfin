@@ -93,3 +93,10 @@ test('removal events are not themselves marked as removed', () => {
   ]);
   assert.deepEqual(events.map(e => e.deleted), [false, false]);
 });
+
+test('part payment saves read as "Part payments updated" and are not money rows', () => {
+  const [event] = activityEvents([{ entity: 'installment', action: 'part_payments_saved', detail: '2 part payments', created_at: '2026-12-01T05:00:00.000Z', found: true, username: 'ayyappan' }]);
+  assert.equal(event.title, 'Part payments updated');
+  assert.equal(event.isMoney, false);
+  assert.equal(event.note, '2 part payments');
+});

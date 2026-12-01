@@ -391,7 +391,7 @@ export async function recordReceipt(data:any,accountId:string,actor:string) {
   const amount=money(data.amount);if(amount<=0n)fail('Receipt must be positive.');
   const installmentId=data.installmentId||null;
   if(account.type!=='EXTERNAL'&&!installmentId)fail('Choose the installment paid.');
-  if(installmentId){const i=await one(db,'SELECT * FROM installments WHERE id=? AND account_id=?',installmentId,accountId);if(!i)fail('Invalid installment.');const applied=(await one(db,`SELECT COALESCE(SUM(CASE WHEN reversal_of IS NULL THEN amount_paise ELSE -amount_paise END),0) total FROM receipts WHERE installment_id=?`,installmentId)).total;if(amount>BigInt(i.amount_paise-applied))fail('Receipt exceeds the remaining installment amount.');}
+  if(installmentId){const i=await one(db,'SELECT * FROM installments WHERE id=? AND account_id=?',installmentId,accountId);if(!i)fail('Invalid installment.');const applied=(await one(db,`SELECT COALESCE(SUM(CASE WHEN reversal_of IS NULL THEN amount_paise ELSE -amount_paise END),0) total FROM receipts WHERE installment_id=?`,installmentId)).total;if(amount>BigInt(i.amount_paise-applied))fail('Receipt exceeds the remaining installment amount.');if(data.method!=='PART'&&await one(db,`SELECT id FROM receipts WHERE installment_id=? AND ${ACTIVE_PART} LIMIT 1`,installmentId))fail('This installment is being paid in parts. Add the payment in its part payments panel.',409);}
   const collected=(await one(db,`SELECT COALESCE(SUM(CASE WHEN reversal_of IS NULL THEN amount_paise ELSE -amount_paise END),0) total FROM receipts WHERE account_id=?`,accountId)).total;
   if(amount>BigInt(account.face_paise-collected))fail('Receipt exceeds outstanding face value.');
   const id=uuid();await run(db,'INSERT INTO receipts VALUES (?,?,?,?,?,?,?,?,?,?,?)',id,accountId,installmentId,account.type==='EXTERNAL'?'EXTERNAL_MANAGER':'BORROWER',str(data.method,'a payment method',30),num(amount),date(data.receivedDate),optional(data.reference,120),'CONFIRMED',null,now());await postReceiptCash(id,actor,account.type==='EXTERNAL'?data.cashDestination||'MANAGED':'MANAGED');await audit(actor,'receipt',id,'recorded',`${num(amount)} paise`);return {id};
@@ -436,8 +436,10 @@ export async function savePartPayments(installmentId:string,rows:PartPaymentRow[
     if(await one(db,`SELECT id FROM receipts WHERE installment_id=? AND method<>'PART' AND reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=receipts.id) LIMIT 1`,installmentId))
       fail('This installment already has a payment recorded another way.');
     const existing=await partPayments(installmentId),current=today();
+    const seen=new Set<string>();
     const parsed=rows.map(row=>{
       if(row.id&&!existing.some(p=>p.id===row.id))fail('Part payment not found.');
+      if(row.id){if(seen.has(row.id))fail('A part payment is listed twice.');seen.add(row.id);}
       const receivedDate=date(row.receivedDate);
       if(receivedDate>current)fail('A part payment cannot be dated in the future.');
       const paise=money(row.amount);if(paise<=0n)fail('Each part payment must be more than zero.');
@@ -450,7 +452,7 @@ export async function savePartPayments(installmentId:string,rows:PartPaymentRow[
     for(const p of existing)if(!kept.has(p.id))await reverseReceipt(p.id,{reason:'Part payment changed'},actor);
     for(const r of parsed)if(!r.id||!kept.has(r.id))await recordReceipt({amount:`${r.paise/100n}.${String(r.paise%100n).padStart(2,'0')}`,method:'PART',installmentId,receivedDate:r.receivedDate,reference:''},i.account_id,actor);
     await syncPartMode(installmentId);
-    await audit(actor,'installment',installmentId,'part_payments_saved',`${parsed.length} payments; ${total} paise`);
+    await audit(actor,'installment',installmentId,'part_payments_saved',`${parsed.length} part payments`);
     const part_payments=await partPayments(installmentId);
     return {installmentId,paid_paise:part_payments.reduce((n,p)=>n+p.amount_paise,0),part_payments};
   });
@@ -552,7 +554,7 @@ export async function chequeList(view:string,selectedDate?:string,endDate?:strin
   if(view==='today'&&selectedEnd<selected)fail('End date must be on or after start date.');
   const filters:Record<string,{where:string;params:string[]}>={
     today:{where:"scheduled_date>=? AND scheduled_date<=? AND status='PENDING' AND paid_paise<installment_amount",params:[selected,selectedEnd]},
-    yesterday:{where:"scheduled_date=? AND (status='PASSED' OR paid_paise<installment_amount)",params:[selected]},
+    yesterday:{where:"scheduled_date=? AND status<>'SET_ASIDE' AND (status='PASSED' OR paid_paise<installment_amount)",params:[selected]},
     older:{where:"scheduled_date<? AND status='PENDING' AND paid_paise<installment_amount",params:[selected]},
     followup:{where:"(status='BOUNCED' OR (status='PENDING' AND scheduled_date<?)) AND paid_paise<installment_amount",params:[yesterday]},
     upcoming:{where:"scheduled_date>? AND scheduled_date<=? AND status='PENDING' AND paid_paise<installment_amount",params:[current,weekEnd]}
@@ -616,6 +618,7 @@ export async function confirmChequeResult(id:string,result:string,actor:string) 
     COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise
     FROM cheques c JOIN accounts a ON a.id=c.account_id JOIN installments i ON i.id=c.installment_id WHERE c.id=?`,id);
   if(!cheque||!['SOLO_SELF_MANAGED','JOINT_SELF_MANAGED'].includes(cheque.type)||cheque.account_status!=='ACTIVE')fail('Cheque not found.',404);
+  if(cheque.status==='SET_ASIDE')fail('This installment is being paid in parts. Use its part payments panel.',409);
   if(cheque.status!=='PENDING')fail('This cheque already has a confirmed result.',409);
   const remaining=cheque.installment_amount-cheque.paid_paise;
   let receiptId:string|null=null;
