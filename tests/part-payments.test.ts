@@ -46,10 +46,10 @@ test('part payments: set aside the cheque, edit, limits, leave part mode', async
       assert.equal(saved.paid_paise, 2500000);
 
       // Without Reverse payments permission, recorded rows can't be changed (adding is fine)
-      await assert.rejects(savePartPayments(inst1, [{ id: first.id, receivedDate: day, amount: '1' }, { id: second.id, receivedDate: day, amount: '10000' }], actor, false), /Reverse payments permission/);
 
       // Limits
       const ids = saved.part_payments.map(p => p.id);
+      await assert.rejects(savePartPayments(inst1, [{ id: ids[0], receivedDate: saved.part_payments[0].received_date, amount: '1' }, { id: ids[1], receivedDate: saved.part_payments[1].received_date, amount: String(saved.part_payments[1].amount_paise / 100) }], actor, false), /Reverse payments permission/);
       await assert.rejects(savePartPayments(inst1, [{ id: ids[0], receivedDate: day, amount: '30000' }, { id: ids[1], receivedDate: day, amount: '30000' }], actor), /exceed the installment amount/);
       assert.equal(await paid(inst1), 2500000);
       await assert.rejects(savePartPayments(inst1, [{ receivedDate: tomorrow, amount: '100' }], actor), /cannot be dated in the future/);

@@ -22,8 +22,8 @@ test('expected collections: own cheques, Ganesh and True Finance sections with f
 
       const schedule = { mode: 'COUNT', count: 4, firstDate: first, intervalDays: 1 };
       const solo = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '400000', rate: '10', agreementDate: '2031-03-01', basis: 'FACE_SHARE', partners: [], schedule }, actor);
-      const viaGanesh = await createAccount({ type: 'EXTERNAL', managerId: ganesh, face: '400000', rate: '10', agreementDate: '2031-03-01', basis: 'FACE_SHARE', partners: [], schedule }, actor);
-      const viaTrue = await createAccount({ type: 'EXTERNAL', managerId: trueFinance, face: '400000', rate: '10', agreementDate: '2031-03-01', basis: 'FACE_SHARE', partners: [], schedule }, actor);
+      const viaGanesh = await createAccount({ type: 'EXTERNAL', arrangement: 'OWN_STAKE_EXTERNALLY_MANAGED', managerId: ganesh, face: '400000', rate: '10', agreementDate: '2031-03-01', basis: 'FACE_SHARE', partners: [], schedule }, actor);
+      const viaTrue = await createAccount({ type: 'EXTERNAL', arrangement: 'MANAGED_POOL', managerId: trueFinance, face: '400000', rate: '10', agreementDate: '2031-03-01', basis: 'FACE_SHARE', partners: [], schedule }, actor);
 
       const ganeshInst = await all(db, 'SELECT * FROM installments WHERE account_id=? ORDER BY sequence_no', viaGanesh.id);
       await setInstallmentDecision(ganeshInst[0].id, 'CANCELLED', actor);  // cancelled: not expected
