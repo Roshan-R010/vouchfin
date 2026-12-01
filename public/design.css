@@ -1641,6 +1641,7 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .part-panel-total{margin:12px 0 0;font-weight:700}
 .part-panel-total.over{color:#9c3c30}
 .part-panel-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+@media(max-width:760px){.part-pay-icon{font-size:28px;padding:4px 6px}.part-panel-table input{font-size:16px}.part-panel-actions .button{flex:1}}
 .loan-detail-documents #documentsBody{padding:0 22px 20px}
 .doc-uploader{margin-bottom:20px}
 .doc-uploader-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
@@ -1809,7 +1810,7 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .loans-page.loan-list-view #loanRows td:nth-child(4){display:block;grid-column:2;grid-row:2;text-align:right}
 .loans-page.loan-list-view #loanRows td:nth-child(5),.loans-page.loan-list-view #loanRows td:nth-child(6),.loans-page.loan-list-view #loanRows td:last-child{display:none}
 
-.loan-detail-page .loan-detail-actions,.loan-detail-page .loan-detail-result-actions,.loan-detail-page .installment-decision,.loan-detail-page .part-pay-icon,
+.loan-detail-page .loan-detail-actions,.loan-detail-page .loan-detail-result-actions,.loan-detail-page .installment-decision,
 .loan-detail-page section:has(#allocation),.loan-detail-page .external-return,.loan-detail-page .loan-detail-information,
 .loan-detail-page .loan-detail-documents,#editLoanSection,#toggle-installments{display:none}
 .loan-detail-page .installment-date{pointer-events:none;border:0;background:transparent;padding:0;width:auto;appearance:none;-webkit-appearance:none}
