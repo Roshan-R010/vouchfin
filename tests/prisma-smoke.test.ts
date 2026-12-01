@@ -76,7 +76,7 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
       assert.match(pdf,/Cheques to Deposit/);
       assert.match(pdf,/Solo Business/);
       assert.match(pdf,/Linked Organisation/);
-      assert.match(pdf,/9876543210/);
+      assert.doesNotMatch(pdf,/9876543210/);
       assert.ok(pdf.includes(formatInr(todayList.amount)));
       assert.ok(pdf.includes('/MediaBox [0 0 595 842]'));
       const before=(await accountView(joint.id)).collected_paise;

@@ -2,14 +2,15 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './src/prisma-db.ts';
-import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, businessDashboard, personalDashboard, chequeList, confirmChequeResult, resetChequeResult, setInstallmentDate, setInstallmentDecision, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployee } from './src/service.prisma.ts';
+import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, reverseReceipt, savePartPayments, businessDashboard, personalDashboard, chequeList, confirmChequeResult, resetChequeResult, setInstallmentDate, setInstallmentDecision, getBounceReminders, collectBounceReminder, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployee } from './src/service.prisma.ts';
 import { verifyGoogleIdToken } from './src/auth/google.ts';
 import { requiredPermission, isAuthorized } from './src/auth/permissions.ts';
 import { getOwnerPartyId } from './src/owner-party.ts';
 import { makePdf } from './src/pdf.ts';
 import { isAdminOrOwner } from './src/auth/roles.ts';
 import { PERMISSION_GROUPS } from './src/auth/permissions.ts';
-import { chequeDepositPdf } from './src/cheque-pdf.ts';
+import { chequeDepositPdf, expectedCollectionsPdf } from './src/cheque-pdf.ts';
+import { expectedCollections } from './src/expected-collections.ts';
 import { loanListPdf } from './src/loan-list-pdf.ts';
 import { repaymentSchedulePdf } from './src/schedule-pdf.ts';
 import { externalManagerRules } from './src/external-managers.ts';
@@ -322,10 +323,18 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="cheques-to-deposit-${report.date}${report.endDate!==report.date?'-to-'+report.endDate:''}.pdf"`,'cache-control':'no-store'});
     res.end(chequeDepositPdf(report));return;
   }
+  if(req.method==='GET'&&path==='/api/cheques/expected')return respond(res,200,await cachedQuery(`cheques-expected:${url.searchParams.get('date')||''}:${url.searchParams.get('to')||''}`,()=>expectedCollections(url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined)));
+  if(req.method==='GET'&&path==='/api/cheques/expected.pdf'){
+    const report=await expectedCollections(url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined);
+    res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="expected-collections-${report.date}-to-${report.endDate}.pdf"`,'cache-control':'no-store'});
+    res.end(expectedCollectionsPdf(report));return;
+  }
   const installmentDate=path.match(/^\/api\/installments\/([a-f0-9-]+)\/date$/);
   if(req.method==='POST'&&installmentDate){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await setInstallmentDate(installmentDate[1],data.dueDate,actor);invalidateCache();return result;}));}
   const installmentDecision=path.match(/^\/api\/installments\/([a-f0-9-]+)\/decision$/);
   if(req.method==='POST'&&installmentDecision){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await setInstallmentDecision(installmentDecision[1],data.decision,actor);invalidateCache();return result;}));}
+  const partPaymentsRoute=path.match(/^\/api\/installments\/([a-f0-9-]+)\/part-payments$/);
+  if(req.method==='POST'&&partPaymentsRoute){const data=await readBody(req);const canReverse=isAdminOrOwner(user.role)||user.allowed_actions.includes('reverse_receipt');return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await savePartPayments(partPaymentsRoute[1],Array.isArray(data.rows)?data.rows:[],actor,canReverse);invalidateCache();return result;}));}
   const chequeReset=path.match(/^\/api\/cheques\/([a-f0-9-]+)\/reset$/);
   if(req.method==='POST'&&chequeReset)return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await resetChequeResult(chequeReset[1],actor);invalidateCache();return result;}));
   const chequeResult=path.match(/^\/api\/cheques\/([a-f0-9-]+)\/result$/);

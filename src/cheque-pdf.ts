@@ -14,7 +14,6 @@ export function chequeDepositPdf(report:DepositReport):Buffer{
     add(commands,'F1',10,42,752,`${report.count} scheduled cheque${report.count===1?'':'s'}  |  Deposit status not recorded`);
     commands.push('0.92 0.93 0.91 rg','42 709 511 27 re f','0.10 0.13 0.11 rg');
     add(commands,'F2',10,50,718,'Borrower / Organisation');
-    add(commands,'F2',10,300,718,'Phone Number');
     add(commands,'F2',10,424,718,'Cheque Amount');
     add(commands,'F1',9,42,36,`Page ${pageNo}`);
     pages.push(commands);
@@ -36,8 +35,7 @@ export function chequeDepositPdf(report:DepositReport):Buffer{
     for(const row of rows){
       if(y<100){page=startPage(pages.length+1);y=689;dateHeading(date,rows,true);}
       const displayName=row.borrower_name||row.organization_name||row.borrower_person_name||'Borrower';
-      add(page,'F2',10,50,y,String(displayName).slice(0,32));
-      add(page,'F1',10,300,y,String(row.borrower_phone||'-').slice(0,20));
+      add(page,'F2',10,50,y,String(displayName).slice(0,52));
       add(page,'F1',10,424,y,formatInr(row.amount_paise));
       page.push('0.86 0.88 0.85 RG',`42 ${y-8} m 553 ${y-8} l S`,'0.10 0.13 0.11 rg');
       y-=26;
@@ -47,6 +45,11 @@ export function chequeDepositPdf(report:DepositReport):Buffer{
   page.push('0.93 0.94 0.91 rg',`42 ${y-20} 511 33 re f`,'0.10 0.13 0.11 rg');
   add(page,'F2',11,50,y-8,'Grand total');
   add(page,'F2',11,424,y-8,formatInr(report.amount));
+  return buildPdf(pages);
+}
+
+/** Writes A4 pages of content-stream commands (fonts F1 regular, F2 bold) into a PDF file. */
+function buildPdf(pages:string[][]):Buffer{
   const objects:string[]=[''],addObject=(value:string)=>{objects.push(value);return objects.length-1;};
   const catalog=addObject(''),root=addObject('');
   const regular=addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
@@ -64,4 +67,81 @@ export function chequeDepositPdf(report:DepositReport):Buffer{
   for(let i=1;i<objects.length;i++)output+=`${String(offsets[i]).padStart(10,'0')} 00000 n \n`;
   output+=`trailer\n<< /Size ${objects.length} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF`;
   return Buffer.from(output,'ascii');
+}
+
+type ExpectedPdfRow={due_date:string;amount_paise:number;sequence_no:number;installment_count:number;borrower_name?:string|null;borrower_person_name?:string|null;organization_name?:string|null};
+type ExpectedPdfReport={date:string;endDate:string;count:number;amount:number;sections:{key?:string;label:string;rows:ExpectedPdfRow[];count:number;amount:number}[]};
+/** Expected collections by date: each day lists Solo/Joint, Ganesh, True Finance and a day total; then an overall block. */
+export function expectedCollectionsPdf(report:ExpectedPdfReport):Buffer{
+  const pages:string[][]=[],add=(page:string[],font:'F1'|'F2',size:number,x:number,y:number,value:string)=>{
+    page.push('BT',`/${font} ${size} Tf`,`${x} ${y} Td`,`(${safe(value)}) Tj`,'ET');
+  };
+  const sum=(rows:{amount_paise:number}[])=>rows.reduce((total,row)=>total+row.amount_paise,0);
+  const startPage=(pageNo:number)=>{
+    const commands:string[]=['0.10 0.13 0.11 rg'];
+    add(commands,'F2',19,42,790,'Expected Collections');
+    add(commands,'F1',10,42,768,`Dates: ${shortDate(report.date)}${report.endDate!==report.date?' to '+shortDate(report.endDate):''}`);
+    add(commands,'F1',10,42,752,`${report.count} expected payment${report.count===1?'':'s'}  |  Total ${formatInr(report.amount)}`);
+    add(commands,'F1',9,42,36,`Page ${pageNo}`);
+    pages.push(commands);
+    return commands;
+  };
+  let page=startPage(1),y=718;
+  const need=(space:number,onNewPage?:()=>void)=>{if(y<space){page=startPage(pages.length+1);y=718;onNewPage?.();}};
+  const dateBar=(label:string,continued=false)=>{
+    page.push('0.92 0.93 0.91 rg',`42 ${y-10} 511 27 re f`,'0.10 0.13 0.11 rg');
+    add(page,'F2',12,50,y,`${label}${continued?' (continued)':''}`);
+    y-=30;
+  };
+  const sectionLine=(label:string,amount:number)=>{
+    page.push('0.93 0.96 0.99 rg',`42 ${y-7} 511 21 re f`,'0.10 0.13 0.11 rg');
+    add(page,'F2',10,50,y,label.slice(0,40));
+    add(page,'F2',10,438,y,formatInr(amount));
+    y-=24;
+  };
+  const totalLine=(label:string,amount:number,size=11)=>{
+    page.push('0.10 0.13 0.11 RG',`42 ${y+14} m 553 ${y+14} l S`);
+    add(page,'F2',size,50,y,label);
+    add(page,'F2',size,438,y,formatInr(amount));
+    y-=34;
+  };
+  const days=new Map<string,Map<string,{label:string;rows:ExpectedPdfRow[]}>>();
+  report.sections.forEach((section,index)=>{for(const row of section.rows){
+    if(!days.has(row.due_date))days.set(row.due_date,new Map());
+    const day=days.get(row.due_date)!,key=section.key||String(index);
+    if(!day.has(key))day.set(key,{label:section.label,rows:[]});
+    day.get(key)!.rows.push(row);
+  }});
+  if(!days.size){add(page,'F1',11,50,y,'Nothing due in these dates.');y-=34;}
+  for(const [date,day] of [...days.entries()].sort(([a],[b])=>a.localeCompare(b))){
+    need(150);
+    dateBar(shortDate(date));
+    const ordered=report.sections.map((section,index)=>day.get(section.key||String(index))).filter(Boolean) as {label:string;rows:ExpectedPdfRow[]}[];
+    for(const section of ordered){
+      need(110,()=>dateBar(shortDate(date),true));
+      sectionLine(section.label,sum(section.rows));
+      for(const row of section.rows){
+        need(90,()=>{dateBar(shortDate(date),true);sectionLine(section.label+' (continued)',sum(section.rows));});
+        const name=String(row.borrower_name||row.organization_name||row.borrower_person_name||'Borrower').slice(0,40);
+        add(page,'F2',10,58,y,name);
+        // installment as "3|5", regular weight, just after the name (Helvetica-Bold ~0.6em per char)
+        add(page,'F1',9,58+Math.min(name.length*6,300)+8,y,`${row.sequence_no}|${row.installment_count}`);
+        add(page,'F1',10,438,y,formatInr(row.amount_paise));
+        page.push('0.86 0.88 0.85 RG',`50 ${y-8} m 553 ${y-8} l S`,'0.10 0.13 0.11 rg');
+        y-=22;
+      }
+      y-=4;
+    }
+    totalLine('Total',sum([...day.values()].flatMap(section=>section.rows)));
+    y-=6;
+  }
+  need(60+report.sections.length*22);
+  dateBar('Overall');
+  for(const section of report.sections){
+    add(page,'F1',10,50,y,`${section.label}  (${section.count} payment${section.count===1?'':'s'})`);
+    add(page,'F1',10,438,y,formatInr(section.amount));
+    y-=22;
+  }
+  totalLine('Grand total',report.amount,12);
+  return buildPdf(pages);
 }

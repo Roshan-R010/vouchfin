@@ -67,21 +67,20 @@ html,body{overflow-x:clip}
 .today-table-wrap{overflow-x:auto}
 .today-table{width:100%;border-collapse:collapse;table-layout:fixed}
 .today-table th{padding:12px 24px;background:var(--tc-bg);color:var(--tc-secondary);font-family:var(--tc-font);font-size:11px;font-weight:650;letter-spacing:0;text-transform:none;text-align:left}
-.today-table th:first-child{width:52%}.today-table th:nth-child(2){width:24%}.today-table th:last-child{width:24%;text-align:right}
+.today-table th:first-child{width:72%}.today-table th:last-child{width:28%;text-align:right}
 .today-date-group[hidden]{display:none}
 .today-table .today-date-heading th{width:auto;padding:12px 24px;border-top:1px solid var(--tc-line);background:var(--tc-blue-soft);color:var(--tc-ink);font-size:12px;font-weight:750;text-align:left}
 .today-table td{height:56px;padding:12px 24px;border-top:1px solid var(--tc-line);font-size:13px;vertical-align:middle}
 .today-table tbody tr:hover td{background:var(--tc-bg)}
 .today-table td:first-child{overflow-wrap:anywhere}
 .today-table td:first-child strong{font-weight:750}
-.today-table td:nth-child(2){color:var(--tc-secondary);font-variant-numeric:tabular-nums}
 .today-table td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
 .today-list-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 24px;border-top:1px solid var(--tc-line);font-size:12px;color:var(--tc-secondary)}
 .today-list-foot strong{color:var(--tc-ink);font-weight:700;font-variant-numeric:tabular-nums}
 .today-page :is(a,input,button):focus-visible{outline:2px solid var(--tc-blue);outline-offset:2px}
 .today-page a:active{transform:translateY(1px)}
 @media(max-width:760px){.today-page{padding:16px}.today-range{align-items:stretch}.today-range-options{width:100%}.today-range-option{flex:1}.today-range-form{width:100%}.today-range-date{flex:1}.today-date-trigger{width:100%}.today-summary{grid-template-columns:1fr 1fr}.today-summary>div:nth-child(3){grid-column:1/-1;border-top:1px solid var(--tc-line);border-left:0}.today-summary>div{padding:16px}.today-table th,.today-table td{padding-left:16px;padding-right:16px}}
-@media(max-width:540px){.today-header{align-items:stretch;flex-direction:column}.today-download{align-self:stretch}.today-page{padding:16px}.today-list-head{align-items:stretch;flex-direction:column;padding:16px}.today-search{width:100%}.today-table th:first-child{width:45%}.today-table th:nth-child(2){width:27%}.today-table th:last-child{width:28%}.today-table td{font-size:11px}.today-table th{font-size:9px}.today-table td:last-child{white-space:normal}.today-summary strong{font-size:20px}.today-list-foot{padding:16px;flex-wrap:wrap}}
+@media(max-width:540px){.today-header{align-items:stretch;flex-direction:column}.today-download{align-self:stretch}.today-page{padding:16px}.today-list-head{align-items:stretch;flex-direction:column;padding:16px}.today-search{width:100%}.today-table th:first-child{width:66%}.today-table th:last-child{width:34%}.today-table td{font-size:11px}.today-table th{font-size:9px}.today-table td:last-child{white-space:normal}.today-summary strong{font-size:20px}.today-list-foot{padding:16px;flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){.today-page *{transition:none!important;animation:none!important}}
 
 .today-header h1,.today-list-head h2{text-wrap:balance}
@@ -89,7 +88,9 @@ html,body{overflow-x:clip}
 /* Phone: deposit list only (download, Today/Tomorrow, borrower, amount, total) */
 @media(max-width:620px){
 .today-header p,.today-range-form,.today-range-option:nth-child(n+3),.today-summary,.today-list-head,#todayVisibleCount,
-.today-table thead,.today-table td:nth-child(2){display:none}
+.today-table thead{display:none}
+.today-table tfoot{display:block}
+.collection-day .today-list-head,.collection-overall .today-list-head{display:flex;flex-direction:row;align-items:center;justify-content:space-between;padding:12px 14px}
 .today-header{margin-bottom:12px}
 .today-download{min-height:44px;font-size:14px}
 .today-range{padding:8px}
@@ -102,3 +103,22 @@ html,body{overflow-x:clip}
 .today-table td:last-child{white-space:nowrap}
 .today-list-foot strong{font-size:15px}
 }
+
+/* Cheque Schedule tabs + My collections */
+.cheque-tabs{display:inline-flex;gap:4px;padding:4px;margin:0 0 16px;background:var(--tc-bg);border:1px solid var(--tc-line);border-radius:8px}
+.cheque-tab{display:inline-flex;align-items:center;min-height:36px;padding:8px 14px;border-radius:6px;color:var(--tc-secondary);font-size:13px;font-weight:650;text-decoration:none;white-space:nowrap}
+.cheque-tab:hover{color:var(--tc-ink);background:var(--tc-surface)}
+.cheque-tab.is-active{color:var(--tc-blue);background:var(--tc-surface);box-shadow:0 1px 3px var(--tc-line)}
+.collection-day,.collection-overall{margin-bottom:16px}
+.collection-subtotal{color:var(--tc-secondary);font-size:12px;white-space:nowrap}
+.collection-table th:first-child,.collection-table th:last-child{width:auto}
+.collection-table td:last-child,.collection-table th:last-child{width:34%;text-align:right}
+.collection-table td{height:48px}
+.collection-section-row th{padding:10px 24px;border-top:1px solid var(--tc-line);background:var(--tc-blue-soft);color:var(--tc-ink);font-size:12px;font-weight:750}
+.collection-borrower{color:inherit;text-decoration:none}
+.collection-borrower:hover strong{text-decoration:underline}
+.installment-no{margin-left:6px;color:var(--tc-muted);font-size:12px;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
+.collection-day-total th,.collection-day-total td{padding:14px 24px;border-top:2px solid var(--tc-line);background:var(--tc-bg);font-size:13px;font-weight:700;text-align:left}
+.collection-day-total td{text-align:right}
+.collection-grand-total th,.collection-grand-total td{font-size:16px}
+@media (max-width:640px){.cheque-tabs{display:flex}.cheque-tab{flex:1;justify-content:center;padding:8px}.collection-section-row th,.collection-table td,.collection-day-total th,.collection-day-total td{padding-left:14px;padding-right:14px}}

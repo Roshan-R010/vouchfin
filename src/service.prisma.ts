@@ -136,6 +136,8 @@ export async function accountView(id:string) {
   if(!account)fail('Loan not found.',404);
   const contributions=await all(db,'SELECT c.*,p.name party_name FROM contributions c JOIN parties p ON p.id=c.party_id WHERE account_id=? ORDER BY (CASE WHEN p.roles ILIKE \'%OWNER%\' THEN 0 ELSE 1 END),p.name',id);
   const installments=await all(db,`SELECT i.*,c.id cheque_id,c.status cheque_status,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise FROM installments i LEFT JOIN cheques c ON c.installment_id=i.id WHERE i.account_id=? ORDER BY i.sequence_no`,id);
+  const parts=await all(db,`SELECT id,installment_id,received_date,amount_paise FROM receipts WHERE account_id=? AND ${ACTIVE_PART} ORDER BY received_date,created_at`,id);
+  for(const i of installments)i.part_payments=parts.filter(p=>p.installment_id===i.id).map(({id,received_date,amount_paise})=>({id,received_date,amount_paise}));
   const receipts=await all(db,`SELECT r.*,i.sequence_no,(SELECT COUNT(*) FROM receipts x WHERE x.reversal_of=r.id) reversed FROM receipts r LEFT JOIN installments i ON i.id=r.installment_id WHERE r.account_id=? ORDER BY r.created_at DESC`,id);
   const distributions=await all(db,'SELECT d.*,p.name party_name FROM distributions d JOIN contributions c ON c.id=d.contribution_id JOIN parties p ON p.id=c.party_id WHERE d.account_id=? ORDER BY d.paid_date DESC',id);
   const collected=receipts.reduce((n,r)=>n+(r.reversal_of?-r.amount_paise:r.amount_paise),0);
@@ -401,7 +403,57 @@ export async function reverseReceipt(id:string,data:any,actor:string) {
   const reason=str(data.reason,'a reversal reason',500),newId=uuid();
   await run(db,'INSERT INTO receipts VALUES (?,?,?,?,?,?,?,?,?,?,?)',newId,r.account_id,r.installment_id,r.source,r.method,r.amount_paise,date(data.receivedDate||today()),reason,'REVERSAL',id,now());
   await reverseCashSource(id,actor);
+  if(r.method==='PART'&&r.installment_id)await syncPartMode(r.installment_id);
   await audit(actor,'receipt',id,'reversed',reason);return {id:newId};
+}
+
+export type PartPaymentRow={id?:string;receivedDate:string;amount:string};
+type PartPayment={id:string;received_date:string;amount_paise:number};
+const ACTIVE_PART=`method='PART' AND reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=receipts.id)`;
+
+/** Active part payments (not reversed) for one installment. */
+async function partPayments(installmentId:string):Promise<PartPayment[]> {
+  return all(db,`SELECT id,received_date,amount_paise FROM receipts WHERE installment_id=? AND ${ACTIVE_PART} ORDER BY received_date,created_at`,installmentId);
+}
+
+/** Cheque follows part mode: SET_ASIDE while part payments exist, PENDING when none are left. */
+export async function syncPartMode(installmentId:string):Promise<void> {
+  const count=(await partPayments(installmentId)).length;
+  if(count>0)await run(db,"UPDATE cheques SET status='SET_ASIDE',updated_at=? WHERE installment_id=? AND status='PENDING'",now(),installmentId);
+  else await run(db,"UPDATE cheques SET status='PENDING',updated_at=? WHERE installment_id=? AND status='SET_ASIDE'",now(),installmentId);
+}
+
+/** Replace an installment's part payments with `rows` (the whole panel). Unchanged rows are kept; changed/removed ones are reversed. */
+export async function savePartPayments(installmentId:string,rows:PartPaymentRow[],actor:string,canReverse=true) {
+  if(!Array.isArray(rows))fail('Send the part payment rows.');
+  return transaction(db,async()=>{
+    const i=await one(db,`SELECT i.*,a.status account_status,c.status cheque_status,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision
+      FROM installments i JOIN accounts a ON a.id=i.account_id LEFT JOIN cheques c ON c.installment_id=i.id WHERE i.id=?`,installmentId);
+    if(!i)fail('Installment not found.',404);
+    if(i.account_status!=='ACTIVE')fail('Part payments can only be recorded on an active loan.');
+    if(i.decision==='CANCELLED')fail('This installment is cancelled.');
+    if(i.cheque_status==='PASSED'||i.cheque_status==='BOUNCED')fail('Undo the cheque result first.',409);
+    if(await one(db,`SELECT id FROM receipts WHERE installment_id=? AND method<>'PART' AND reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=receipts.id) LIMIT 1`,installmentId))
+      fail('This installment already has a payment recorded another way.');
+    const existing=await partPayments(installmentId),current=today();
+    const parsed=rows.map(row=>{
+      if(row.id&&!existing.some(p=>p.id===row.id))fail('Part payment not found.');
+      const receivedDate=date(row.receivedDate);
+      if(receivedDate>current)fail('A part payment cannot be dated in the future.');
+      const paise=money(row.amount);if(paise<=0n)fail('Each part payment must be more than zero.');
+      return {id:row.id,receivedDate,paise};
+    });
+    const total=parsed.reduce((n,r)=>n+r.paise,0n);
+    if(total>BigInt(i.amount_paise))fail('Part payments exceed the installment amount.');
+    const kept=new Set(parsed.filter(r=>r.id&&existing.some(p=>p.id===r.id&&p.received_date===r.receivedDate&&BigInt(p.amount_paise)===r.paise)).map(r=>r.id));
+    if(!canReverse&&existing.some(p=>!kept.has(p.id)))fail('Changing or removing a recorded part payment needs the Reverse payments permission.',403);
+    for(const p of existing)if(!kept.has(p.id))await reverseReceipt(p.id,{reason:'Part payment changed'},actor);
+    for(const r of parsed)if(!r.id||!kept.has(r.id))await recordReceipt({amount:`${r.paise/100n}.${String(r.paise%100n).padStart(2,'0')}`,method:'PART',installmentId,receivedDate:r.receivedDate,reference:''},i.account_id,actor);
+    await syncPartMode(installmentId);
+    await audit(actor,'installment',installmentId,'part_payments_saved',`${parsed.length} payments; ${total} paise`);
+    const part_payments=await partPayments(installmentId);
+    return {installmentId,paid_paise:part_payments.reduce((n,p)=>n+p.amount_paise,0),part_payments};
+  });
 }
 
 export const shiftDate = (value:string, days:number) => { const d=new Date(value+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10); };
@@ -524,7 +576,7 @@ export async function setInstallmentDate(id:string,dueDate:string,actor:string) 
   const due=date(dueDate);
   const row=await one(db,`SELECT i.due_date,a.status account_status,c.status cheque_status FROM installments i JOIN accounts a ON a.id=i.account_id LEFT JOIN cheques c ON c.installment_id=i.id WHERE i.id=?`,id);
   if(!row)fail('Installment not found.',404);
-  if(row.cheque_status&&row.cheque_status!=='PENDING')fail('This cheque already has a bank result, so its date cannot change.',409);
+  if(row.cheque_status&&!['PENDING','SET_ASIDE'].includes(row.cheque_status))fail('This cheque already has a bank result, so its date cannot change.',409);
   if(row.due_date===due)return {id,dueDate:due};
   await transaction(db,async()=>{
     await run(db,'UPDATE installments SET due_date=?,manually_overridden=1 WHERE id=?',due,id);
@@ -595,6 +647,7 @@ export async function confirmChequeResult(id:string,result:string,actor:string) 
 export async function resetChequeResult(id:string,actor:string) {
   const cheque=await one(db,'SELECT c.*,a.type FROM cheques c JOIN accounts a ON a.id=c.account_id WHERE c.id=?',id);
   if(!cheque||!['SOLO_SELF_MANAGED','JOINT_SELF_MANAGED'].includes(cheque.type))fail('Cheque not found.',404);
+  if(cheque.status==='SET_ASIDE')fail('This installment has part payments. Change them from the installment.',409);
   if(cheque.status==='PENDING')fail('This cheque has no result to undo.',409);
   await transaction(db,async()=>{
     const stamp=now();

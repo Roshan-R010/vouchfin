@@ -52,7 +52,7 @@ All money is **integer paise** (`BIGINT`; ₹1 = 100 paise). Dates are `YYYY-MM-
 | `installments` | Schedule rows (`sequence_no`, `due_date`, `amount_paise`, `manually_overridden`). |
 | `installment_decisions` | External-loan only: an installment marked CANCELLED (no money expected). |
 | `receipts` | Payments. `reversal_of` links a reversal to the original. |
-| `cheques` | One per installment, self-managed loans only. PENDING → PASSED / BOUNCED. |
+| `cheques` | One per installment, self-managed loans only. PENDING → PASSED / BOUNCED, or SET_ASIDE while the installment is paid in parts. |
 | `bounce_reminders` | Created when a cheque is confirmed BOUNCED (one per cheque). PENDING → RESOLVED ("collected") or CANCELLED (bounce undone). |
 | `notifications` | Bell items, one per bounce reminder; `read_at` set when read or collected. |
 | `distributions` | Payouts to partners (External loans). |
@@ -162,10 +162,13 @@ Add Loan asks where Ayyappan paid from (`MANAGED` cash for lending / `OUTSIDE` p
 
 Saving a self-managed loan's schedule auto-creates one `PENDING` cheque per installment (the borrower's post-dated cheque, not proof of deposit).
 - **Cheque Schedule** (`#/cheques/today`): read-only deposit worklist, date-range picker, PDF.
+  - **My collections** tab (`#/cheques/today?tab=collections`, `src/expected-collections.ts`): everything due in a date range (default today + 6), grouped by date. Each day lists Solo / Joint cheques, then Through Ganesh, then Through True Finance installments (split by manager ID), each with a subtotal, then the day's total. An Overall block at the end gives section totals and the grand total. No phone column; rows read "AB Traders 3|5" (installment 3 of 5, muted). Through rows show the remaining amount and skip Cancelled or fully paid installments. All amounts are full installment amounts. PDF: `/api/cheques/expected.pdf`.
 - **Yesterday's Cheques** (`#/cheques/yesterday`): confirm the bank result.
   - **Passed** → confirmed receipt, balance reduced.
   - **Bounced** → balance stays open, a `bounce_reminders` row and a bell `notification` are created.
 - Marking a reminder **collected** resolves it and marks its notification read.
+
+**Part payments** (`savePartPayments`, `POST /api/installments/:id/part-payments`): an installment can be paid in pieces from a panel (S.No · Date · Amount) on the loan page. Each piece is an ordinary receipt with `method='PART'`; the panel saves the whole list at once (unchanged rows kept, changed/removed rows reversed — needs `reverse_receipt` or Owner/Admin). While part payments exist the installment's cheque is `SET_ASIDE`, so it drops off every cheque worklist and the forecast; removing the last one (or reversing it from Receipts) puts it back to `PENDING`. Not allowed on a cheque with a Passed/Bounced result, a Cancelled installment, or one already paid another way. UI: the part-payment icon shows only on the earliest open installment; others via ⋯ → *Part payment…*; a part-mode row shows a progress bar (amber part-paid, green "Paid in parts", red past due and short) instead of its buttons.
 
 **Undo a mistaken result**: loan page → ⋯ menu → *Undo Passed / Bounced* (only shown when a cheque has a result and the user is Owner/Admin or has `edit_finalized_records`). `resetChequeResult` puts the cheque back to PENDING; for Passed it also reverses the receipt and its cash, for Bounced it marks the reminder `CANCELLED` (hidden from the bell). Bouncing the same cheque again reopens its reminder/notification (unique per cheque). The cheque worklists themselves never show an undo button — keep it in the ⋯ menu.
 
@@ -219,6 +222,8 @@ All writes need `x-csrf-token` and an `idempotency-key` UUID. Permission per rou
 | GET | `/api/accounts/:id/schedule.pdf` | Borrower schedule PDF (self-managed only) |
 | POST | `/api/installments/:id/date` · `/api/installments/:id/decision` | Move due date · External PASSED/CANCELLED/OPEN |
 | GET · GET | `/api/cheques?view=` · `/api/cheques/today.pdf` | Worklists · deposit PDF |
+| GET · GET | `/api/cheques/expected?date=&to=` · `/api/cheques/expected.pdf` | My collections (own cheques + Through installments) · PDF |
+| POST | `/api/installments/:id/part-payments` | Save an installment's part payments (whole list) |
 | POST | `/api/cheques/:id/result` · `/api/cheques/:id/reset` | Passed / Bounced · undo a result (`edit_finalized_records`) |
 | POST · POST | `/api/accounts/:id/receipts` · `/api/receipts/:id/reverse` | Payment · reversal |
 | POST | `/api/accounts/:id/distributions` | Partner payout |

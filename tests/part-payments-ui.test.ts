@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
+import { readFileSync } from 'node:fs';
+
+const appCode = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+
+test('loan page: part-paid installment shows a bar, one icon at most, panel helpers', async () => {
+  const account = { id: 'loan-1', reference: 'LNNOV1-1', type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', face_paise: 6000000, net_paise: 5400000, interest_paise: 600000, collected_paise: 0, status: 'ACTIVE', agreement_date: '2026-11-01', rate_text: '10', notes: '', borrower_id: 'bor-1', borrower_name: 'AB Traders' };
+  const installments: any[] = [
+    { id: 'inst-1', cheque_id: 'cheque-1', sequence_no: 1, due_date: '2026-10-05', amount_paise: 2000000, paid_paise: 2000000, cheque_status: 'PASSED', part_payments: [] },
+    { id: 'inst-2', cheque_id: 'cheque-2', sequence_no: 2, due_date: '2026-11-05', amount_paise: 2000000, paid_paise: 1000000, cheque_status: 'SET_ASIDE', part_payments: [{ id: 'r1', received_date: '2026-11-20', amount_paise: 1000000 }] },
+    { id: 'inst-3', cheque_id: 'cheque-3', sequence_no: 3, due_date: '2099-01-05', amount_paise: 2000000, paid_paise: 0, cheque_status: 'PENDING', part_payments: [] }
+  ];
+  const parties = [{ id: 'bor-1', name: 'AB Traders', kind: 'ORGANIZATION', roles: 'BORROWER', active: true }];
+  const app = { innerHTML: '' };
+  const elementMap = new Map();
+  const savedPreferences = new Map<string,string>();
+  let submittedAccount: any;
+
+  const makeElement = (tag: string, id: string = '') => {
+    const el: any = {
+      tagName: tag.toUpperCase(),
+      id,
+      name: id,
+      className: '',
+      value: '',
+      innerHTML: '',
+      textContent: '',
+      children: [],
+      classList: {
+        toggle(cls: string, force?: boolean) { return false; },
+        contains(cls: string) { return false; },
+        add() {},
+        remove() {}
+      },
+      setAttribute() {},
+      getAttribute() { return null; },
+      scrollIntoView() {},
+      addEventListener() {},
+      querySelector(selector: string) {
+        if (!elementMap.has(selector)) {
+          elementMap.set(selector, makeElement('div', selector.replace('#', '')));
+        }
+        return elementMap.get(selector);
+      },
+      querySelectorAll() { return []; },
+      append() {},
+      replaceChildren() {},
+      accountType: { value: 'solo', onchange: null },
+      basis: { value: 'FACE_SHARE', onchange: null },
+      face: { value: '1000000', oninput: null },
+      rate: { value: '10', oninput: null },
+      commissionPercent: { value: '', oninput: null }
+    };
+    return el;
+  };
+
+  const document = {
+    createElement(tag: string) {
+      return makeElement(tag);
+    },
+    querySelector(selector: string) {
+      if (selector === '#app') return app;
+      if (!elementMap.has(selector)) {
+        elementMap.set(selector, makeElement('div', selector.replace('#', '')));
+      }
+      return elementMap.get(selector);
+    },
+    querySelectorAll(selector: string) {
+      return [];
+    }
+  };
+
+  const context: any = {
+    document,
+    app,
+    URLSearchParams,
+    URL,
+    crypto,
+    setTimeout,
+    clearTimeout,
+    localStorage: { getItem: (key:string) => savedPreferences.get(key)||null, setItem: (key:string,value:string) => {savedPreferences.set(key,value);} },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    location: { hash: '#/loans' },
+    window: { addEventListener: () => {} },
+    fetch: async (path: string, opts: any = {}) => {
+      let data: any;
+      if (path === '/api/me') data = { username: 'ayyappan', role: 'OWNER', ownerPartyId: 'owner-id', csrf: 'csrf-123' };
+      else if (path === '/api/accounts') data = [account];
+      else if (path === '/api/parties') data = parties;
+      else if (path === '/api/external-managers') data = [];
+      else if (path === '/api/accounts/loan-1') data = { account, installments, contributions: [], receipts: [], distributions: [], collected_paise: 0 };
+      else if (path === '/api/notifications') data = { unread_count: 0, items: [] };
+      else if (path === '/api/bounce-reminders') data = { pending: [], pending_count: 0 };
+      else if (/^\/api\/accounts\/[\w-]+\/documents$/.test(path)) data = [];
+      else if (/^\/api\/dashboard\//.test(path)) data = {};
+      else throw new Error('Unhandled fetch: ' + path);
+      return { ok: true, json: async () => data };
+    },
+    console
+  };
+
+  runInNewContext(appCode, context);
+  await runInNewContext('init()', context);
+  context.location.hash = '#/loans/loan-1';
+  await runInNewContext('route()', context);
+
+  const rowOf = (html: string, n: number) => html.split('<tr').find(r => r.includes(`Installment ${n} due date`) || r.includes(`data-seq="${n}"`)) || '';
+  let html = app.innerHTML;
+  const row2 = rowOf(html, 2);
+  assert.ok(row2.includes('part-bar part-bar--overdue'), 'past due and short → red bar');
+  assert.ok(row2.includes('width:50%'));
+  assert.ok(row2.includes('₹10,000 / ₹20,000'));
+  assert.ok(!row2.includes('cheque-result-detail'), 'buttons replaced by the bar');
+  assert.equal((html.match(/class="part-pay-icon"/g) || []).length, 0, 'earliest open installment is in part mode → no icon anywhere');
+  assert.ok(html.includes('id="partPaymentMenuBtn"'), '⋯ menu offers Part payment…');
+  assert.ok(html.includes('id="partPaymentPanel"'));
+
+  // #2 complete → green bar, icon moves to #3
+  installments[1].paid_paise = 2000000;
+  installments[1].part_payments.push({ id: 'r2', received_date: '2026-11-25', amount_paise: 1000000 });
+  await runInNewContext('route()', context);
+  html = app.innerHTML;
+  assert.ok(rowOf(html, 2).includes('part-bar part-bar--complete'));
+  assert.ok(rowOf(html, 2).includes('Paid in parts'));
+  assert.equal((html.match(/class="part-pay-icon"/g) || []).length, 1);
+  assert.ok(rowOf(html, 3).includes('class="part-pay-icon"'), 'icon on #3');
+
+  // Pure helpers used by the panel
+  assert.equal(runInNewContext(`JSON.stringify(partPaymentPayload([{id:'r1',receivedDate:'2026-11-20',amount:'10000'},{receivedDate:'2026-12-01',amount:' 5,000 '},{receivedDate:'2026-12-01',amount:''}]))`, context),
+    '[{"id":"r1","receivedDate":"2026-11-20","amount":"10000"},{"receivedDate":"2026-12-01","amount":"5000"}]');
+  const partial = JSON.parse(runInNewContext(`JSON.stringify(partPaymentState({amount_paise:2000000,due_date:'2099-01-01',part_payments:[{amount_paise:500000}]},'2026-12-01'))`, context));
+  assert.deepEqual(partial, { paid: 500000, pct: 25, tone: 'partial', complete: false });
+  const panel = runInNewContext(`partPanelHtml({sequence_no:2,amount_paise:2000000},[{id:'r1',receivedDate:'2026-11-20',amount:'10000'}],true)`, context);
+  assert.ok(panel.includes('value="10000"'));
+  assert.ok(panel.includes('id="partPanelConfirm"'));
+  assert.ok(!runInNewContext(`partPanelHtml({sequence_no:2,amount_paise:2000000},[],false)`, context).includes('partPanelConfirm'), 'read-only when loan not active');
+});
