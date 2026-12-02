@@ -319,7 +319,9 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   }
   if(req.method==='GET'&&path==='/api/cheques')return respond(res,200,await cachedQuery(`cheques:${url.searchParams.get('view')||'today'}:${url.searchParams.get('date')||''}:${url.searchParams.get('to')||''}`,()=>chequeList(url.searchParams.get('view')||'today',url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined)));
   if(req.method==='GET'&&path==='/api/cheques/today.pdf'){
-    const report=await chequeList('today',url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined);
+    // default: every cheque in the dates; pending=1 leaves out the ones already marked (worklist only)
+    const pendingOnly=url.searchParams.get('pending')==='1';
+    const report=await chequeList(pendingOnly?'today':'schedule',url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined);
     res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="cheques-to-deposit-${report.date}${report.endDate!==report.date?'-to-'+report.endDate:''}.pdf"`,'cache-control':'no-store'});
     res.end(chequeDepositPdf(report));return;
   }
@@ -377,7 +379,8 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     const doc=await getDocumentOrFail(documentUrl[1],documentUrl[2]);
     const mode=url.searchParams.get('mode')==='download'?'download':'preview';
     const storedExt=doc.mime_type==='application/pdf'?'pdf':doc.mime_type.split('/')[1];
-    const downloadFilename=doc.original_filename.replace(/\.[^./]+$/,'')+'.'+storedExt;
+    const requestedStem=(url.searchParams.get('name')||'').replace(/\.[^./]+$/,'').replace(/[\\/:*?"<>|\u0000-\u001f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,120);
+    const downloadFilename=(requestedStem||doc.original_filename.replace(/\.[^./]+$/,''))+'.'+storedExt;
     const signedUrl=await signDocumentUrl(doc.storage_path,60,mode==='download'?downloadFilename:undefined);
     return respond(res,200,{url:signedUrl,mimeType:doc.mime_type,originalFilename:doc.original_filename});
   }

@@ -1,17 +1,18 @@
 type DepositRow={scheduled_date?:string|null;borrower_name?:string|null;borrower_person_name?:string|null;organization_name?:string|null;borrower_phone?:string|null;amount_paise:number};
-type DepositReport={date:string;endDate?:string;rows:DepositRow[];count:number;amount:number};
+type DepositReport={view?:string;date:string;endDate?:string;rows:DepositRow[];count:number;amount:number};
 export const formatInr=(paise:number)=>{const value=BigInt(paise);return 'INR '+(value/100n).toLocaleString('en-IN')+'.'+String(value%100n).padStart(2,'0');};
 const safe=(value:string)=>value.normalize('NFKD').replace(/[^\x20-\x7E]/g,'?').replace(/[\\()]/g,'\\$&');
 const shortDate=(value:string)=>{const [year,month,day]=value.split('-');return `${Number(day)} ${['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][Number(month)-1]} ${year.slice(-2)}`;};
 export function chequeDepositPdf(report:DepositReport):Buffer{
+  const everything=report.view==='schedule';
   const pages:string[][]=[],add=(page:string[],font:'F1'|'F2',size:number,x:number,y:number,value:string)=>{
     page.push('BT',`/${font} ${size} Tf`,`${x} ${y} Td`,`(${safe(value)}) Tj`,'ET');
   };
   const startPage=(pageNo:number)=>{
     const commands:string[]=['0.10 0.13 0.11 rg'];
-    add(commands,'F2',19,42,790,'Cheques to Deposit');
+    add(commands,'F2',19,42,790,everything?'Cheque Schedule':'Cheques to Deposit');
     add(commands,'F1',10,42,768,`Scheduled dates: ${report.date}${report.endDate&&report.endDate!==report.date?' to '+report.endDate:''}`);
-    add(commands,'F1',10,42,752,`${report.count} scheduled cheque${report.count===1?'':'s'}  |  Deposit status not recorded`);
+    add(commands,'F1',10,42,752,`${report.count} scheduled cheque${report.count===1?'':'s'}  |  ${everything?'All cheques, marked or not':'Deposit status not recorded'}`);
     commands.push('0.92 0.93 0.91 rg','42 709 511 27 re f','0.10 0.13 0.11 rg');
     add(commands,'F2',10,50,718,'Borrower / Organisation');
     add(commands,'F2',10,424,718,'Cheque Amount');
@@ -20,7 +21,7 @@ export function chequeDepositPdf(report:DepositReport):Buffer{
     return commands;
   };
   let page=startPage(1),y=689;
-  if(!report.rows.length)add(page,'F1',11,50,y,'No pending cheques for these dates.');
+  if(!report.rows.length)add(page,'F1',11,50,y,everything?'No cheques for these dates.':'No pending cheques for these dates.');
   const groups=new Map<string,DepositRow[]>();
   for(const row of report.rows){const date=row.scheduled_date||report.date;if(!groups.has(date))groups.set(date,[]);groups.get(date)!.push(row);}
   const dateHeading=(date:string,rows:DepositRow[],continued=false)=>{

@@ -551,9 +551,11 @@ export async function chequeList(view:string,selectedDate?:string,endDate?:strin
   const current=today(),yesterday=shiftDate(current,-1),weekEnd=shiftDate(current,7);
   const selected=date(selectedDate||(view==='yesterday'?yesterday:current));
   const selectedEnd=date(endDate||selected);
-  if(view==='today'&&selectedEnd<selected)fail('End date must be on or after start date.');
+  if((view==='today'||view==='schedule')&&selectedEnd<selected)fail('End date must be on or after start date.');
   const filters:Record<string,{where:string;params:string[]}>={
     today:{where:"scheduled_date>=? AND scheduled_date<=? AND status='PENDING' AND paid_paise<installment_amount",params:[selected,selectedEnd]},
+    // every cheque in the range whatever its result (Cheque Schedule PDF default); completed loans included
+    schedule:{where:"scheduled_date>=? AND scheduled_date<=?",params:[selected,selectedEnd]},
     yesterday:{where:"scheduled_date=? AND status<>'SET_ASIDE' AND (status='PASSED' OR paid_paise<installment_amount)",params:[selected]},
     older:{where:"scheduled_date<? AND status='PENDING' AND paid_paise<installment_amount",params:[selected]},
     followup:{where:"(status='BOUNCED' OR (status='PENDING' AND scheduled_date<?)) AND paid_paise<installment_amount",params:[yesterday]},
@@ -569,7 +571,7 @@ export async function chequeList(view:string,selectedDate?:string,endDate?:strin
       COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise
     FROM cheques c JOIN installments i ON i.id=c.installment_id
     JOIN accounts a ON a.id=c.account_id LEFT JOIN parties p ON p.id=a.borrower_id LEFT JOIN parties org ON org.id=p.organization_id
-    WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED') AND a.status='ACTIVE'
+    WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED') AND ${view==='schedule'?"a.status IN ('ACTIVE','COMPLETED')":"a.status='ACTIVE'"}
   ) SELECT * FROM operational WHERE ${filter.where} ORDER BY scheduled_date,borrower_name,sequence_no`,...filter.params);
   return {view,date:selected,endDate:selectedEnd,today:current,yesterday,weekEnd,rows,count:rows.length,amount:rows.reduce((n,r)=>n+r.amount_paise,0)};
 }

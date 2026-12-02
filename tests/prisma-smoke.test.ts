@@ -68,6 +68,13 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
       assert.equal(ours(rangeList.rows).length,5);
       assert.equal(rangeList.endDate,shiftDate(day,7));
       await assert.rejects(chequeList('today',day,yesterday),/End date must be on or after start date/);
+      // Cheque Schedule PDF default lists every cheque in the dates, marked or not
+      const everything=ours((await chequeList('schedule',older,yesterday)).rows);
+      assert.equal(everything.length,5);
+      assert.deepEqual(everything.filter(r=>r.status!=='PENDING').map(r=>r.status).sort(),['BOUNCED','PASSED']);
+      assert.equal(ours((await chequeList('today',older,yesterday)).rows).length,3);
+      const everythingPdf=chequeDepositPdf(await chequeList('schedule',older,yesterday)).toString('ascii');
+      assert.match(everythingPdf,/Cheque Schedule/);
       assert.equal(ours((await chequeList('today',shiftDate(day,1))).rows).length,1);
       assert.equal(ours((await chequeList('older')).rows).length,3); // every unresolved cheque before today, yesterday included
       assert.equal(ours((await chequeList('followup')).rows).length,2);

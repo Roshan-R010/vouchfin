@@ -1823,3 +1823,4 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .loan-detail-page .loan-detail-section-actions,.loan-detail-page .loan-detail-section-actions .button{width:100%;justify-content:center;text-align:center}
 .loan-detail-page .loan-detail-section-actions .button{display:flex;align-items:center;min-height:46px}
 }
+.file-name-row{display:flex;align-items:center;gap:6px}.file-name-row input{flex:1;min-width:0}.file-name-ext{color:#5b6780;font-weight:600}

@@ -21,6 +21,15 @@ test('cheque PDF groups the selected date range by scheduled date', () => {
   assert.doesNotMatch(pdf, /Loan Ref/);
 });
 
+test('cheque schedule PDF titles every-cheque and unmarked-only downloads, with no status column', () => {
+  const rows = [{ scheduled_date: '2026-11-05', borrower_name: 'Open Borrower', amount_paise: 100000 }];
+  const all = chequeDepositPdf({ view: 'schedule', date: '2026-11-05', endDate: '2026-11-05', rows, count: 1, amount: 100000 }).toString('ascii');
+  assert.match(all, /\(Cheque Schedule\)/);
+  assert.doesNotMatch(all, /\(Status\)|\(Pending\)/);
+  const worklist = chequeDepositPdf({ view: 'today', date: '2026-11-05', endDate: '2026-11-05', rows, count: 1, amount: 100000 }).toString('ascii');
+  assert.match(worklist, /Cheques to Deposit/);
+});
+
 test('expected collections PDF groups by date, then Solo/Joint, Ganesh, True Finance, with day totals', () => {
   const ganeshRow = { due_date: '2026-12-03', borrower_name: 'Through Borrower', amount_paise: 5000000, sequence_no: 4, installment_count: 10 };
   const ownRow = { due_date: '2026-12-03', borrower_name: 'Own Borrower', amount_paise: 2000000, sequence_no: 3, installment_count: 5 };
@@ -297,7 +306,8 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   context.location.hash = '#/cheques/today?date=2026-11-05&to=2026-11-11';
   await runInNewContext('route()', context);
   assert.ok(requests.some(path => path.includes('/api/cheques?view=today&date=2026-11-05&to=2026-11-11')));
-  assert.ok(app.innerHTML.includes('/api/cheques/today.pdf?date=2026-11-05&to=2026-11-11'));
+  assert.ok(app.innerHTML.includes('href="/api/cheques/today.pdf?date=2026-11-05&to=2026-11-11"'), 'PDF lists every cheque by default');
+  assert.ok(app.innerHTML.includes('Skip marked cheques'));
   assert.ok(app.innerHTML.indexOf('5 NOV 26</th>') < app.innerHTML.indexOf('Test Borrower</strong>'));
   assert.ok(app.innerHTML.indexOf('Test Borrower</strong>') < app.innerHTML.indexOf('7 NOV 26</th>'));
   assert.ok(app.innerHTML.indexOf('7 NOV 26</th>') < app.innerHTML.indexOf('Later Borrower</strong>'));
