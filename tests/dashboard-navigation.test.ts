@@ -10,7 +10,11 @@ test('cheque PDF groups the selected date range by scheduled date', () => {
     { scheduled_date: '2026-11-05', borrower_name: 'Test Borrower', borrower_phone: '9876543210', amount_paise: 100000000 },
     { scheduled_date: '2026-11-05', borrower_name: 'Same Day', borrower_phone: '1111111111', amount_paise: 10000000 }
   ], count: 3, amount: 130000000 }).toString('ascii');
-  assert.match(pdf, /Scheduled dates: 2026-11-05 to 2026-11-11/);
+  assert.match(pdf, /\(CHEQUE SCHEDULE NOV5-NOV11\)/);
+  assert.match(pdf, /\(Total no of cheques: 3\)/);
+  assert.doesNotMatch(pdf, /INR /, 'amounts carry no currency prefix');
+  assert.match(pdf, /\(13,00,000.00\)/, 'grand total');
+  assert.ok(pdf.indexOf('(Second Day)') < pdf.indexOf('(TOTAL)'));
   assert.doesNotMatch(pdf, /Phone Number/);
   assert.match(pdf, /Test Borrower/);
   assert.doesNotMatch(pdf, /9876543210/, 'no phone column');
@@ -21,13 +25,24 @@ test('cheque PDF groups the selected date range by scheduled date', () => {
   assert.doesNotMatch(pdf, /Loan Ref/);
 });
 
-test('cheque schedule PDF titles every-cheque and unmarked-only downloads, with no status column', () => {
-  const rows = [{ scheduled_date: '2026-11-05', borrower_name: 'Open Borrower', amount_paise: 100000 }];
+test('cheque schedule PDF: S.No and installment n|N rows, headings once, a note only when marked cheques are skipped', () => {
+  const rows = [{ scheduled_date: '2026-11-05', borrower_name: 'Open Borrower', amount_paise: 100000, sequence_no: 3, installment_count: 10 }];
   const all = chequeDepositPdf({ view: 'schedule', date: '2026-11-05', endDate: '2026-11-05', rows, count: 1, amount: 100000 }).toString('ascii');
-  assert.match(all, /\(Cheque Schedule\)/);
+  assert.match(all, /\(CHEQUE SCHEDULE NOV5\)/);
+  assert.match(all, /\(S.No\)/);
+  assert.match(all, /\(3\|10\)/);
   assert.doesNotMatch(all, /\(Status\)|\(Pending\)/);
+  assert.doesNotMatch(all, /marked are skipped/);
   const worklist = chequeDepositPdf({ view: 'today', date: '2026-11-05', endDate: '2026-11-05', rows, count: 1, amount: 100000 }).toString('ascii');
-  assert.match(worklist, /Cheques to Deposit/);
+  assert.match(worklist, /\(CHEQUE SCHEDULE NOV5\)/);
+  assert.match(worklist, /Cheques marked are skipped/);
+  // many rows run onto more pages, but the title and column headings appear once
+  const many = Array.from({ length: 80 }, (_, i) => ({ scheduled_date: i < 40 ? '2026-11-05' : '2026-11-06', borrower_name: `Party ${i + 1}`, amount_paise: 100000 }));
+  const long = chequeDepositPdf({ view: 'schedule', date: '2026-11-05', endDate: '2026-11-06', rows: many, count: 80, amount: 8000000 }).toString('ascii');
+  assert.match(long, /\/Count [2-9]/);
+  assert.equal(long.split('(CHEQUE SCHEDULE').length - 1, 1);
+  assert.equal(long.split('(Party Name)').length - 1, 1);
+  assert.match(long, /\(80\)/, 'S.No runs across the whole report');
 });
 
 test('expected collections PDF groups by date, then Solo/Joint, Ganesh, True Finance, with day totals', () => {

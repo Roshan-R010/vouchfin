@@ -1,51 +1,70 @@
-type DepositRow={scheduled_date?:string|null;borrower_name?:string|null;borrower_person_name?:string|null;organization_name?:string|null;borrower_phone?:string|null;amount_paise:number};
+type DepositRow={scheduled_date?:string|null;borrower_name?:string|null;borrower_person_name?:string|null;organization_name?:string|null;borrower_phone?:string|null;amount_paise:number;sequence_no?:number|null;installment_count?:number|null};
 type DepositReport={view?:string;date:string;endDate?:string;rows:DepositRow[];count:number;amount:number};
-export const formatInr=(paise:number)=>{const value=BigInt(paise);return 'INR '+(value/100n).toLocaleString('en-IN')+'.'+String(value%100n).padStart(2,'0');};
-const safe=(value:string)=>value.normalize('NFKD').replace(/[^\x20-\x7E]/g,'?').replace(/[\\()]/g,'\\$&');
-const shortDate=(value:string)=>{const [year,month,day]=value.split('-');return `${Number(day)} ${['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][Number(month)-1]} ${year.slice(-2)}`;};
+export const formatInr=(paise:number)=>'INR '+formatAmount(paise);
+/** Indian-grouped rupees with paise, no currency prefix: 1,87,500.00 */
+export const formatAmount=(paise:number)=>{const value=BigInt(paise);return (value/100n).toLocaleString('en-IN')+'.'+String(value%100n).padStart(2,'0');};
+const safe=(value:string)=>value.normalize('NFKD').replace(/[^\x20-\x7E]/g,'?').replace(/[\()]/g,'\$&');
+const MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+const shortDate=(value:string)=>{const [year,month,day]=value.split('-');return `${Number(day)} ${MONTHS[Number(month)-1]} ${year.slice(-2)}`;};
+const titleDate=(value:string)=>{const [,month,day]=value.split('-');return `${MONTHS[Number(month)-1]}${Number(day)}`;};
+// Helvetica / Helvetica-Bold advance widths (1/1000 em) for the characters we right-align or measure; others fall back to 0.6em
+const HELVETICA:Record<string,number>={' ':278,',':278,'.':278,'|':260,'-':333,'&':667,'0':556,'1':556,'2':556,'3':556,'4':556,'5':556,'6':556,'7':556,'8':556,'9':556};
+const textWidth=(value:string,size:number)=>[...value].reduce((total,char)=>total+(HELVETICA[char]??(char===char.toLowerCase()?556:667)),0)*size/1000;
+
+/** Cheque Schedule: title and column headings on page 1 only, one bar per date, S.No / party (n|N) / amount rows, total at the end. */
 export function chequeDepositPdf(report:DepositReport):Buffer{
-  const everything=report.view==='schedule';
-  const pages:string[][]=[],add=(page:string[],font:'F1'|'F2',size:number,x:number,y:number,value:string)=>{
-    page.push('BT',`/${font} ${size} Tf`,`${x} ${y} Td`,`(${safe(value)}) Tj`,'ET');
-  };
-  const startPage=(pageNo:number)=>{
-    const commands:string[]=['0.10 0.13 0.11 rg'];
-    add(commands,'F2',19,42,790,everything?'Cheque Schedule':'Cheques to Deposit');
-    add(commands,'F1',10,42,768,`Scheduled dates: ${report.date}${report.endDate&&report.endDate!==report.date?' to '+report.endDate:''}`);
-    add(commands,'F1',10,42,752,`${report.count} scheduled cheque${report.count===1?'':'s'}  |  ${everything?'All cheques, marked or not':'Deposit status not recorded'}`);
-    commands.push('0.92 0.93 0.91 rg','42 709 511 27 re f','0.10 0.13 0.11 rg');
-    add(commands,'F2',10,50,718,'Borrower / Organisation');
-    add(commands,'F2',10,424,718,'Cheque Amount');
-    add(commands,'F1',9,42,36,`Page ${pageNo}`);
-    pages.push(commands);
-    return commands;
-  };
-  let page=startPage(1),y=689;
-  if(!report.rows.length)add(page,'F1',11,50,y,everything?'No cheques for these dates.':'No pending cheques for these dates.');
+  const skipMarked=report.view!=='schedule';
+  const INK='0.10 0.13 0.11',MUTED='0.45 0.48 0.46',GRID='0.82 0.84 0.81',SNO_FILL='0.95 0.96 0.94',HEAD_FILL='0.92 0.93 0.91',DATE_FILL='0.93 0.96 0.99';
+  const LEFT=42,RIGHT=553,SNO_W=40,NAME_X=LEFT+SNO_W+10,AMOUNT_RIGHT=RIGHT-10,ROW_H=20,TOP=800,BOTTOM=60;
+  const pages:string[][]=[];let page:string[]=[],y=TOP;
+  const text=(font:'F1'|'F2',size:number,x:number,at:number,value:string,color=INK)=>{page.push(`${color} rg`,'BT',`/${font} ${size} Tf`,`${x.toFixed(2)} ${at} Td`,`(${safe(value)}) Tj`,'ET');};
+  const right=(font:'F1'|'F2',size:number,edge:number,at:number,value:string,color=INK)=>text(font,size,edge-textWidth(value,size),at,value,color);
+  const band=(top:number,height:number,fill:string)=>page.push(`${fill} rg`,`${LEFT} ${top-height} ${RIGHT-LEFT} ${height} re f`);
+  const rule=(at:number,color=GRID,width=0.6)=>page.push(`${color} RG`,`${width} w`,`${LEFT} ${at} m ${RIGHT} ${at} l S`);
+  const sides=(top:number,height:number,withSno=true)=>page.push(`${GRID} RG`,'0.6 w',`${LEFT} ${top} m ${LEFT} ${top-height} l S`,...(withSno?[`${LEFT+SNO_W} ${top} m ${LEFT+SNO_W} ${top-height} l S`]:[]),`${RIGHT} ${top} m ${RIGHT} ${top-height} l S`);
+  const newPage=()=>{page=[];pages.push(page);y=TOP;};
+  const need=(height:number)=>{if(y-height<BOTTOM){newPage();rule(y);}};
+  newPage();
+  const endDate=report.endDate||report.date;
+  text('F2',20,LEFT,y-12,`CHEQUE SCHEDULE ${titleDate(report.date)}${endDate!==report.date?'-'+titleDate(endDate):''}`);
+  text('F1',11,LEFT,y-34,`Total no of cheques: ${report.count}`);
+  y-=48;
+  if(skipMarked){text('F1',8.5,LEFT,y-4,'Cheques marked are skipped',MUTED);y-=14;}
+  y-=10;
+  band(y,22,HEAD_FILL);sides(y,22);rule(y);
+  text('F2',9.5,LEFT+8,y-15,'S.No');
+  text('F2',9.5,NAME_X,y-15,'Party Name');
+  right('F2',9.5,AMOUNT_RIGHT,y-15,'Amount');
+  y-=22;rule(y);
+  if(!report.rows.length){text('F1',10,NAME_X,y-15,'No cheques for these dates.',MUTED);y-=22;rule(y);}
   const groups=new Map<string,DepositRow[]>();
-  for(const row of report.rows){const date=row.scheduled_date||report.date;if(!groups.has(date))groups.set(date,[]);groups.get(date)!.push(row);}
-  const dateHeading=(date:string,rows:DepositRow[],continued=false)=>{
-    page.push('0.93 0.96 0.99 rg',`42 ${y-10} 511 27 re f`,'0.10 0.13 0.11 rg');
-    add(page,'F2',10,50,y,`${shortDate(date)}${continued?' (continued)':`  |  ${rows.length} cheque${rows.length===1?'':'s'}`}`);
-    if(!continued)add(page,'F2',10,424,y,formatInr(rows.reduce((total,row)=>total+row.amount_paise,0)));
-    y-=34;
-  };
-  for(const [date,rows] of [...groups.entries()].sort(([a],[b])=>a.localeCompare(b))){
-    if(y<135){page=startPage(pages.length+1);y=689;}
-    dateHeading(date,rows);
+  for(const row of report.rows){const day=row.scheduled_date||report.date;if(!groups.has(day))groups.set(day,[]);groups.get(day)!.push(row);}
+  let sno=0;
+  for(const [day,rows] of [...groups.entries()].sort(([a],[b])=>a.localeCompare(b))){
+    need(24+ROW_H*2);
+    band(y,24,DATE_FILL);sides(y,24,false);
+    text('F2',10,LEFT+8,y-16,`${shortDate(day)}  |  ${rows.length} cheque${rows.length===1?'':'s'}`);
+    right('F2',10,AMOUNT_RIGHT,y-16,formatAmount(rows.reduce((total,row)=>total+row.amount_paise,0)));
+    y-=24;rule(y);
     for(const row of rows){
-      if(y<100){page=startPage(pages.length+1);y=689;dateHeading(date,rows,true);}
-      const displayName=row.borrower_name||row.organization_name||row.borrower_person_name||'Borrower';
-      add(page,'F2',10,50,y,String(displayName).slice(0,52));
-      add(page,'F1',10,424,y,formatInr(row.amount_paise));
-      page.push('0.86 0.88 0.85 RG',`42 ${y-8} m 553 ${y-8} l S`,'0.10 0.13 0.11 rg');
-      y-=26;
+      need(ROW_H);
+      sno++;
+      page.push(`${SNO_FILL} rg`,`${LEFT} ${y-ROW_H} ${SNO_W} ${ROW_H} re f`);
+      sides(y,ROW_H);
+      right('F1',9.5,LEFT+SNO_W-8,y-14,String(sno),MUTED);
+      const name=String(row.borrower_name||row.organization_name||row.borrower_person_name||'Borrower').slice(0,46);
+      text('F2',10,NAME_X,y-14,name);
+      if(row.sequence_no&&row.installment_count)text('F1',9,NAME_X+textWidth(name,10)+7,y-14,`${row.sequence_no}|${row.installment_count}`,MUTED);
+      right('F1',10,AMOUNT_RIGHT,y-14,formatAmount(row.amount_paise));
+      y-=ROW_H;rule(y);
     }
   }
-  if(y<85){page=startPage(pages.length+1);y=689;}
-  page.push('0.93 0.94 0.91 rg',`42 ${y-20} 511 33 re f`,'0.10 0.13 0.11 rg');
-  add(page,'F2',11,50,y-8,'Grand total');
-  add(page,'F2',11,424,y-8,formatInr(report.amount));
+  need(30);
+  band(y,28,HEAD_FILL);rule(y,INK,1);
+  text('F2',11,NAME_X,y-18,'TOTAL');
+  right('F2',11,AMOUNT_RIGHT,y-18,formatAmount(report.amount));
+  rule(y-28);
+  pages.forEach((commands,index)=>{page=commands;text('F1',8.5,LEFT,30,`Page ${index+1} of ${pages.length}`,MUTED);});
   return buildPdf(pages);
 }
 

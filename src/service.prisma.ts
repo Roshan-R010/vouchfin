@@ -563,7 +563,7 @@ export async function chequeList(view:string,selectedDate?:string,endDate?:strin
   };
   const filter=filters[view];if(!filter)fail('Unknown cheque list.');
   const rows=await all(db,`WITH operational AS (
-    SELECT c.*,i.sequence_no,i.amount_paise installment_amount,a.reference,
+    SELECT c.*,i.sequence_no,(SELECT COUNT(*) FROM installments x WHERE x.account_id=i.account_id) installment_count,i.amount_paise installment_amount,a.reference,
       CASE WHEN p.kind = 'PERSON' THEN p.name ELSE '' END AS borrower_person_name,
       CASE WHEN p.kind = 'ORGANIZATION' THEN p.name ELSE org.name END AS organization_name,
       COALESCE(org.name,p.name) borrower_name,

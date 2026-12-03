@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/prisma-db.ts';
 import { uuid, now, today, shiftDate, createAccount, updateAccount, accountView, businessDashboard, personalDashboard, chequeList, confirmChequeResult, reverseReceipt } from '../src/service.prisma.ts';
-import { chequeDepositPdf, formatInr } from '../src/cheque-pdf.ts';
+import { chequeDepositPdf, formatAmount } from '../src/cheque-pdf.ts';
 
 test('scheduled cheque metrics and bank results use full managed scope',async()=>{
   const owner=uuid(),soloBorrower=uuid(),jointBorrower=uuid(),investor=uuid(),manager=uuid(),organization=uuid();
@@ -74,17 +74,17 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
       assert.deepEqual(everything.filter(r=>r.status!=='PENDING').map(r=>r.status).sort(),['BOUNCED','PASSED']);
       assert.equal(ours((await chequeList('today',older,yesterday)).rows).length,3);
       const everythingPdf=chequeDepositPdf(await chequeList('schedule',older,yesterday)).toString('ascii');
-      assert.match(everythingPdf,/Cheque Schedule/);
+      assert.match(everythingPdf,/CHEQUE SCHEDULE/);
       assert.equal(ours((await chequeList('today',shiftDate(day,1))).rows).length,1);
       assert.equal(ours((await chequeList('older')).rows).length,3); // every unresolved cheque before today, yesterday included
       assert.equal(ours((await chequeList('followup')).rows).length,2);
       assert.equal(ours((await chequeList('upcoming')).rows).length,3);
       const pdf=chequeDepositPdf(todayList).toString('ascii');
-      assert.match(pdf,/Cheques to Deposit/);
+      assert.match(pdf,/marked are skipped/);
       assert.match(pdf,/Solo Business/);
       assert.match(pdf,/Linked Organisation/);
       assert.doesNotMatch(pdf,/9876543210/);
-      assert.ok(pdf.includes(formatInr(todayList.amount)));
+      assert.ok(pdf.includes(formatAmount(todayList.amount)));
       assert.ok(pdf.includes('/MediaBox [0 0 595 842]'));
       const before=(await accountView(joint.id)).collected_paise;
       const passed=await confirmChequeResult(jointRows[1].id,'PASSED',owner);
