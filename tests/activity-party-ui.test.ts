@@ -41,7 +41,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 
 const event = (extra: Record<string, unknown>) => ({
   at: '2026-11-26T05:12:00.000Z', title: 'Cheque passed', who: 'XXX Traders', reference: 'LNNOV9-1', accountId: 'acc-1',
-  amountPaise: 5000000, isMoney: true, undone: false, deleted: false, receivedOn: null, note: '', by: 'ayyappan', ...extra,
+  amountPaise: 5000000, isMoney: true, isLoanAdded: false, undone: false, deleted: false, receivedOn: null, note: '', by: 'ayyappan', ...extra,
 });
 
 test('navbar shows Priyam Finance and an Activity link', async () => {
@@ -60,7 +60,7 @@ test('activity groups by India day, totals only real money, and shows exact amou
       event({ title: 'Payment received', who: 'Kumar & Co', amountPaise: 10000000, at: '2026-11-26T10:45:00.000Z' }),
       event({ undone: true, amountPaise: 999900 }),
       event({ deleted: true, amountPaise: 888800 }),
-      event({ title: 'Loan added', who: 'Sri Mills', isMoney: false, amountPaise: 250000000 }),
+      event({ title: 'Loan added', who: 'Sri Mills', isMoney: false, isLoanAdded: true, amountPaise: 250000000 }),
       // 20:00 UTC on the 24th belongs to the 25th in India
       event({ title: 'Loan edited', who: 'Night Owl', isMoney: false, amountPaise: null, at: '2026-11-24T20:00:00.000Z' }),
     ] },
@@ -69,7 +69,8 @@ test('activity groups by India day, totals only real money, and shows exact amou
   await settle();
   const first = page.elements.get('#activityList').innerHTML;
   assert.ok(first.includes('XXX Traders') && !first.includes('Sri Mills') && !first.includes('Night Owl'), 'opens on money received');
-  assert.ok(page.app.innerHTML.indexOf('id="activityMoney"') < page.app.innerHTML.indexOf('id="activityAll"'));
+  assert.ok(page.app.innerHTML.indexOf('id="activityMoney"') < page.app.innerHTML.indexOf('id="activityLoans"'));
+  assert.ok(page.app.innerHTML.indexOf('id="activityLoans"') < page.app.innerHTML.indexOf('id="activityAll"'));
   page.elements.get('#activityAll').onclick();
   const html = page.elements.get('#activityList').innerHTML;
   assert.equal(html.match(/class="activity-day"/g)?.length, 2);
@@ -87,6 +88,27 @@ test('activity groups by India day, totals only real money, and shows exact amou
   const money = page.elements.get('#activityList').innerHTML;
   assert.ok(!money.includes('Sri Mills') && !money.includes('Night Owl'));
   assert.ok(money.includes('XXX Traders'));
+});
+
+test('activity Loans added view lists only added loans, with a count and total per day', async () => {
+  const page = boot('#/audit', {
+    '/audit': { month: '2026-11', events: [
+      event({}),
+      event({ title: 'Loan added', who: 'Sri Mills', isMoney: false, isLoanAdded: true, amountPaise: 250000000 }),
+      event({ title: 'Loan added', who: 'Kumar & Co', isMoney: false, isLoanAdded: true, amountPaise: 100000000, at: '2026-11-26T06:00:00.000Z' }),
+      event({ title: 'Loan added', who: 'Gone Ltd', isMoney: false, isLoanAdded: true, deleted: true, amountPaise: 70000000, at: '2026-11-26T07:00:00.000Z' }),
+      event({ title: 'Loan edited', who: 'Night Owl', isMoney: false, amountPaise: null }),
+    ] },
+  });
+  await page.init();
+  await settle();
+  page.elements.get('#activityLoans').onclick();
+  const html = page.elements.get('#activityList').innerHTML;
+  assert.ok(html.includes('Sri Mills') && html.includes('Kumar &amp; Co') && html.includes('Gone Ltd'));
+  assert.ok(!html.includes('XXX Traders') && !html.includes('Night Owl'));
+  assert.ok(html.includes('2 loans · ₹35,00,000.00'), html);
+  assert.ok(html.includes('(removed since)'));
+  assert.ok(!html.includes('Received'));
 });
 
 const loan = (extra: Record<string, unknown>) => ({

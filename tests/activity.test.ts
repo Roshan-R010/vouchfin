@@ -100,3 +100,15 @@ test('part payment saves read as "Part payments updated" and are not money rows'
   assert.equal(event.isMoney, false);
   assert.equal(event.note, '2 part payments');
 });
+
+test('only a loan being added is flagged for the Loans added view; a deleted loan is still listed as removed', () => {
+  const events = activityEvents([
+    row({ face_paise: 250000000 }),
+    row({ action: 'updated' }),
+    row({ action: 'deleted', detail: 'LNNOV9-2' }),
+    row({ face_paise: null, found: false, reference: null, detail: 'LNNOV9-2' }),
+    receipt(),
+  ]);
+  assert.deepEqual(events.map(e => e.isLoanAdded), [true, false, false, true, false]);
+  assert.equal(events[3].deleted, true);
+});

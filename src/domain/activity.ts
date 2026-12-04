@@ -2,7 +2,7 @@
 
 export type ActivityEvent = {
   at: string; title: string; who: string; reference: string; accountId: string | null; amountPaise: number | null;
-  isMoney: boolean; undone: boolean; deleted: boolean; receivedOn: string | null; note: string; by: string;
+  isMoney: boolean; isLoanAdded: boolean; undone: boolean; deleted: boolean; receivedOn: string | null; note: string; by: string;
 };
 
 const TITLES: Record<string, string> = {
@@ -61,6 +61,7 @@ export function activityEvents(rows: any[]): ActivityEvent[] {
         accountId: r.account_id || null,
         amountPaise: amount ?? null,
         isMoney,
+        isLoanAdded: key === 'account.created',
         undone: isMoney && !!r.undone,
         deleted: loanEvent && r.action !== 'deleted' && TITLES[key] !== undefined && !r.found,
         receivedOn: key === 'receipt.recorded' && r.received_date && r.received_date !== istDay(r.created_at) ? r.received_date : null,

@@ -1089,27 +1089,32 @@ function activityRow(e){
   const tags=[e.undone?pill('Undone','amber'):'',e.deleted?'<span class="activity-note">(removed since)</span>':'',e.receivedOn?`<span class="activity-note">received on ${esc(shortDate(e.receivedOn))}</span>`:'',e.note&&e.who?`<span class="activity-note">${esc(e.note)}</span>`:''].join(' ');
   return `<li class="activity-row${e.isMoney?' is-money':''}${e.undone?' is-undone':''}${e.deleted?' is-removed':''}"><div class="activity-who">${e.accountId?`<a href="#/loans/${e.accountId}">${name}</a>`:`<span>${name}</span>`}</div><div class="activity-what">${esc(e.title)} ${tags}</div><div class="activity-amount money">${e.amountPaise==null?'':fmt(e.amountPaise)}</div><time class="activity-time">${esc(istTime(e.at))}</time></li>`;
 }
-function activityDays(events){
+function activityDays(events,view){
   const days=new Map();
   for(const e of [...events].sort((a,b)=>b.at.localeCompare(a.at))){const day=istDay(e.at);if(!days.has(day))days.set(day,[]);days.get(day).push(e);}
-  return [...days].map(([day,list])=>{const received=list.filter(countsAsReceived).reduce((n,e)=>n+e.amountPaise,0);return `<section class="activity-day"><header><h2>${esc(shortDate(day))}</h2>${received?`<strong>Received ${fmt(received)}</strong>`:''}</header><ul>${list.map(activityRow).join('')}</ul></section>`;}).join('');
+  return [...days].map(([day,list])=>{
+    // Loans added view: how many loans that day and their total loan amount (removed loans not counted)
+    const added=view==='loans'?list.filter(e=>e.isLoanAdded&&!e.deleted):[];
+    const received=view==='loans'?0:list.filter(countsAsReceived).reduce((n,e)=>n+e.amountPaise,0);
+    const summary=added.length?`<strong>${added.length} loan${added.length===1?'':'s'} · ${fmt(added.reduce((n,e)=>n+(e.amountPaise||0),0))}</strong>`:received?`<strong>Received ${fmt(received)}</strong>`:'';
+    return `<section class="activity-day"><header><h2>${esc(shortDate(day))}</h2>${summary}</header><ul>${list.map(activityRow).join('')}</ul></section>`;
+  }).join('');
 }
 async function renderAudit(params=new URLSearchParams()){
   const current=localDate().slice(0,7),month=/^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('month')||'')?params.get('month'):current;
   const {events}=await api('/audit?month='+month);
   const label=new Intl.DateTimeFormat('en-IN',{timeZone:'UTC',month:'long',year:'numeric'}).format(new Date(month+'-01T00:00:00Z'));
   shell('audit',`<div class="activity-page"><div class="activity-head"><h1>Activity</h1><div class="activity-month"><a href="#/audit?month=${shiftMonth(month,-1)}" aria-label="Previous month">‹</a><strong>${esc(label)}</strong>${month<current?`<a href="#/audit?month=${shiftMonth(month,1)}" aria-label="Next month">›</a>`:'<span class="is-off" aria-hidden="true">›</span>'}</div></div>
-  <div class="activity-filter" role="group" aria-label="Show"><button type="button" id="activityMoney">Money received</button><button type="button" id="activityAll">All</button></div><div id="activityList"></div></div>`,'Activity');
-  const draw=moneyOnly=>{
-    state.activityMoneyOnly=moneyOnly;
-    const list=moneyOnly?events.filter(e=>e.isMoney):events;
-    document.querySelector('#activityList').innerHTML=list.length?activityDays(list):empty(moneyOnly?'No money received this month.':'No activity this month.');
-    document.querySelector('#activityAll').setAttribute('aria-pressed',String(!moneyOnly));
-    document.querySelector('#activityMoney').setAttribute('aria-pressed',String(moneyOnly));
+  <div class="activity-filter" role="group" aria-label="Show"><button type="button" id="activityMoney">Money received</button><button type="button" id="activityLoans">Loans added</button><button type="button" id="activityAll">All</button></div><div id="activityList"></div></div>`,'Activity');
+  const views={money:{button:'#activityMoney',keep:e=>e.isMoney,none:'No money received this month.'},loans:{button:'#activityLoans',keep:e=>e.isLoanAdded,none:'No loans added this month.'},all:{button:'#activityAll',keep:()=>true,none:'No activity this month.'}};
+  const draw=view=>{
+    state.activityView=view;
+    const list=events.filter(views[view].keep);
+    document.querySelector('#activityList').innerHTML=list.length?activityDays(list,view):empty(views[view].none);
+    for(const [key,v] of Object.entries(views))document.querySelector(v.button).setAttribute('aria-pressed',String(key===view));
   };
-  document.querySelector('#activityAll').onclick=()=>draw(false);
-  document.querySelector('#activityMoney').onclick=()=>draw(true);
-  draw(state.activityMoneyOnly!==false);
+  for(const [key,v] of Object.entries(views))document.querySelector(v.button).onclick=()=>draw(key);
+  draw(views[state.activityView]?state.activityView:'money');
 }
 const isAdminOrOwner=()=>['OWNER','ADMIN'].includes(state.me?.role);
 const canManageTeam=()=>isAdminOrOwner()||(state.me?.allowedPages||[]).includes('employees');
