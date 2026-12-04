@@ -16,6 +16,6 @@ test('pdf is produced, paginates, and refuses a schedule that does not match the
   const rows=Array.from({length:40},(_,i)=>({dueDate:`2026-12-${String(i%28+1).padStart(2,'0')}`,amountPaise:1000000}));
   const pdf=await repaymentSchedulePdf({borrowerName:'Test Traders',agreementDate:'2026-11-09',facePaise:40000000,installments:rows});
   assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
-  assert.equal((await PDFDocument.load(pdf)).getPageCount(),2);
+  assert.equal((await PDFDocument.load(pdf)).getPageCount(),3);
   await assert.rejects(repaymentSchedulePdf({borrowerName:'x',agreementDate:'2026-11-09',facePaise:1,installments:rows}),/does not add up/);
 });

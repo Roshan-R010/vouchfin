@@ -69,16 +69,26 @@ export async function repaymentSchedulePdf(input: SchedulePdfInput): Promise<Buf
   const { regular, bold } = fonts;
   const pages: PDFPage[] = [];
   const right = PAGE_W - MARGIN, contentW = right - MARGIN;
-  const col = { no: MARGIN + 14, date: MARGIN + 80, day: MARGIN + 220 };
-  const ROW_H = 26, FOOTER_Y = 36;
+  // Boxed table: S.No | Cheque date | Day | Amount. Big, bold, dark.
+  const edges = [MARGIN, MARGIN + 64, MARGIN + 214, MARGIN + 334, right];
+  const ROW_H = 40, HEAD_H = 40, FOOTER_Y = 36, PAD = 16, CELL = 16, HEAD = 14;
+  const BOX = rgb(0, 0, 0), DARK = rgb(0, 0, 0), HEAD_FILL = rgb(1, 0.92, 0.2), TOTAL_FILL = rgb(1, 0.97, 0.75);
 
-  const tableHeader = (page: PDFPage, y: number) => {
-    page.drawRectangle({ x: MARGIN, y: y - 8, width: contentW, height: 26, color: HEAD_BG });
-    const h = { size: 9, font: bold, color: MUTED };
-    page.drawText('NO.', { x: col.no, y, ...h }); page.drawText('CHEQUE DATE', { x: col.date, y, ...h });
-    page.drawText('DAY', { x: col.day, y, ...h });
-    page.drawText('AMOUNT', { x: right - 14 - bold.widthOfTextAtSize('AMOUNT', 9), y, ...h });
-    return y - 26;
+  /** Draws one boxed row whose top edge is at `top`; `fill` paints the row first. */
+  const boxRow = (page: PDFPage, top: number, h: number, merged: number[], fill?: ReturnType<typeof rgb>) => {
+    if (fill) page.drawRectangle({ x: MARGIN, y: top - h, width: contentW, height: h, color: fill });
+    page.drawRectangle({ x: MARGIN, y: top - h, width: contentW, height: h, borderColor: BOX, borderWidth: 1.2 });
+    for (let k = 1; k < edges.length - 1; k++) if (!merged.includes(k)) page.drawLine({ start: { x: edges[k], y: top }, end: { x: edges[k], y: top - h }, thickness: 1.2, color: BOX });
+  };
+  const textY = (top: number, h: number, size: number) => top - h / 2 - size * 0.36;
+  const tableHeader = (page: PDFPage, top: number) => {
+    boxRow(page, top, HEAD_H, [], HEAD_FILL);
+    const ty = textY(top, HEAD_H, HEAD), h = { size: HEAD, font: bold, color: DARK };
+    page.drawText('S.NO', { x: edges[0] + PAD, y: ty, ...h });
+    page.drawText('CHEQUE DATE', { x: edges[1] + PAD, y: ty, ...h });
+    page.drawText('DAY', { x: edges[2] + PAD, y: ty, ...h });
+    page.drawText('AMOUNT', { x: right - PAD - bold.widthOfTextAtSize('AMOUNT', HEAD), y: ty, ...h });
+    return top - HEAD_H;
   };
   const newPage = (first: boolean) => {
     const page = doc.addPage([PAGE_W, PAGE_H]); pages.push(page);
@@ -116,24 +126,26 @@ export async function repaymentSchedulePdf(input: SchedulePdfInput): Promise<Buf
   drawRuns(page, line, MARGIN, ly, 12, bold);
   y = ly - 36;
 
-  y = tableHeader(page, y) - 10;
+  y = tableHeader(page, y + 10);
   rows.forEach((r, i) => {
-    if (y < FOOTER_Y + 50) { page = newPage(false); y = tableHeader(page, 760) - 10; }
-    page.drawText(String(i + 1), { x: col.no, y, size: 10.5, font: regular, color: MUTED });
-    page.drawText(formatDate(r.dueDate), { x: col.date, y, size: 10.5, font: regular, color: INK });
-    page.drawText(weekday(r.dueDate), { x: col.day, y, size: 10.5, font: regular, color: MUTED });
-    drawRight(page, [{ m: r.amountPaise }], right - 14, y, 10.5, regular);
-    page.drawLine({ start: { x: MARGIN, y: y - 9 }, end: { x: right, y: y - 9 }, thickness: 0.4, color: LINE });
+    if (y - ROW_H < FOOTER_Y + 24) { page = newPage(false); y = tableHeader(page, 770); }
+    boxRow(page, y, ROW_H, []);
+    const ty = textY(y, ROW_H, CELL);
+    page.drawText(String(i + 1), { x: edges[0] + PAD, y: ty, size: CELL, font: bold, color: DARK });
+    page.drawText(formatDate(r.dueDate), { x: edges[1] + PAD, y: ty, size: CELL, font: bold, color: DARK });
+    page.drawText(weekday(r.dueDate), { x: edges[2] + PAD, y: ty, size: CELL, font: bold, color: DARK });
+    drawRight(page, [{ m: r.amountPaise }], right - PAD, ty, CELL, bold, DARK);
     y -= ROW_H;
   });
 
-  // Totals stay together on one page.
-  if (y < FOOTER_Y + 70) { page = newPage(false); y = 760; }
-  y -= 6;
-  page.drawLine({ start: { x: MARGIN, y: y + 16 }, end: { x: right, y: y + 16 }, thickness: 1, color: BRAND });
-  page.drawText(`Total cheques: ${rows.length}`, { x: col.no, y: y - 4, size: 11, font: bold, color: INK });
-  page.drawText('Grand total', { x: col.day, y: y - 4, size: 11, font: bold, color: INK });
-  drawRight(page, [{ m: total }], right - 14, y - 4, 11, bold);
+  // Total row: one merged label cell plus the amount, kept on the same page as the last rows.
+  const TOTAL_H = 44, TOTAL = 17;
+  if (y - TOTAL_H < FOOTER_Y + 24) { page = newPage(false); y = tableHeader(page, 770); }
+  boxRow(page, y, TOTAL_H, [1, 2], TOTAL_FILL);
+  page.drawRectangle({ x: MARGIN, y: y - TOTAL_H, width: contentW, height: TOTAL_H, borderColor: BOX, borderWidth: 1.8 });
+  const tty = textY(y, TOTAL_H, TOTAL), label = `TOTAL  (${rows.length} cheques)`;
+  page.drawText(label, { x: edges[3] - PAD - bold.widthOfTextAtSize(label, TOTAL), y: tty, size: TOTAL, font: bold, color: DARK });
+  drawRight(page, [{ m: total }], right - PAD, tty, TOTAL, bold, DARK);
 
   pages.forEach((p, i) => {
     p.drawLine({ start: { x: MARGIN, y: FOOTER_Y + 14 }, end: { x: right, y: FOOTER_Y + 14 }, thickness: 0.4, color: LINE });
