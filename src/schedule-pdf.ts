@@ -93,11 +93,9 @@ export async function repaymentSchedulePdf(input: SchedulePdfInput): Promise<Buf
   const newPage = (first: boolean) => {
     const page = doc.addPage([PAGE_W, PAGE_H]); pages.push(page);
     if (first) {
-      page.drawText('PRIYAM FINANCE', { x: MARGIN, y: 790, size: 12, font: bold, color: BRAND });
-      page.drawText('Repayment Schedule', { x: MARGIN, y: 758, size: 22, font: bold, color: INK });
-      page.drawLine({ start: { x: MARGIN, y: 744 }, end: { x: right, y: 744 }, thickness: 0.8, color: BRAND });
+      page.drawText('Repayment Schedule', { x: MARGIN, y: 786, size: 22, font: bold, color: INK });
+      page.drawLine({ start: { x: MARGIN, y: 772 }, end: { x: right, y: 772 }, thickness: 0.8, color: BRAND });
     } else {
-      page.drawText('PRIYAM FINANCE', { x: MARGIN, y: 800, size: 9, font: bold, color: BRAND });
       page.drawText('Repayment Schedule (continued)', { x: right - regular.widthOfTextAtSize('Repayment Schedule (continued)', 9), y: 800, size: 9, font: regular, color: MUTED });
       page.drawLine({ start: { x: MARGIN, y: 790 }, end: { x: right, y: 790 }, thickness: 0.5, color: LINE });
     }
@@ -106,27 +104,27 @@ export async function repaymentSchedulePdf(input: SchedulePdfInput): Promise<Buf
 
   let page = newPage(true), y: number;
   // Loan details: label above value, two columns.
-  // labels 10 pt, values 17 pt: the key figures read at a glance (brand, title and borrower name unchanged)
-  const LABEL = 10, VALUE = 17;
+  // labels 13 pt, values 22 pt: the key figures read at a glance
+  const LABEL = 13, VALUE = 22;
   const detail = (label: string, runs: Run[], x: number, top: number) => {
     page.drawText(label.toUpperCase(), { x, y: top, size: LABEL, font: bold, color: MUTED });
-    drawRuns(page, runs, x, top - 23, VALUE, bold);
+    drawRuns(page, runs, x, top - 28, VALUE, bold);
   };
   const midX = MARGIN + contentW / 2 + 10;
-  drawRuns(page, [{ t: safe(input.borrowerName).slice(0, 38) }], MARGIN, 699, 14, bold);
-  detail('Loan agreement date', [{ t: longDate(input.agreementDate) }], midX, 716);
-  detail('Total repayment amount', [{ m: input.facePaise }], MARGIN, 662);
-  detail('Number of cheques', [{ t: String(rows.length) }], midX, 662);
+  drawRuns(page, [{ t: safe(input.borrowerName).slice(0, 38) }], MARGIN, 720, 14, bold);
+  detail('Loan agreement date', [{ t: longDate(input.agreementDate) }], midX, 744);
+  detail('Total repayment amount', [{ m: input.facePaise }], MARGIN, 682);
+  detail('Number of cheques', [{ t: String(rows.length) }], midX, 682);
   // Installment summary, wrapped to the content width.
-  page.drawText('INSTALLMENT SUMMARY', { x: MARGIN, y: 608, size: LABEL, font: bold, color: MUTED });
+  page.drawText('INSTALLMENT SUMMARY', { x: MARGIN, y: 620, size: LABEL, font: bold, color: MUTED });
   const parts: Run[][] = installmentSummary(rows.map(r => r.amountPaise)).map(s => [{ m: s.paise }, { t: ` × ${s.count}` }]);
-  let line: Run[] = [], ly = 585;
+  let line: Run[] = [], ly = 592;
   for (const part of parts) {
     const next = line.length ? [...line, { t: '  +  ' }, ...part] : part;
-    if (line.length && runWidth(next, VALUE, bold) > contentW) { drawRuns(page, line, MARGIN, ly, VALUE, bold); ly -= 23; line = part; } else line = next;
+    if (line.length && runWidth(next, VALUE, bold) > contentW) { drawRuns(page, line, MARGIN, ly, VALUE, bold); ly -= 29; line = [{ t: '+  ' }, ...part]; } else line = next;
   }
   drawRuns(page, line, MARGIN, ly, VALUE, bold);
-  y = ly - 36;
+  y = ly - 34;
 
   y = tableHeader(page, y + 10);
   rows.forEach((r, i) => {
@@ -151,7 +149,6 @@ export async function repaymentSchedulePdf(input: SchedulePdfInput): Promise<Buf
 
   pages.forEach((p, i) => {
     p.drawLine({ start: { x: MARGIN, y: FOOTER_Y + 14 }, end: { x: right, y: FOOTER_Y + 14 }, thickness: 0.4, color: LINE });
-    p.drawText('Priyam Finance', { x: MARGIN, y: FOOTER_Y, size: 8.5, font: regular, color: MUTED });
     const label = `Page ${i + 1} of ${pages.length}`;
     p.drawText(label, { x: right - regular.widthOfTextAtSize(label, 8.5), y: FOOTER_Y, size: 8.5, font: regular, color: MUTED });
   });
