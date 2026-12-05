@@ -111,7 +111,13 @@ export async function repaymentSchedulePdf(input: SchedulePdfInput): Promise<Buf
     drawRuns(page, runs, x, top - 28, VALUE, bold);
   };
   const midX = MARGIN + contentW / 2 + 10;
-  drawRuns(page, [{ t: safe(input.borrowerName).slice(0, 38) }], MARGIN, 720, 14, bold);
+  // Party name: same size as the values, level with the date; a long name takes a second line above, then shrinks to fit the column.
+  const nameW = midX - MARGIN - 16, words = safe(input.borrowerName).slice(0, 38).split(/\s+/);
+  let first = words.shift()!;
+  while (words.length && bold.widthOfTextAtSize(`${first} ${words[0]}`, VALUE) <= nameW) first += ` ${words.shift()}`;
+  const nameLines = words.length ? [first, words.join(' ')] : [first];
+  const nameSize = Math.min(VALUE, ...nameLines.map(t => VALUE * nameW / bold.widthOfTextAtSize(t, VALUE)));
+  nameLines.forEach((t, i) => page.drawText(t, { x: MARGIN, y: 716 + (nameLines.length - 1 - i) * 28, size: nameSize, font: bold, color: INK }));
   detail('Loan agreement date', [{ t: longDate(input.agreementDate) }], midX, 744);
   detail('Total repayment amount', [{ m: input.facePaise }], MARGIN, 682);
   detail('Number of cheques', [{ t: String(rows.length) }], midX, 682);
