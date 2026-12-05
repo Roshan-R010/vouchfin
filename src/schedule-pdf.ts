@@ -106,24 +106,26 @@ export async function repaymentSchedulePdf(input: SchedulePdfInput): Promise<Buf
 
   let page = newPage(true), y: number;
   // Loan details: label above value, two columns.
+  // labels 10 pt, values 17 pt: the key figures read at a glance (brand, title and borrower name unchanged)
+  const LABEL = 10, VALUE = 17;
   const detail = (label: string, runs: Run[], x: number, top: number) => {
-    page.drawText(label.toUpperCase(), { x, y: top, size: 8, font: bold, color: MUTED });
-    drawRuns(page, runs, x, top - 17, 12, bold);
+    page.drawText(label.toUpperCase(), { x, y: top, size: LABEL, font: bold, color: MUTED });
+    drawRuns(page, runs, x, top - 23, VALUE, bold);
   };
   const midX = MARGIN + contentW / 2 + 10;
   drawRuns(page, [{ t: safe(input.borrowerName).slice(0, 38) }], MARGIN, 699, 14, bold);
   detail('Loan agreement date', [{ t: longDate(input.agreementDate) }], midX, 716);
-  detail('Total repayment amount', [{ m: input.facePaise }], MARGIN, 668);
-  detail('Number of cheques', [{ t: String(rows.length) }], midX, 668);
+  detail('Total repayment amount', [{ m: input.facePaise }], MARGIN, 662);
+  detail('Number of cheques', [{ t: String(rows.length) }], midX, 662);
   // Installment summary, wrapped to the content width.
-  page.drawText('INSTALLMENT SUMMARY', { x: MARGIN, y: 620, size: 8, font: bold, color: MUTED });
+  page.drawText('INSTALLMENT SUMMARY', { x: MARGIN, y: 608, size: LABEL, font: bold, color: MUTED });
   const parts: Run[][] = installmentSummary(rows.map(r => r.amountPaise)).map(s => [{ m: s.paise }, { t: ` × ${s.count}` }]);
-  let line: Run[] = [], ly = 603;
+  let line: Run[] = [], ly = 585;
   for (const part of parts) {
     const next = line.length ? [...line, { t: '  +  ' }, ...part] : part;
-    if (line.length && runWidth(next, 12, bold) > contentW) { drawRuns(page, line, MARGIN, ly, 12, bold); ly -= 17; line = part; } else line = next;
+    if (line.length && runWidth(next, VALUE, bold) > contentW) { drawRuns(page, line, MARGIN, ly, VALUE, bold); ly -= 23; line = part; } else line = next;
   }
-  drawRuns(page, line, MARGIN, ly, 12, bold);
+  drawRuns(page, line, MARGIN, ly, VALUE, bold);
   y = ly - 36;
 
   y = tableHeader(page, y + 10);
