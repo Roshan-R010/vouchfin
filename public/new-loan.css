@@ -61,7 +61,7 @@
 .new-loan-section-head>button,.new-loan-page #addGroup,.new-loan-page #previewSchedule{min-height:38px;padding:8px 13px;border:1px solid #b8cdf1;border-radius:7px;background:#fff;color:#1d4ed8;font-family:inherit;font-size:12px;font-weight:700;cursor:pointer;transition:border-color .15s ease,background-color .15s ease}
 .new-loan-section-head>button:hover,.new-loan-page #addGroup:hover,.new-loan-page #previewSchedule:hover{border-color:var(--nl-blue);background:var(--nl-blue-soft)}
 .new-loan-section-head>button{margin-left:auto}
-.new-loan-page .partner-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr) minmax(0,1.25fr) auto;gap:10px 12px;align-items:start;margin:0}
+.new-loan-page .partner-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr) auto;gap:10px 12px;align-items:start;margin:0}
 /* Contributors: basis switch + one ledger where every person shows the same three figures */
 .basis-switch{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px 14px;margin:0 0 16px;padding:0;border:0}
 .basis-switch legend{float:left;padding:0;color:#475569;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em} /* matches the form field labels */

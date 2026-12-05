@@ -14,13 +14,14 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
       for(const [id,name,roles] of [[owner,'Ayyappan','OWNER,INVESTOR'],[soloBorrower,'Solo Business','BORROWER'],[jointBorrower,'Joint Business','BORROWER'],[investor,'Investor','INVESTOR'],[manager,'External Manager','MANAGER']]){
         await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',id,name,'PERSON',roles,'','',now());
       }
+      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
       await run(db,'UPDATE parties SET is_owner=true WHERE id=?',owner);
       await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',organization,'Linked Organisation','ORGANIZATION','BUSINESS','','',now());
       await run(db,'UPDATE parties SET phone=? WHERE id=?','9876543210',organization);
       await run(db,'UPDATE parties SET organization_id=? WHERE id=?',organization,jointBorrower);
       assert.equal((await one(db,'SELECT organization_id FROM parties WHERE id=?',jointBorrower)).organization_id,organization);
       const solo=await createAccount({type:'SOLO_SELF_MANAGED',arrangement:'NONE',borrowerId:soloBorrower,face:'10000',rate:'10',agreementDate:day,schedule:{mode:'COUNT',count:10,firstDate:day,intervalDays:7},basis:'FACE_SHARE',partners:[]},owner);
-      const joint=await createAccount({type:'JOINT_SELF_MANAGED',arrangement:'NONE',borrowerId:jointBorrower,face:'3000',rate:'10',agreementDate:day,schedule:{mode:'COUNT',count:3,firstDate:day,intervalDays:1},basis:'FACE_SHARE',partners:[{partyId:investor,amount:'1500'}]},owner);
+      const joint=await createAccount({type:'JOINT_SELF_MANAGED',arrangement:'NONE',borrowerId:jointBorrower,face:'3000',rate:'10',agreementDate:day,schedule:{mode:'COUNT',count:3,firstDate:day,intervalDays:1},basis:'FACE_SHARE',partners:[{partyId:investor,amount:'1500'}],partnerCustody:[{partyId:investor,custody:'DIRECT'}]},owner);
       const month=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][Number(day.slice(5,7))-1];
       const prefix=`LN${month}${Number(day.slice(8,10))}-`;
       assert.ok(solo.reference.startsWith(prefix));
@@ -138,7 +139,7 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
       const businessBeforeExternal=await businessDashboard();
       const ganeshStake=await createAccount({type:'EXTERNAL',arrangement:'OWN_STAKE_EXTERNALLY_MANAGED',managerId:manager,face:'250000',rate:'17',agreementDate:day,basis:'FACE_SHARE',partners:[]},owner);
       const trueSolo=await createAccount({type:'EXTERNAL',arrangement:'MANAGED_POOL',managerId:trueFinance,face:'500000',rate:'17',agreementDate:day,basis:'FACE_SHARE',partners:[]},owner);
-      const trueJoint=await createAccount({type:'EXTERNAL',arrangement:'MANAGED_POOL',managerId:trueFinance,face:'500000',rate:'17',agreementDate:day,basis:'FACE_SHARE',partners:[{partyId:manager,amount:'250000'}]},owner);
+      const trueJoint=await createAccount({type:'EXTERNAL',arrangement:'MANAGED_POOL',managerId:trueFinance,face:'500000',rate:'17',agreementDate:day,basis:'FACE_SHARE',partners:[{partyId:manager,amount:'250000'}],partnerCustody:[{partyId:manager,custody:'DIRECT'}]},owner);
       assert.equal((await accountView(ganeshStake.id)).account.borrower_id,null);
       assert.equal((await accountView(ganeshStake.id)).contributions.length,1);
       assert.equal((await accountView(trueSolo.id)).contributions.length,1);
@@ -150,7 +151,7 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
       assert.equal(personal.externalBreakdown.find((row:any)=>row.managerId===trueFinance)?.poolFace,100000000);
       assert.deepEqual((await businessDashboard()).metrics,businessBeforeExternal.metrics);
       assert.equal((await chequeList('today')).rows.some(row=>[ganeshStake.id,trueSolo.id,trueJoint.id].includes(row.account_id)),false);
-      await updateAccount(trueJoint.id,{partners:[{partyId:manager,amount:'200000'}],basis:'FACE_SHARE'},owner);
+      await updateAccount(trueJoint.id,{partners:[{partyId:manager,amount:'200000'}],partnerCustody:[{partyId:manager,custody:'DIRECT'}],basis:'FACE_SHARE'},owner);
       assert.equal((await accountView(trueJoint.id)).contributions.find(c=>c.party_id===owner)?.face_paise,30000000);
       await assert.rejects(createAccount({type:'EXTERNAL',arrangement:'MANAGED_POOL',managerId:manager,face:'1000',rate:'10',agreementDate:day,partners:[]},owner),/do not match/);
       await assert.rejects(createAccount({type:'EXTERNAL',arrangement:'MANAGED_POOL',managerId:trueFinance,face:'1000',rate:'10',agreementDate:day,partners:[{partyId:investor,amount:'500'}]},owner),/does not allow/);

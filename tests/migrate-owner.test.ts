@@ -8,6 +8,7 @@ test('migrateOwnerAccount backfills email/role on the one pre-migration user and
   const id = uuid();
   try {
     await transaction(db, async () => {
+      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
       await run(db, "UPDATE users SET email = 'placeholder-' || id || '@example.com' WHERE email IS NULL");
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', id, 'migrate-owner-' + id, 'test-only', now());
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', id, 'Migrate Owner Test', 'PERSON', 'OWNER,INVESTOR', '', '', now());

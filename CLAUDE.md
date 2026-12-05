@@ -21,6 +21,8 @@ CSS: `styles.css` (global), `design.css` (cards/layout), `dashboard.css`, `today
 - `src/domain/money.ts` — `calculateLoan`, `applyMediatorCommission`, `allocate` (largest remainder), `contributions`
 - `src/domain/accounts.ts` — `classifyAccount` (validates type/arrangement combos)
 - `src/domain/schedule.ts` — `scheduleByCount`, `scheduleByAmount`, `manualSchedule`, `scheduleDates`
+- `src/domain/outstanding.ts` — `ownShareOf`, `buildOutstanding`, `parseOutstandingSections`, `parseMonthRange` (Personal "Outstanding Amount")
+- `src/domain/loan-edit.ts` — `loanTermChanges` (what an Edit Loan request really changes), `hasActivePayments`
 - `src/domain/document-processing.ts` — `compressImage` (sharp → WebP q85, max 2000px), `compressPdf` (signed PDFs left untouched)
 
 **Service layer**:
@@ -52,9 +54,9 @@ All money is **integer paise** (`BIGINT`; ₹1 = 100 paise). Dates are `YYYY-MM-
 | `installments` | Schedule rows (`sequence_no`, `due_date`, `amount_paise`, `manually_overridden`). |
 | `installment_decisions` | External-loan only: an installment marked CANCELLED (no money expected). |
 | `receipts` | Payments. `reversal_of` links a reversal to the original. |
-| `cheques` | One per installment, self-managed loans only. PENDING → PASSED / BOUNCED, or SET_ASIDE while the installment is paid in parts. |
-| `bounce_reminders` | Created when a cheque is confirmed BOUNCED (one per cheque). PENDING → RESOLVED ("collected") or CANCELLED (bounce undone). |
-| `notifications` | Bell items, one per bounce reminder; `read_at` set when read or collected. |
+| `cheques` | Self-managed loans only. One per installment, plus a new one each time a bounced cheque is given a new date (`replaces_cheque_id` → the bounced one; at most one follow-up each). The installment's **current cheque** is the one nothing replaces (`CURRENT_CHEQUE(alias)` in `service.prisma.ts`); older ones are locked references. PENDING → PASSED / BOUNCED, or SET_ASIDE while the installment is paid in parts. |
+| `bounce_reminders` | Created when a cheque is confirmed BOUNCED (one per cheque). PENDING → RESOLVED ("Seen") or CANCELLED (bounce undone). Its `bounce_date` is also how a later-passed cheque shows "Bounced earlier". |
+| `notifications` | Bell items, one per bounce reminder; `read_at` set when read or Seen. |
 | `distributions` | Payouts to partners (External loans). |
 | `loan_documents` | Metadata for files in Supabase Storage (original vs stored size, category AGREEMENT/CHEQUE/BORROWER_DOCUMENT/OTHER). |
 | `cash_cutover`, `cash_movements`, `cash_allocations` | Cash ledger (see Cash Tracking). |
@@ -84,7 +86,7 @@ Ayyappan invests through an outside manager. The arrangement comes from the chos
 
 Through loans: schedule optional, **no cheques**, no borrower schedule PDF. Installments are marked on the loan page: **Passed** records a receipt for the remaining amount; **Cancelled** writes an `installment_decisions` row (undoable). Manager IDs live in `src/external-managers.ts` (env: `FINFAM_GANESH_MANAGER_ID`, `FINFAM_TRUE_FINANCE_MANAGER_ID`).
 
-Any unpaid installment can have its due date moved; a pending cheque's `scheduled_date` follows.
+Any unpaid, not-cancelled installment of an Active loan can have its due date moved (`setInstallmentDate` enforces it); its current cheque's `scheduled_date` follows. A bounced cheque cannot move (give it a new date instead); moving a new date changes only that cheque, never the agreed `due_date`. Through Passed / Cancelled also needs an Active loan.
 
 ---
 
@@ -126,7 +128,7 @@ Ayyappan's entry is always `expected − sum(partner entries)` and must be > 0.
 - Each row and Ayyappan's remainder show "Loan ₹X · Cash ₹Y · Interest ₹Z". This is a display estimate; the server's `allocate()` result can differ by a paisa.
 
 ### Editing contributors
-Edit Loan opens in the loan's stored basis with `entered_paise` values; its switch rescales using the saved face/net. The server only switches basis when new partner amounts are sent (`updateAccount`): otherwise old entries are reused with their stored basis. Contributors cannot be edited after a distribution, and financial terms are locked once payments or cheque results exist.
+Edit Loan opens in the loan's stored basis with `entered_paise` values; its switch rescales using the saved face/net. The server only switches basis when new partner amounts are sent (`updateAccount`): otherwise old entries are reused with their stored basis. Contributors cannot be edited after a distribution, and financial terms are locked once payments or cheque results exist. The form sends every field back, so `updateAccount` decides what changed by comparing values (`loanTermChanges` in `src/domain/loan-edit.ts`), never by what was sent; "paid" means a receipt that has not been reversed (`hasActivePayments`). Edit Loan disables the locked fields instead of letting the save fail.
 
 ### Cash and contributions
 `postLoanCash` always uses `contributions.net_paise` (actual cash), so the basis never affects the cash ledger.
@@ -143,7 +145,9 @@ Edit Loan opens in the loan's stored basis with `entered_paise` values; its swit
 **Collections forecast** (`/api/dashboard/collections-forecast`): always exactly 10 days (today + 9) of pending cheque amounts on active self-managed loans, net of partial payments; `/collections-forecast/:date` gives the per-loan detail.
 
 ### Personal (`#/personal`, `/api/dashboard/personal`)
-**Ayyappan's own share across all three types**, from `contributions` filtered to the owner party — partner money never inflates his totals. Also cash activity, add-fund, opening cash, personal statement PDF.
+**Ayyappan's own share across all three types**, from `contributions` filtered to the owner party — partner money never inflates his totals. Also cash activity, add-fund, opening cash, personal statement PDF. The **My Investments** table shows the first 10 loans with a *Show all N loans* button; search looks through every loan.
+
+**Outstanding Amount** (KPI card, replaced "Invested This Period"; click opens the panel): Ayyappan's share of what borrowers still owe, Active + Defaulted loans. Per loan (`ownShareOf` in `src/domain/outstanding.ts`): due = face − Cancelled Through installments; due and money received are each split by contribution `face_paise` with `allocate()`, so **my share = received + owed** to the paisa (Solo / Ganesh = 100%, Joint / True Finance = his part only). Sections Solo · Joint · Through · Ganesh · Through · True Finance (by manager ID). Two views (`view=detailed|short`, Detailed default): **Detailed** lists each section's parties (party name · outstanding; a borrower's loans added together, grouped by company when the borrower belongs to one; `section.parties`) with a subtotal, then Overall; **Short** gives only each type's total and the grand total. Filters: loan-type chips (at least one on) and All loans / loans started between two months (`agreement_date`). Through loans with no receipts are flagged "No collections recorded". `GET /api/dashboard/personal/outstanding[.pdf]?only=solo,joint,ganesh,trueFinance&from=YYYY-MM&to=YYYY-MM` (`src/outstanding.ts`, PDF `src/outstanding-pdf.ts`).
 
 ---
 
@@ -154,7 +158,7 @@ Each `cash_movement` has managed in/out; `cash_allocations` hold per-party owned
 Kinds: `OPENING`, `ADD_FUND`, `LOAN_OUT`, `PARTNER_CASH`, `COLLECTION`, `RECEIPT_REVERSAL`, `PARTNER_PAYOUT`, `CORRECTION`.
 
 Starts at a one-time `cash_cutover`; loans dated before it are ignored. Loan create/edit → `postLoanCash` (edit reverses the old one first); receipt → `postReceiptCash`; deletes → `reverseCashSource`.
-Add Loan asks where Ayyappan paid from (`MANAGED` cash for lending / `OUTSIDE` personal cash) and how each partner paid: `NEW_HELD` (gave cash to Ayyappan), `ALREADY_HELD` (Ayyappan already held it), `DIRECT` (paid borrower/manager directly, bypasses managed cash).
+Add Loan / Edit Loan keep these questions in the form but **hidden** (`.cash-choice.hide`), so their defaults are always sent: where Ayyappan paid from (`MANAGED` cash for lending, default / `OUTSIDE` personal cash) and how each partner paid: `NEW_HELD` (gave cash to Ayyappan, default), `ALREADY_HELD` (Ayyappan already held it), `DIRECT` (paid borrower/manager directly, bypasses managed cash). Edit keeps a loan's stored choices.
 
 ---
 
@@ -166,9 +170,16 @@ Saving a self-managed loan's schedule auto-creates one `PENDING` cheque per inst
 - **Yesterday's Cheques** (`#/cheques/yesterday`): confirm the bank result.
   - **Passed** → confirmed receipt, balance reduced.
   - **Bounced** → balance stays open, a `bounce_reminders` row and a bell `notification` are created.
-- Marking a reminder **collected** resolves it and marks its notification read.
+- **Bounce reminders are follow-up nudges only** ("You marked this cheque Bounced. Follow it up."), never money. **Seen** (`markBounceReminderSeen`, `PATCH /api/bounce-reminders/:id/seen`) resolves it and its bell item, so it disappears; a reminder removed by Undo Bounced cannot be marked Seen. Payments never change a reminder.
+- **A bounced cheque is a locked reference.** No Passed, part payments or date change on it. The loan page offers **＋ New date** (any time later, `addRedeposit`, `POST /api/cheques/:id/redeposit` `{date}`, date ≥ the bounced cheque's date): a new PENDING cheque for the same installment, for the amount still open, shown as a ↳ row under the bounced one (reference row) and acting like any installment: date edit, Passed / Bounced, part payments, multi-select, worklists, forecast, My collections. It can bounce again (another new date). The installment total never changes. **✕ Remove date** (`removeRedeposit`, `POST /api/cheques/:id/remove`) takes back a new date with nothing recorded. Undo Bounced on a cheque whose new date has nothing recorded removes that date too; otherwise undo the new date's result/parts first. Follow-up lists and the Business dashboard skip bounced cheques that already have a new date; bounce counts on borrower pages keep them (history). Older data: a cheque passed straight after a bounce shows "Bounced earlier" and Undo Passed returns it to BOUNCED. Migration `20261205_cheque_redeposit`.
 
-**Part payments** (`savePartPayments`, `POST /api/installments/:id/part-payments`): an installment can be paid in pieces from a panel (S.No · Date · Amount) on the loan page. Each piece is an ordinary receipt with `method='PART'`; the panel saves the whole list at once (unchanged rows kept, changed/removed rows reversed — needs `reverse_receipt` or Owner/Admin). While part payments exist the installment's cheque is `SET_ASIDE`, so it drops off every cheque worklist and the forecast; removing the last one (or reversing it from Receipts) puts it back to `PENDING`. Not allowed on a cheque with a Passed/Bounced result, a Cancelled installment, or one already paid another way. UI: the part-payment icon shows only on the earliest open installment; others via ⋯ → *Part payment…*; a part-mode row shows a progress bar (amber part-paid, green "Paid in parts", red past due and short) instead of its buttons.
+**Part payments** (`savePartPayments`, `POST /api/installments/:id/part-payments`): an installment can be paid in pieces from a panel (S.No · Date · Amount) on the loan page. Each piece is an ordinary receipt with `method='PART'`; the panel saves the whole list at once (unchanged rows kept, changed/removed rows reversed — needs `reverse_receipt` or Owner/Admin). While part payments exist the installment's cheque is `SET_ASIDE`, so it drops off every cheque worklist and the forecast; removing the last one (or reversing it from Receipts) puts it back to `PENDING`. Part mode only touches the current cheque. Not allowed on a Bounced cheque (give it a new date and pay that one in parts) or a Passed cheque (undo first), a Cancelled installment, or one already paid another way. UI: the part-payment icon shows only on the earliest open installment; others via ⋯ → *Part payment…*; a part-mode row shows a progress bar (amber part-paid, green "Paid in parts", red past due and short) instead of its buttons.
+
+**Select several installments** (loan page → ⋯ → *Select installments…*, needs `confirm_cheque_result` or Owner/Admin): checkboxes appear on every pending, unpaid current cheque (future ones too) and a bar gives **✓ Passed** / **Bounced** for all ticked at once (`confirmChequeResults`, `POST /api/cheques/results` `{chequeIds,status}`, one loan, all or nothing). `confirmChequeResult` itself refuses Bounced on a cheque not due yet and any result on a loan that is not Active, so every route shares those rules.
+
+**Close loan (paid early)** (loan page → ⋯, Solo / Joint, Active, needs `confirm_cheque_result` or Owner/Admin): `closeLoan`, `POST /api/accounts/:id/close` `{receivedDate}` (≤ today; receipts get method `EARLY_CLOSE`, a label only). Every open installment gets a receipt for its remaining amount on that date: a pending unpaid cheque becomes PASSED (linked receipt, so ⋯ Undo Passed still works); a bounced one stays as the reference and gets a new date on the payment date, already PASSED; a part-paid one gets a final `PART` receipt. Bounce reminders are left for Seen. Then the loan is COMPLETED (audit `account.closed_early`). Undoing a Passed cheque or reversing a receipt on a COMPLETED loan sets it back to ACTIVE automatically (`reopenIfCompleted`).
+
+**Auto-complete**: an Active loan becomes COMPLETED as soon as nothing is left to collect (received ≥ loan amount − Cancelled Through installments), whichever way the last money came: Passed (single or bulk), part payments, Through Passed / Cancelled, or a recorded payment (`completeIfSettled`, audit `status_changed`). Undo Passed, a receipt reversal or undoing a Cancel reopens it only if something is owed again (`reopenIfCompleted`; undoing a Cancel is allowed on a COMPLETED Through loan for that reason). Defaulted loans are never completed automatically. `scripts/complete-settled-loans.ts [--apply]` completed the loans that were already fully paid before this rule.
 
 **Undo a mistaken result**: loan page → ⋯ menu → *Undo Passed / Bounced* (only shown when a cheque has a result and the user is Owner/Admin or has `edit_finalized_records`). `resetChequeResult` puts the cheque back to PENDING; for Passed it also reverses the receipt and its cash, for Bounced it marks the reminder `CANCELLED` (hidden from the bell). Bouncing the same cheque again reopens its reminder/notification (unique per cheque). The cheque worklists themselves never show an undo button — keep it in the ⋯ menu.
 
@@ -176,7 +187,7 @@ Saving a self-managed loan's schedule auto-creates one `PENDING` cheque per inst
 
 ## Activity and Borrower / Partner pages
 
-- **Activity** (`#/audit`, `audit` permission): one month of `audit_events` grouped by India-time day. Opens on *Money received* (cheques passed + payments recorded); *Loans added* lists only `account.created` events (`isLoanAdded`) with each day's loan count and total loan amount (removed loans struck through, not counted); *All* is the optional view. A passed cheque is listed once; undone, reversed and removed records are struck through and excluded from day totals. "Removed since" also covers cheques and installments replaced when a loan's schedule is edited. Marking a bounce reminder collected records no receipt, so it is not counted.
+- **Activity** (`#/audit`, `audit` permission): one month of `audit_events` grouped by India-time day. Opens on *Money received* (cheques passed + payments recorded); *Loans added* lists only `account.created` events (`isLoanAdded`) with each day's loan count and total loan amount (removed loans struck through, not counted); *All* is the optional view. A passed cheque is listed once; undone, reversed and removed records are struck through and excluded from day totals. "Removed since" also covers cheques and installments replaced when a loan's schedule is edited. Seen on a bounce reminder records no money, so it is not counted.
 - **Borrower / partner page** (`#/parties/:id`): standing badge and their loans in the All Loans row format. Partners see their own **Amount invested** (`contributions.net_paise`) and **Profit** (`profit_paise`, expected interest share) across the listed loans; borrowers see full-amount totals. Borrowers also see late installments (past due, unpaid, not cancelled, loan not completed). Partners see no late payments; they get **Through** / **Joint** filter buttons (click again to show all) that also filter the totals.
 
 ---
@@ -196,6 +207,7 @@ Uploaded per loan (`/api/accounts/:id/documents`, multipart via busboy, size lim
 - **Permission map** (`src/auth/permissions.ts`) is the single source of truth: every API route maps to a page key (and optionally an action key). Unknown routes are denied. Add new routes here.
   - Pages: `business_dashboard, personal_dashboard, loans, receipts, cheques, distributions, parties, documents, cash, notifications, audit, employees`
   - Actions: `delete_account, delete_party, reverse_receipt, confirm_cheque_result, record_distribution, delete_document, edit_finalized_records`
+  - Frontend buttons use `canDo(page, action)` in `public/app.js` with the same page + action as the route they call, so nobody sees a button that would be refused.
 - **Employees page** (`#/employees`, `/api/admin/employees`): Owner manages everyone except themselves; Admins manage Employees only; an Employee with the `employees` page can manage other Employees but can only grant permissions they have and never Employee Management itself.
 - **Owner vs actor**: `getOwnerPartyId()` = whose money (Ayyappan). `actor` = who is clicking. Never mix them.
 
@@ -225,13 +237,16 @@ All writes need `x-csrf-token` and an `idempotency-key` UUID. Permission per rou
 | GET · GET | `/api/cheques/expected?date=&to=&only=` · `/api/cheques/expected.pdf` | My collections (own cheques + Through installments) · PDF |
 | POST | `/api/installments/:id/part-payments` | Save an installment's part payments (whole list) |
 | POST | `/api/cheques/:id/result` · `/api/cheques/:id/reset` | Passed / Bounced · undo a result (`edit_finalized_records`) |
+| POST · POST | `/api/cheques/results` · `/api/accounts/:id/close` | Passed / Bounced for several cheques · close a loan paid early |
+| POST · POST | `/api/cheques/:id/redeposit` · `/api/cheques/:id/remove` | New date for a bounced cheque · remove a new date with nothing recorded |
 | POST · POST | `/api/accounts/:id/receipts` · `/api/receipts/:id/reverse` | Payment · reversal |
 | POST | `/api/accounts/:id/distributions` | Partner payout |
 | GET/POST · GET · DELETE | `/api/accounts/:id/documents` · `…/documents/:docId/url` · `…/documents/:docId` | Documents |
 | GET | `/api/dashboard/business` · `/business/analytics` · `/collections-forecast[/:date]` | Business dashboard |
 | GET | `/api/dashboard/personal` · `/personal/analytics` · `/api/personal/statement.pdf` | Personal dashboard |
+| GET | `/api/dashboard/personal/outstanding[.pdf]?only=&from=&to=` (PDF also `view=short`) | Outstanding amount (page · PDF) |
 | GET · POST · POST | `/api/cash` · `/api/cash/opening` · `/api/cash/funds` | Cash |
-| GET · PATCH | `/api/bounce-reminders` · `/api/bounce-reminders/:id/collect` | Bounce reminders |
+| GET · PATCH | `/api/bounce-reminders` · `/api/bounce-reminders/:id/seen` | Bounce reminders · Seen (dismiss) |
 | GET · PATCH | `/api/notifications` · `/api/notifications/:id/read` | Bell |
 | GET | `/api/audit?month=YYYY-MM` | Activity feed for one India-time month |
 
@@ -245,7 +260,7 @@ npm install                 # also runs prisma generate
 npm run dev                 # http://127.0.0.1:3000
 npm test                    # unit + UI tests, no database
 npm run typecheck
-npm run test:postgres       # DB tests on an isolated database (TEST_DATABASE_URL)
+npm run test:postgres       # seed + all DB tests on the isolated database (TEST_DATABASE_URL)
 npm run test:postgres:current  # DB tests against DATABASE_URL — careful
 npm run db:deploy           # apply migrations
 npm run db:generate         # after schema change
@@ -255,7 +270,7 @@ npm run db:generate         # after schema change
 
 **UI tests** run `public/app.js` in a `node:vm` context with a fake DOM and fake `fetch`. The fake `/api/me` must include `role` (e.g. `'OWNER'`), or pages are hidden by permissions. The fake `/api/dashboard/collections-forecast` must return exactly 10 `days`. The fake DOM has no `dataset` on forms, so keep per-form state in closures.
 
-**Known issue**: about 10 DB test files create their own synthetic owner party, which breaks the `parties_single_owner` constraint once a real owner exists. Deferred — not fixed yet.
+**Test database**: `TEST_DATABASE_URL` is a separate Supabase project. `npm run test:postgres` seeds a baseline there (`scripts/seed-test-database.ts`: owner login + party sharing one id, Ganesh / True Finance manager parties, cash cutover; refuses any other database), then runs every file in `test:postgres:current`. DB tests that stage their own owner first clear `is_owner` inside their rolled-back transaction; the two that commit rows (they go through HTTP) only stage it when `FINFAM_ISOLATED_DB_TEST=1` and skip otherwise. On a fresh database the four `20261105_*` migrations sort out of dependency order: apply init → daily_installments → cheque_workflow → directory with `prisma db execute --file` + `prisma migrate resolve --applied`, then `migrate deploy` the rest.
 
 **Sample data**: the current database holds 6 sample loans and a sample opening balance for design testing — **not real**. `node scripts/seed-design-cash.ts --replace-test-records` replaces them (keeps the login).
 

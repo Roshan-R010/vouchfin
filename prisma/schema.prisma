@@ -137,7 +137,7 @@ model installments {
   account accounts @relation(fields: [account_id], references: [id])
   receipts receipts[]
   installment_decisions installment_decisions?
-  cheque cheques?
+  cheques cheques[]
   @@unique([account_id, sequence_no])
   @@index([due_date, account_id])
 }
@@ -202,7 +202,8 @@ model installment_decisions {
 model cheques {
   id String @id @db.Uuid
   account_id String @db.Uuid
-  installment_id String @unique @db.Uuid
+  installment_id String @db.Uuid
+  replaces_cheque_id String? @unique @db.Uuid
   scheduled_date String
   amount_paise BigInt
   status String @default("PENDING")
@@ -218,6 +219,9 @@ model cheques {
   result_actor users? @relation(fields: [result_actor_id], references: [id])
   receipt receipts? @relation("ChequeReceipt", fields: [receipt_id], references: [id])
   bounce_reminder bounce_reminders?
+  replaces cheques? @relation("ChequeRedeposit", fields: [replaces_cheque_id], references: [id], onDelete: NoAction, onUpdate: Cascade)
+  redeposit cheques? @relation("ChequeRedeposit")
+  @@index([installment_id])
   @@index([scheduled_date, status])
   @@index([status, scheduled_date])
 }

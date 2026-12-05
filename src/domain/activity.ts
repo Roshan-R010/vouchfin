@@ -7,14 +7,15 @@ export type ActivityEvent = {
 
 const TITLES: Record<string, string> = {
   'account.created': 'Loan added', 'account.updated': 'Loan edited', 'account.deleted': 'Loan deleted',
-  'account.funded': 'Loan funding confirmed', 'account.status_changed': 'Loan status changed',
+  'account.funded': 'Loan funding confirmed', 'account.status_changed': 'Loan status changed', 'account.closed_early': 'Loan closed (paid early)',
   'party.created': 'Borrower or partner added', 'party.updated': 'Borrower or partner edited', 'party.deleted': 'Borrower or partner deleted',
   'receipt.recorded': 'Payment received', 'receipt.reversed': 'Payment reversed',
   'cheque.passed_confirmed': 'Cheque passed', 'cheque.bounced_confirmed': 'Cheque bounced', 'cheque.result_undone': 'Cheque result undone',
+  'cheque.redeposit_added': 'Bounced cheque given a new date', 'cheque.redeposit_removed': 'New date removed', 'cheque.redeposit_date_changed': 'New date moved',
   'installment.date_changed': 'Installment date moved', 'installment.cancelled': 'Installment cancelled', 'installment.cancel_undone': 'Installment cancel undone',
   'installment.part_payments_saved': 'Part payments updated',
   'document.created': 'Document uploaded', 'document.deleted': 'Document deleted',
-  'bounce_reminder.collected': 'Bounced cheque marked collected', 'distribution.recorded': 'Partner payout',
+  'bounce_reminder.collected': 'Bounced cheque marked collected', 'bounce_reminder.seen': 'Bounce reminder seen', 'distribution.recorded': 'Partner payout',
   'user.created': 'Account set up', 'user.invited': 'Employee added', 'user.role_changed': 'Role changed',
   'user.permissions_updated': 'Permissions changed', 'user.revoked': 'Access revoked', 'user.restored': 'Access restored',
 };
@@ -50,7 +51,9 @@ export function activityEvents(rows: any[]): ActivityEvent[] {
       let note = '';
       if (key === 'receipt.reversed') note = detail;
       else if (key === 'account.status_changed') note = detail.toLowerCase();
-      else if (key === 'installment.date_changed' || key === 'installment.part_payments_saved') note = detail;
+      else if (key === 'account.closed_early') note = detail.replace(/; \d+ paise/, '');
+      else if (key === 'installment.date_changed' || key === 'installment.part_payments_saved' || key === 'cheque.redeposit_date_changed') note = detail;
+      else if (key === 'cheque.redeposit_added') note = detail.replace(/; amount \d+ paise$/, '');
       else if (r.entity === 'user') note = emailIn(detail);
       const loanEvent = !['party', 'user'].includes(r.entity);
       return {

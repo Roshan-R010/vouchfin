@@ -46,8 +46,12 @@ test('saveContacts validates, normalizes primary, drops blank rows, preserves or
       assert.equal(contacts[0].is_primary, true);
       assert.equal(contacts[1].is_primary, false);
 
-      // Half-filled row (label but no number) is rejected.
-      await assert.rejects(() => saveContacts(borrower, [{ label: 'Phone Number', phoneNumber: '' }], owner));
+      // Rows come pre-labelled ("Phone Number"), so a label with no number is dropped, not refused.
+      await saveContacts(borrower, [{ label: 'Phone Number', phoneNumber: '' }, { label: 'Office', phoneNumber: '333' }], owner);
+      contacts = await listContacts(borrower);
+      assert.deepEqual(contacts.map((c: any) => c.phone_number), ['333']);
+      // A number with no label is refused.
+      await assert.rejects(() => saveContacts(borrower, [{ label: '', phoneNumber: '444' }], owner), /needs a label/);
 
       throw new Error('ROLLBACK_CHECK');
     }, 60000);

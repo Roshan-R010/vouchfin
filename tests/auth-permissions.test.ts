@@ -145,6 +145,7 @@ test('/api/setup\'s owner-party INSERT flags is_owner=true, so getOwnerPartyId()
   try{
     await transaction(db,async()=>{
       // Mirrors the exact INSERT in POST /api/setup (server.prisma.ts) after the Finding 7 fix.
+      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
       await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,'Ayyappan','PERSON','OWNER,INVESTOR','','',now(),true);
       await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,'setup-test-'+id,'test-only',now(),'ADMIN');
       await audit(id,'user',id,'created');
@@ -173,8 +174,12 @@ test('GET /api/me still collapses a missing or revoked session to {login:true}, 
   await db.$disconnect();
 });
 
-test('GET /api/me surfaces a genuine owner-misconfiguration error distinctly, not as the same {login:true} a signed-out visitor sees (Finding 7)', async () => {
+test('GET /api/me surfaces a genuine owner-misconfiguration error distinctly, not as the same {login:true} a signed-out visitor sees (Finding 7)', async t => {
+  // Needs "no owner party": only staged on the isolated test database (the owner flag is put back in finally)
+  const owners=await all(db,'SELECT id FROM parties WHERE is_owner=true');
+  if(owners.length&&process.env.FINFAM_ISOLATED_DB_TEST!=='1'){t.skip('an owner exists; run through npm run test:postgres to stage this');await db.$disconnect();return;}
   const seed=await seedSession({role:'ADMIN',allowedPages:[]});
+  if(owners.length)await run(db,'UPDATE parties SET is_owner=false WHERE id=?',owners[0].id);
   try{
     const ownerRows=await all(db,'SELECT id FROM parties WHERE is_owner=true');
     assert.equal(ownerRows.length,0,'this check exercises the owner-misconfiguration path, which only arises when no party is flagged is_owner=true; revisit this fixture if that is no longer the case in this environment');
@@ -185,6 +190,6 @@ test('GET /api/me surfaces a genuine owner-misconfiguration error distinctly, no
       assert.equal(body.login,undefined,'the error response must not look identical to "you are simply not logged in"');
       assert.match(body.error,/Owner party is not configured correctly/);
     });
-  }finally{await cleanup(seed.id);}
+  }finally{if(owners.length)await run(db,'UPDATE parties SET is_owner=true WHERE id=?',owners[0].id);await cleanup(seed.id);}
   await db.$disconnect();
 });

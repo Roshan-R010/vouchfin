@@ -10,6 +10,7 @@ test('deleteAccount cascades and deleteParty respects loan links and owner prote
   try {
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'del-test-' + owner, 'test-pw', now());
+      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Owner Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', org, 'Test Holding Org', 'ORGANIZATION', 'BUSINESS', '', '', now());
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,organization_id,created_at) VALUES (?,?,?,?,?,?,?,?)', borrower, 'Test Borrower Member', 'PERSON', 'BORROWER', '', '', org, now());
@@ -28,7 +29,8 @@ test('deleteAccount cascades and deleteParty respects loan links and owner prote
         agreementDate: day,
         schedule: { mode: 'COUNT', count: 5, firstDate: day, intervalDays: 7 },
         basis: 'FACE_SHARE',
-        partners: [{ partyId: investor, amount: '200000' }]
+        partners: [{ partyId: investor, amount: '200000' }],
+        partnerCustody: [{ partyId: investor, custody: 'DIRECT' }] // cash tracking is on: say how the partner paid
       }, owner);
 
       // Add a receipt to test receipt cascading

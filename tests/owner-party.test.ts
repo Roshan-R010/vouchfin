@@ -11,6 +11,7 @@ test('getOwnerPartyId resolves the single owner-flagged party, and fails loudly 
   const ownerParty = uuid();
   try {
     await transaction(db, async () => {
+      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
       await assert.rejects(getOwnerPartyId(), /Owner party is not configured correctly\./);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       assert.equal(await getOwnerPartyId(), ownerParty);
@@ -28,6 +29,7 @@ test('personal dashboard and personal-analytics figures are identical for the ow
   const day = today(), stamp = now();
   try {
     await transaction(db, async () => {
+      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Dashboard Test Borrower', 'ORGANIZATION', 'BORROWER', '', '', now());
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', otherUserId, 'owner-party-other-' + otherUserId, 'test-only', now());
@@ -59,6 +61,7 @@ test('addCashFund attributes the owner\'s own cash allocation to the owner party
   const day = today();
   try {
     await transaction(db, async () => {
+      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       const cutover = await one(db, 'SELECT effective_date FROM cash_cutover WHERE id=1');
       assert.ok(cutover, 'cash tracking must already be started for this test to be meaningful');
@@ -85,6 +88,7 @@ test('createAccount and updateAccount attribute the owner contribution to the ow
   const day = today();
   try {
     await transaction(db, async () => {
+      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Finding1 Test Borrower', 'PERSON', 'BORROWER', '', '', now());
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)', employeeActor, 'finding1-employee-' + employeeActor, 'test-only', now(), 'EMPLOYEE');
@@ -129,7 +133,11 @@ async function withServer(fn: (base: string) => Promise<void>) {
   }
 }
 
-test('POST /api/accounts/:id/distributions blocks a payout to the owner contribution for a non-owner actor (Finding 1)', async () => {
+test('POST /api/accounts/:id/distributions blocks a payout to the owner contribution for a non-owner actor (Finding 1)', async t => {
+  // Commits rows (a second connection serves HTTP), so a stand-in owner is only staged on the isolated test database
+  const realOwners = await all(db, 'SELECT id FROM parties WHERE is_owner=true');
+  if (realOwners.length && process.env.FINFAM_ISOLATED_DB_TEST !== '1') { t.skip('an owner exists; run through npm run test:postgres'); await db.$disconnect(); return; }
+  if (realOwners.length) await run(db, 'UPDATE parties SET is_owner=false WHERE id=?', realOwners[0].id);
   const ownerParty = uuid(), employeeActor = uuid(), borrower = uuid();
   const day = today();
   const token = uuid(), csrf = uuid();
@@ -180,6 +188,7 @@ test('POST /api/accounts/:id/distributions blocks a payout to the owner contribu
     await run(db, 'DELETE FROM users WHERE id=?', employeeActor);
     await run(db, 'DELETE FROM parties WHERE id=?', borrower);
     await run(db, 'DELETE FROM parties WHERE id=?', ownerParty);
+    if (realOwners.length) await run(db, 'UPDATE parties SET is_owner=true WHERE id=?', realOwners[0].id);
   }
   await db.$disconnect();
 });

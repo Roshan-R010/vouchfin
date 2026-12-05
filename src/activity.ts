@@ -20,7 +20,8 @@ export async function activityFeed(month: string) {
         OR EXISTS(SELECT 1 FROM receipts x WHERE x.reversal_of=r.id AND x.external_ref='Cheque result undone'))) from_cheque,
       CASE e.entity
         WHEN 'receipt' THEN EXISTS(SELECT 1 FROM receipts x WHERE x.reversal_of=r.id)
-        WHEN 'cheque' THEN EXISTS(SELECT 1 FROM audit_events x WHERE x.entity='cheque' AND x.entity_id=e.entity_id AND x.action='result_undone' AND x.created_at>=e.created_at)
+        WHEN 'cheque' THEN EXISTS(SELECT 1 FROM audit_events x WHERE x.entity='cheque' AND x.entity_id=e.entity_id AND x.action='result_undone' AND x.created_at>=e.created_at
+          AND x.detail LIKE (CASE e.action WHEN 'passed_confirmed' THEN 'Was PASSED%' WHEN 'bounced_confirmed' THEN 'Was BOUNCED%' ELSE '%' END))
         ELSE false END undone
     FROM audit_events e
     JOIN users u ON u.id=e.actor_id

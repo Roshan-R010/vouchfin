@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/prisma-db.ts';
-import { uuid, now, today, createAccount, confirmChequeResult, resetChequeResult, getBounceReminders, getNotifications } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, resetChequeResult, getBounceReminders, getNotifications } from '../src/service.prisma.ts';
 
 // Everything below rolls back. Reuses the real owner party when one exists (parties_single_owner).
 test('undo a Passed or Bounced cheque result', async () => {
@@ -12,7 +12,7 @@ test('undo a Passed or Bounced cheque result', async () => {
       if (!await one(db, 'SELECT id FROM parties WHERE is_owner=true'))
         await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', uuid(), 'Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Reset Borrower', 'PERSON', 'BORROWER', '', '', now());
-      const loan = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '100000', rate: '10', agreementDate: day, basis: 'FACE_SHARE', partners: [], ownerCashSource: 'OUTSIDE', schedule: { mode: 'COUNT', count: 2, firstDate: day, intervalDays: 7 } }, actor);
+      const loan = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '100000', rate: '10', agreementDate: day, basis: 'FACE_SHARE', partners: [], ownerCashSource: 'OUTSIDE', schedule: { mode: 'COUNT', count: 2, firstDate: shiftDate(day, -7), intervalDays: 7 } }, actor);
       const [first, second] = await all(db, 'SELECT c.id,c.installment_id FROM cheques c JOIN installments i ON i.id=c.installment_id WHERE c.account_id=? ORDER BY i.sequence_no', loan.id);
       const paid = async (installmentId: string) => Number((await one(db, 'SELECT COALESCE(SUM(CASE WHEN reversal_of IS NULL THEN amount_paise ELSE -amount_paise END),0) total FROM receipts WHERE installment_id=?', installmentId)).total);
 

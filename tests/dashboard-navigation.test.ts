@@ -190,6 +190,15 @@ test('dashboard cards navigate to cheque views and today has no result actions',
         managedCollected: 0
       }
     };
+    else if (path.startsWith('/api/dashboard/personal/outstanding')) data = {
+      count: 2, owed: 140000000, share: 150000000, received: 10000000, only: ['solo', 'joint', 'ganesh', 'trueFinance'], range: null,
+      sections: [
+        { key: 'solo', label: 'Solo', count: 1, owed: 90000000, share: 100000000, received: 10000000, rows: [{ id: 'acc-s', reference: 'LNNOV2-1', type: 'SOLO_SELF_MANAGED', status: 'ACTIVE', agreement_date: '2026-11-02', borrower_name: 'Own Borrower', manager_name: null, loanDue: 100000000, loanOwed: 90000000, ownShare: 100000000, ownReceived: 10000000, ownOwed: 90000000, untracked: false }], parties: [{ key: 'b-own', name: 'Own Borrower', loans: 1, owed: 90000000, defaulted: false, untracked: false }] },
+        { key: 'joint', label: 'Joint', count: 0, owed: 0, share: 0, received: 0, rows: [], parties: [] },
+        { key: 'ganesh', label: 'Through · Ganesh', count: 1, owed: 50000000, share: 50000000, received: 0, rows: [{ id: 'acc-g', reference: 'LNNOV1-1', type: 'EXTERNAL', status: 'DEFAULTED', agreement_date: '2026-11-01', borrower_name: null, manager_name: 'Ganesh', loanDue: 50000000, loanOwed: 50000000, ownShare: 50000000, ownReceived: 0, ownOwed: 50000000, untracked: true }], parties: [{ key: 'b-g', name: 'Ganesh Borrower', loans: 2, owed: 50000000, defaulted: true, untracked: true }] },
+        { key: 'trueFinance', label: 'Through · True Finance', count: 0, owed: 0, share: 0, received: 0, rows: [], parties: [] },
+      ],
+    };
     else if (path.startsWith('/api/dashboard/personal/analytics?')) data = {
       period: { mode: 'current', start: '2026-11-01', end: '2026-11-30', chartStart: '2025-12-01', chartEnd: '2026-11-30', label: 'Current month' },
       monthly: [{ month: '2026-11', solo_net: 90000000, joint_net: 0, external_net: 0, solo_count: 1, joint_count: 0, external_count: 0 }],
@@ -402,6 +411,17 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   assert.ok(app.innerHTML.includes('href="#/business" title="Dashboard" class="active"'));
   assert.ok(app.innerHTML.includes('₹10L'), 'Personal face displayed as ₹10L');
   assert.ok(app.innerHTML.includes('₹9L'), 'Personal capital displayed as ₹9L');
+  // Outstanding Amount replaces "Invested This Period": total on the card, details in the panel
+  assert.ok(!app.innerHTML.includes('Invested This Period'));
+  assert.ok(app.innerHTML.includes('id="outstandingCard"') && app.innerHTML.includes('Outstanding Amount') && app.innerHTML.includes('₹14L'), 'card shows the overall total');
+  assert.ok(app.innerHTML.includes('class="personal-panel outstanding-panel hide" id="outstandingPanel"'), 'details stay closed until the card is clicked');
+  for (const piece of ['data-section="solo"', 'data-section="ganesh"', 'Party name', 'Own Borrower', 'Ganesh Borrower', '2 loans', 'Solo total', 'Total outstanding', '₹14,00,000.00', 'Defaulted', 'No collections recorded', 'data-view="detailed" aria-pressed="true"', 'data-view="short"', 'href="/api/dashboard/personal/outstanding.pdf"', 'data-key="trueFinance"', 'Loans started in…'])
+    assert.ok(app.innerHTML.includes(piece), piece);
+  assert.equal(runInNewContext(`outstandingQuery({only:['solo','joint','ganesh','trueFinance'],range:'all',from:'2026-01',to:'2026-03'})`, context), '', 'everything = no filter');
+  assert.equal(runInNewContext(`outstandingQuery({only:['ganesh'],range:'months',from:'2026-01',to:'2026-03'})`, context), 'only=ganesh&from=2026-01&to=2026-03');
+  // Short: totals per type only, no party lines
+  const short = runInNewContext(`outstandingHtml({sections:[{key:'solo',label:'Solo',count:1,owed:100,parties:[{key:'x',name:'Hidden Party',loans:1,owed:100}]}],owed:100,count:1},'short')`, context);
+  assert.ok(short.includes('Outstanding by type') && short.includes('Total outstanding') && !short.includes('Hidden Party'));
 
   // 10. All Loans and Directory navigation
   context.location.hash = '#/loans';

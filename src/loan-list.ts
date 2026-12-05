@@ -40,10 +40,9 @@ export async function loanListRows(today: string, partyId?: string) {
 
 export async function partyLoans(partyId: string, today: string) {
   const loans = await loanListRows(today, partyId);
-  const late = await all(db, `SELECT a.id account_id,a.reference,i.due_date,i.amount_paise-${PAID} due_paise,COALESCE(ch.status='BOUNCED',false) bounced
+  const late = await all(db, `SELECT a.id account_id,a.reference,i.due_date,i.amount_paise-${PAID} due_paise,EXISTS(SELECT 1 FROM cheques ch WHERE ch.installment_id=i.id AND ch.status='BOUNCED') bounced
     FROM installments i
     JOIN accounts a ON a.id=i.account_id
-    LEFT JOIN cheques ch ON ch.installment_id=i.id
     WHERE ${PARTY_SCOPE} AND i.due_date<? AND ${PAID}<i.amount_paise AND NOT ${CANCELLED}
       AND a.status<>'COMPLETED'
       AND NOT (a.face_paise>0 AND a.face_paise<=COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.account_id=a.id),0))

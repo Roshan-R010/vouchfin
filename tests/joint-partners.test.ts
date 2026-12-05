@@ -13,12 +13,12 @@ test('joint partners: no duplicates, owner not a partner, manager-only partner a
         await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',id,name,'PERSON',roles,'','',now());
       await assert.rejects(createAccount({...base,partners:[{partyId:p1,amount:'500'},{partyId:p1,amount:'500'}]},owner),/only be added once/);
       await assert.rejects(createAccount({...base,partners:[{partyId:owner,amount:'500'}]},owner),/default contributor/);
-      const loan=await createAccount({...base,partners:[{partyId:p1,amount:'500'},{partyId:p2,amount:'700'}]},owner);
+      const loan=await createAccount({...base,partners:[{partyId:p1,amount:'500'},{partyId:p2,amount:'700'}],partnerCustody:[{partyId:p1,custody:'DIRECT'},{partyId:p2,custody:'DIRECT'}]},owner);
       const view=await accountView(loan.id);
       assert.equal(view.contributions.length,3);
       assert.equal(view.contributions[0].party_id,owner);
       assert.equal(view.contributions.reduce((n:number,c:any)=>n+Number(c.face_paise),0),300000);
-      await updateAccount(loan.id,{partners:[{partyId:p2,amount:'900'}],basis:'FACE_SHARE'},owner);
+      await updateAccount(loan.id,{partners:[{partyId:p2,amount:'900'}],partnerCustody:[{partyId:p2,custody:'DIRECT'}],basis:'FACE_SHARE'},owner);
       const after=await accountView(loan.id);
       assert.deepEqual(after.contributions.map((c:any)=>c.party_id).sort(),[owner,p2].sort());
       throw new Error('ROLLBACK_CHECK');

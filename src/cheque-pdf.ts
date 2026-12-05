@@ -3,13 +3,14 @@ type DepositReport={view?:string;date:string;endDate?:string;rows:DepositRow[];c
 export const formatInr=(paise:number)=>'INR '+formatAmount(paise);
 /** Indian-grouped rupees with paise, no currency prefix: 1,87,500.00 */
 export const formatAmount=(paise:number)=>{const value=BigInt(paise);return (value/100n).toLocaleString('en-IN')+'.'+String(value%100n).padStart(2,'0');};
-const safe=(value:string)=>value.normalize('NFKD').replace(/[^\x20-\x7E]/g,'?').replace(/[\()]/g,'\$&');
+/** Text for a PDF string literal: ASCII only, with \ ( ) escaped so a name can never end the string and add drawing commands. */
+export const safe=(value:string)=>value.normalize('NFKD').replace(/[^\x20-\x7E]/g,'?').replace(/[\\()]/g,'\\$&');
 const MONTHS=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
-const shortDate=(value:string)=>{const [year,month,day]=value.split('-');return `${Number(day)} ${MONTHS[Number(month)-1]} ${year.slice(-2)}`;};
+export const shortDate=(value:string)=>{const [year,month,day]=value.split('-');return `${Number(day)} ${MONTHS[Number(month)-1]} ${year.slice(-2)}`;};
 const titleDate=(value:string)=>{const [,month,day]=value.split('-');return `${MONTHS[Number(month)-1]}${Number(day)}`;};
 // Helvetica / Helvetica-Bold advance widths (1/1000 em) for the characters we right-align or measure; others fall back to 0.6em
 const HELVETICA:Record<string,number>={' ':278,',':278,'.':278,'|':260,'-':333,'&':667,'0':556,'1':556,'2':556,'3':556,'4':556,'5':556,'6':556,'7':556,'8':556,'9':556};
-const textWidth=(value:string,size:number)=>[...value].reduce((total,char)=>total+(HELVETICA[char]??(char===char.toLowerCase()?556:667)),0)*size/1000;
+export const textWidth=(value:string,size:number)=>[...value].reduce((total,char)=>total+(HELVETICA[char]??(char===char.toLowerCase()?556:667)),0)*size/1000;
 
 /** Cheque Schedule: title and column headings on page 1 only, one bar per date, S.No / party (n|N) / amount rows, total at the end. */
 export function chequeDepositPdf(report:DepositReport):Buffer{
@@ -69,7 +70,7 @@ export function chequeDepositPdf(report:DepositReport):Buffer{
 }
 
 /** Writes A4 pages of content-stream commands (fonts F1 regular, F2 bold) into a PDF file. */
-function buildPdf(pages:string[][]):Buffer{
+export function buildPdf(pages:string[][]):Buffer{
   const objects:string[]=[''],addObject=(value:string)=>{objects.push(value);return objects.length-1;};
   const catalog=addObject(''),root=addObject('');
   const regular=addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');

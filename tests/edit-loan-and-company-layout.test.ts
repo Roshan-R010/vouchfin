@@ -140,7 +140,7 @@ test('company names are borrowers and loan contacts are optional display details
     window: { addEventListener: () => {} },
     fetch: async (path: string, opts: any = {}) => {
       let data: any;
-      if (path === '/api/me') data = { username: 'ayyappan', ownerId: 'owner-id', csrf: 'csrf-123' };
+      if (path === '/api/me') data = { username: 'ayyappan', role: 'OWNER', ownerId: 'owner-id', csrf: 'csrf-123' };
       else if (path === '/api/accounts' && opts.method === 'POST') {
         submittedAccount = JSON.parse(opts.body);
         data = { id: 'new-company-loan' };

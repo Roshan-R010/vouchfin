@@ -117,6 +117,16 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
   assert.ok(html.includes('id="partPaymentMenuBtn"'), '⋯ menu offers Part payment…');
   assert.ok(html.includes('id="partPaymentPanel"'));
 
+  // ⋯ Select installments: only pending, unpaid cheques get a checkbox — future ones too
+  assert.ok(html.includes('id="selectInstallmentsBtn"'), '⋯ menu offers Select installments…');
+  assert.ok(html.includes('id="bulkResultBar"'));
+  assert.ok(rowOf(html, 3).includes('class="bulk-pick" data-id="cheque-3"'), 'future pending cheque can be selected');
+  assert.ok(!rowOf(html, 1).includes('bulk-pick'), 'passed cheque cannot be selected');
+  assert.ok(!row2.includes('bulk-pick'), 'part-paid installment cannot be selected');
+  // ⋯ Close loan: everything still open (₹10,000 left on #2 + ₹20,000 on #3)
+  assert.ok(html.includes('id="closeLoanBtn"'), '⋯ menu offers Close loan');
+  assert.ok(html.includes('Close loan · ₹30,000'));
+
   // #2 complete → green bar, icon moves to #3
   installments[1].paid_paise = 2000000;
   installments[1].part_payments.push({ id: 'r2', received_date: '2026-11-25', amount_paise: 1000000 });
@@ -127,6 +137,31 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
   assert.equal((html.match(/class="part-pay-icon"/g) || []).length, 1);
   assert.ok(rowOf(html, 3).includes('class="part-pay-icon"'), 'icon on #3');
 
+  // #3 bounced → locked: only "＋ New date" (no Passed, no part payments, no date edit, not selectable)
+  Object.assign(installments[2], { cheque_status: 'BOUNCED', cheque_date: '2099-01-05', bounced_on: '2026-12-01' });
+  await runInNewContext('route()', context);
+  html = app.innerHTML;
+  let row3 = rowOf(html, 3);
+  assert.ok(row3.includes('redeposit-open') && row3.includes('＋ New date'), 'bounced row offers a new date');
+  assert.ok(!row3.includes('data-status="PASSED"') && !row3.includes('cheque-result-detail bounced'), 'no Passed / Bounce on a bounced row');
+  assert.ok(!row3.includes('part-pay-icon') && !row3.includes('bulk-pick') && !row3.includes('installment-date'), 'locked');
+
+  // #3 given a new date → the bounced cheque becomes a reference row above, the new one (↳) acts as a normal installment
+  Object.assign(installments[2], { cheque_id: 'cheque-3b', cheque_status: 'PENDING', cheque_date: '2099-02-01', replaces_cheque_id: 'cheque-3', bounced_on: null,
+    earlier_cheques: [{ id: 'cheque-3', scheduled_date: '2099-01-05', amount_paise: 2000000, status: 'BOUNCED' }] });
+  await runInNewContext('route()', context);
+  html = app.innerHTML;
+  const ref = html.split('<tr').find(r => r.includes('data-ref-seq="3"')) || '';
+  assert.ok(ref.includes('Bounced') && ref.includes('Reference'), 'bounced cheque kept as a reference row');
+  assert.ok(!ref.includes('<button') && !ref.includes('<input'), 'reference row cannot be edited');
+  assert.ok(html.indexOf('data-ref-seq="3"') < html.indexOf('data-seq="3"'), 'reference row sits above the new one');
+  row3 = rowOf(html, 3);
+  assert.ok(row3.includes('redeposit-mark') && row3.includes('value="2099-02-01"'), 'new row shows ↳ and its own date');
+  assert.ok(row3.includes('class="bulk-pick" data-id="cheque-3b"') && row3.includes('part-pay-icon'), 'new row works like any installment');
+  assert.ok(row3.includes('redeposit-remove'), 'a new date with nothing recorded can be removed');
+  assert.ok(html.includes('data-id="cheque-3" data-status="BOUNCED" data-bounced="" data-new-date="1"'), 'Undo Bounced is offered for the cheque behind the new date');
+  Object.assign(installments[2], { cheque_id: 'cheque-3', cheque_status: 'PENDING', cheque_date: null, replaces_cheque_id: null, earlier_cheques: [] });
+
   // Pure helpers used by the panel
   assert.equal(runInNewContext(`JSON.stringify(partPaymentPayload([{id:'r1',receivedDate:'2026-11-20',amount:'10000'},{receivedDate:'2026-12-01',amount:' 5,000 '},{receivedDate:'2026-12-01',amount:''}]))`, context),
     '[{"id":"r1","receivedDate":"2026-11-20","amount":"10000"},{"receivedDate":"2026-12-01","amount":"5000"}]');
@@ -136,4 +171,13 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
   assert.ok(panel.includes('value="10000"'));
   assert.ok(panel.includes('id="partPanelConfirm"'));
   assert.ok(!runInNewContext(`partPanelHtml({sequence_no:2,amount_paise:2000000},[],false)`, context).includes('partPanelConfirm'), 'read-only when loan not active');
+
+  // loan-page buttons follow the same page + action rule as the server routes
+  const can = (me: string, page: string, action?: string) => runInNewContext(`(()=>{const keep=state.me;state.me=${me};try{return canDo(${JSON.stringify(page)}${action ? ',' + JSON.stringify(action) : ''});}finally{state.me=keep;}})()`, context);
+  const clerk = `{role:'EMPLOYEE',allowedPages:['loans','receipts'],allowedActions:['confirm_cheque_result']}`;
+  assert.equal(can(clerk, 'receipts', 'confirm_cheque_result'), true, 'close loan allowed');
+  assert.equal(can(clerk, 'cheques', 'confirm_cheque_result'), false, 'no Cheques page → no bulk Passed / Bounced');
+  assert.equal(can(clerk, 'cheques', 'edit_finalized_records'), false);
+  assert.equal(can(`{role:'ADMIN'}`, 'cheques', 'edit_finalized_records'), true);
+
 });

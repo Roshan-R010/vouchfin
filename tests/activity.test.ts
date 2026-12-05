@@ -57,14 +57,15 @@ test('other actions read as plain sentences and are not money', () => {
     row({ entity: 'cheque', action: 'bounced_confirmed', detail: 'Scheduled 2026-11-26; amount 700 paise' }),
     row({ entity: 'cheque', action: 'result_undone', detail: 'Was PASSED; scheduled 2026-11-26; amount 700 paise' }),
     row({ entity: 'bounce_reminder', action: 'collected', other_paise: 700 }),
+    row({ entity: 'bounce_reminder', action: 'seen', other_paise: 700 }),
     row({ entity: 'party', action: 'created', detail: 'Kumar', who: null, party_name: 'Kumar', account_id: null, reference: null }),
     row({ entity: 'party', action: 'contacts_updated' }),
     row({ entity: 'something', action: 'brand_new' }),
   ]);
-  assert.deepEqual(events.map(e => e.title), ['Loan added', 'Cheque bounced', 'Cheque result undone', 'Bounced cheque marked collected', 'Borrower or partner added', 'something brand new']);
+  assert.deepEqual(events.map(e => e.title), ['Loan added', 'Cheque bounced', 'Cheque result undone', 'Bounced cheque marked collected', 'Bounce reminder seen', 'Borrower or partner added', 'something brand new']);
   assert.equal(events[0].amountPaise, 250000000);
   assert.ok(events.every(e => !e.isMoney));
-  assert.equal(events[4].who, 'Kumar');
+  assert.equal(events[5].who, 'Kumar');
 });
 
 test('month bounds follow India time', () => {

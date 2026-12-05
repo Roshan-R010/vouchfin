@@ -168,3 +168,40 @@
 @media(max-width:700px){.personal-header{flex-direction:column}.personal-controls{justify-content:flex-start;width:100%}.personal-period{justify-content:flex-start}.personal-kpis{grid-template-columns:1fr}.personal-secondary-grid{grid-template-columns:1fr}.pf-donut-layout{flex-direction:column}}
 @media(max-width:430px){.personal-period select{width:100%}.personal-period-form input{max-width:130px}}
 @media(prefers-reduced-motion:reduce){.pf-bar-slot,.pf-forecast-bars>span{transition:none!important}}
+/* Outstanding · owed to me: KPI card opens the panel */
+.personal-kpi.kpi-outstanding{cursor:pointer;border-top-color:var(--pf-coral);transition:box-shadow .15s ease,transform .15s ease}
+.personal-kpi.kpi-outstanding:hover,.personal-kpi.kpi-outstanding:focus-visible{box-shadow:0 4px 18px #263b2d30;transform:translateY(-1px);outline:none}
+.personal-kpi.kpi-outstanding[aria-expanded="true"]{box-shadow:0 0 0 2px var(--pf-coral)}
+.outstanding-panel .personal-panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.outstanding-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin:4px 0 16px}
+.outstanding-panel .collection-filter-options{display:flex;flex-wrap:wrap;gap:6px}
+.outstanding-panel .collection-filter-option{display:inline-flex;align-items:center;min-height:34px;padding:7px 14px;border:1px solid var(--pf-line);border-radius:999px;background:var(--pf-surface);color:var(--pf-muted);font:inherit;font-size:12px;font-weight:650;cursor:pointer}
+.outstanding-panel .collection-filter-option.is-active{background:var(--pf-blue);border-color:var(--pf-blue);color:#fff}
+.outstanding-range{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.outstanding-range select,.outstanding-range input{min-height:34px;padding:4px 8px;border:1px solid var(--pf-line);border-radius:8px;background:var(--pf-surface);font:inherit;font-size:13px}
+#outstandingMonths{display:inline-flex;gap:6px;align-items:center}
+#outstandingMonths.hide{display:none}
+.outstanding-section{margin-bottom:18px}
+.outstanding-section-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:8px 12px;border-radius:8px;background:#eef3fb}
+.outstanding-section-head h3{margin:0;font-size:15px}
+.outstanding-table tfoot td{font-weight:700;border-top:2px solid var(--pf-line)}
+.outstanding-none{margin:8px 12px}
+.outstanding-flag{color:#a94237;font-weight:700}
+.outstanding-overall{margin-top:8px;padding:12px 14px;border:1px solid var(--pf-line);border-radius:10px;background:var(--pf-surface)}
+.outstanding-overall h3{margin:0 0 8px;font-size:15px}
+.outstanding-overall>div{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
+.outstanding-overall small{color:var(--pf-muted)}
+.outstanding-grand{margin-top:6px;padding-top:8px!important;border-top:2px solid var(--pf-line);font-size:16px}
+@media(max-width:760px){.outstanding-filters{flex-direction:column;align-items:stretch}.outstanding-range input{font-size:16px}.outstanding-table thead th:nth-child(3),.outstanding-table thead th:nth-child(4),.outstanding-table tbody td:nth-child(3),.outstanding-table tbody td:nth-child(4),.outstanding-table tfoot td:nth-child(2),.outstanding-table tfoot td:nth-child(3){display:none}.outstanding-table tfoot td:first-child{white-space:nowrap}}
+/* Outstanding: Detailed = party name · outstanding per type; Short = totals per type */
+.outstanding-filters{justify-content:flex-start}
+.outstanding-views{margin-right:auto}
+.outstanding-parties{margin:6px 0 0}
+.outstanding-party{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:9px 12px;border-bottom:1px solid var(--pf-line)}
+.outstanding-party>span:first-child{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
+.outstanding-party .money{font-weight:700;white-space:nowrap}
+.outstanding-party-head{border-bottom-width:2px;padding-top:4px;padding-bottom:6px;color:var(--pf-muted);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.outstanding-subtotal{border-bottom:0;border-top:2px solid var(--pf-line);font-weight:800}
+.outstanding-line{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
+/* My Investments: first 10 loans, "Show all" for the rest */
+.pf-invest-more-wrap{display:flex;justify-content:center;padding:12px 0 2px}
