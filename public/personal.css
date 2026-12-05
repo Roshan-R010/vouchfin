@@ -205,3 +205,9 @@
 .outstanding-line{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
 /* My Investments: first 10 loans, "Show all" for the rest */
 .pf-invest-more-wrap{display:flex;justify-content:center;padding:12px 0 2px}
+/* The personal panels are always white: keep Outstanding's surfaces light even when the PC is in dark mode */
+.outstanding-panel{--pf-surface:#F8FAF8;--pf-line:#C5D0CA;--pf-muted:#7A857E;color:var(--pf-charcoal)}
+.outstanding-panel .collection-filter-option:not(.is-active){background:#fff;color:#4a5550;border-color:var(--pf-line)}
+.outstanding-panel .collection-filter-option:not(.is-active):hover{border-color:var(--pf-blue);color:var(--pf-blue)}
+.outstanding-range select,.outstanding-range input{color:var(--pf-charcoal);background:#fff;color-scheme:light}
+.outstanding-overall,.outstanding-section-head{color:var(--pf-charcoal)}
