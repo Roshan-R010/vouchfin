@@ -105,3 +105,21 @@ test('Detailed groups a borrower\'s loans into one line; Short PDF has only the 
   assert.ok(short.includes('Outstanding by type') && short.includes('Total outstanding') && short.includes('Short'));
   assert.ok(!short.includes('AB Traders'), 'no party lines in Short');
 });
+
+test('Joint with 2 and 3 partners: only my share, and every share adds up to the paisa', () => {
+  // 30L: me 15L, A 10L, B 5L (2 partners); borrower paid 6L → I received 3L, I am owed 12L
+  const two = loan({ type: 'JOINT_SELF_MANAGED', face_paise: 30 * L, collected_paise: 6 * L, contributions: [
+    { id: 'c-own', party_id: 'owner', face_paise: 15 * L }, { id: 'c-a', party_id: 'a', face_paise: 10 * L }, { id: 'c-b', party_id: 'b', face_paise: 5 * L }] });
+  assert.deepEqual(ownShareOf(two, 'owner'), { loanDue: 30 * L, loanOwed: 24 * L, ownShare: 15 * L, ownReceived: 3 * L, ownOwed: 12 * L });
+  // 10L split four ways, me 4L + three partners 2L each; borrower paid an odd ₹1,00,001
+  const contributions = [{ id: 'c-own', party_id: 'owner', face_paise: 4 * L }, { id: 'c-a', party_id: 'a', face_paise: 2 * L }, { id: 'c-b', party_id: 'b', face_paise: 2 * L }, { id: 'c-c', party_id: 'c', face_paise: 2 * L }];
+  const three = loan({ type: 'JOINT_SELF_MANAGED', face_paise: 10 * L, collected_paise: 100_001_00, contributions });
+  const mine = ownShareOf(three, 'owner')!;
+  assert.equal(mine.ownShare, 4 * L);
+  assert.equal(mine.ownReceived, 40_000_40, 'my 40% of ₹1,00,001');
+  assert.equal(mine.ownOwed, 4 * L - 40_000_40);
+  // the partners' pieces + mine give back the whole loan, to the paisa
+  const everyone = contributions.map(c => ownShareOf(three, c.party_id)!);
+  assert.equal(everyone.reduce((n, s) => n + s.ownReceived, 0), 100_001_00);
+  assert.equal(everyone.reduce((n, s) => n + s.ownOwed, 0), three.face_paise as number - 100_001_00);
+});
