@@ -422,6 +422,11 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   // Short: totals per type only, no party lines
   const short = runInNewContext(`outstandingHtml({sections:[{key:'solo',label:'Solo',count:1,owed:100,parties:[{key:'x',name:'Hidden Party',loans:1,owed:100}]}],owed:100,count:1},'short')`, context);
   assert.ok(short.includes('Outstanding by type') && short.includes('Total outstanding') && !short.includes('Hidden Party'));
+  // True Finance with Ganesh's half: Total · Your share · Ganesh's share; other sections keep one column
+  const tf = runInNewContext(`outstandingHtml({sections:[{key:'solo',label:'Solo',count:1,owed:100,loanOwed:100,parties:[{key:'s',name:'Solo Party',loans:1,owed:100,loanOwed:100}]},{key:'trueFinance',label:'Through · True Finance',count:1,owed:25000000,loanOwed:50000000,parties:[{key:'t',name:'Pool Party',loans:1,owed:25000000,loanOwed:50000000}]}],owed:25000100,count:2})`, context);
+  for (const piece of ['outstanding-split', '<span>Total</span><span>Your share</span><span>Ganesh&#39;s share</span>', '₹5,00,000.00', '₹2,50,000.00', "Ganesh's share ₹2,50,000.00"])
+    assert.ok(tf.includes(piece), piece);
+  assert.equal(tf.split('outstanding-split"').length, 2, 'only the True Finance section is split');
 
   // 10. All Loans and Directory navigation
   context.location.hash = '#/loans';

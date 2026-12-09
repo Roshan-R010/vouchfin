@@ -66,9 +66,10 @@ export function sectionOf(loan: { type: string; manager_id: string | null }, gan
 }
 
 export type OutstandingRow = Omit<OutstandingLoan, 'contributions'> & OwnShare & { section: OutstandingSectionKey; untracked: boolean };
-/** One line per borrower in a section (Detailed view): their loans' outstanding added together. */
-export type OutstandingParty = { key: string; name: string; loans: number; owed: number; defaulted: boolean; untracked: boolean };
-export type OutstandingSection = { key: OutstandingSectionKey; label: string; rows: OutstandingRow[]; parties: OutstandingParty[]; count: number; owed: number; share: number; received: number };
+/** One line per borrower in a section (Detailed view): their loans' outstanding added together. `owed` is Ayyappan's share,
+ * `loanOwed` what the whole loan still owes (True Finance shows both: the rest is the partner's share). */
+export type OutstandingParty = { key: string; name: string; loans: number; owed: number; loanOwed: number; defaulted: boolean; untracked: boolean };
+export type OutstandingSection = { key: OutstandingSectionKey; label: string; rows: OutstandingRow[]; parties: OutstandingParty[]; count: number; owed: number; loanOwed: number; share: number; received: number };
 export type OutstandingReport = { sections: OutstandingSection[]; count: number; owed: number; share: number; received: number; only: OutstandingSectionKey[]; range: MonthRange };
 
 /** Group loans that still owe Ayyappan something, by section; totals per section and overall. Largest owed first. */
@@ -84,17 +85,17 @@ export function buildOutstanding(loans: OutstandingLoan[], ownerPartyId: string,
     const { contributions: _c, ...rest } = loan;
     rows.push({ ...rest, ...share, section, untracked: loan.type === 'EXTERNAL' && Number(loan.receipt_count) === 0 });
   }
-  const sum = (list: OutstandingRow[], key: 'ownOwed' | 'ownShare' | 'ownReceived') => list.reduce((n, r) => n + r[key], 0);
+  const sum = (list: OutstandingRow[], key: 'ownOwed' | 'ownShare' | 'ownReceived' | 'loanOwed') => list.reduce((n, r) => n + r[key], 0);
   const sections = only.map(key => {
     const list = rows.filter(r => r.section === key).sort((a, b) => b.ownOwed - a.ownOwed || a.reference.localeCompare(b.reference));
     const parties = new Map<string, OutstandingParty>();
     for (const r of list) {
-      const id = r.borrower_id || r.id, p = parties.get(id) || { key: id, name: r.borrower_name || r.manager_name || r.reference, loans: 0, owed: 0, defaulted: false, untracked: false };
-      p.loans++; p.owed += r.ownOwed; p.defaulted ||= r.status !== 'ACTIVE'; p.untracked ||= r.untracked;
+      const id = r.borrower_id || r.id, p = parties.get(id) || { key: id, name: r.borrower_name || r.manager_name || r.reference, loans: 0, owed: 0, loanOwed: 0, defaulted: false, untracked: false };
+      p.loans++; p.owed += r.ownOwed; p.loanOwed += r.loanOwed; p.defaulted ||= r.status !== 'ACTIVE'; p.untracked ||= r.untracked;
       parties.set(id, p);
     }
     const byParty = [...parties.values()].sort((a, b) => b.owed - a.owed || a.name.localeCompare(b.name));
-    return { key, label: OUTSTANDING_LABELS[key], rows: list, parties: byParty, count: list.length, owed: sum(list, 'ownOwed'), share: sum(list, 'ownShare'), received: sum(list, 'ownReceived') };
+    return { key, label: OUTSTANDING_LABELS[key], rows: list, parties: byParty, count: list.length, owed: sum(list, 'ownOwed'), loanOwed: sum(list, 'loanOwed'), share: sum(list, 'ownShare'), received: sum(list, 'ownReceived') };
   });
   return {
     sections, count: rows.length, owed: sum(rows, 'ownOwed'), share: sum(rows, 'ownShare'), received: sum(rows, 'ownReceived'),

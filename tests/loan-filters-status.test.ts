@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 
 test('loan type multi-select categories and status filter with completed and defaulted options', async () => {
   const app = { innerHTML: '' };
+  let loan3Contributions: any[] = [];
   const accounts = [
     {
       id: 'loan-1',
@@ -133,7 +134,7 @@ test('loan type multi-select categories and status filter with completed and def
     else if (path === '/api/accounts/loan-3') data = {
       account: accounts[2],
       installments: [],
-      contributions: [],
+      contributions: loan3Contributions,
       receipts: [],
       distributions: [],
       collected_paise: accounts[2].collected_paise
@@ -203,6 +204,9 @@ test('loan type multi-select categories and status filter with completed and def
   assert.ok(loanRows.includes('LN-JOINT'));
   assert.ok(loanRows.includes('LN-EXTERNAL'));
   assert.ok(loanRows.includes('Not tracked'));
+  assert.ok(loanRows.includes('<small class="loan-owners">Only Ayyappan</small>'), 'True Finance row says whose money');
+  assert.equal(loanRows.split('loan-owners').length, 2, 'only the True Finance row gets the tag');
+  assert.ok(runInNewContext(`poolOwnersTag({arrangement:'MANAGED_POOL',partner_ids:'owner,ganesh-id'})`, context).includes('Ayyappan and Ganesh'));
   assert.ok(loanRows.includes('Completed</span>'));
   assert.ok(loanRows.includes('Defaulted (Stopped paying)</span>'));
   assert.ok(loanRows.includes('class="loan-closed"'));
@@ -222,4 +226,11 @@ test('loan type multi-select categories and status filter with completed and def
   assert.ok(app.innerHTML.includes('Through</td><td>True Finance'));
   assert.ok(app.innerHTML.includes('Not tracked'));
   assert.ok(!app.innerHTML.includes('cheque-result-detail passed'));
+  // True Finance: whose money is shown under "Through · True Finance" and chosen in Edit Loan
+  assert.ok(app.innerHTML.includes('class="loan-detail-owners" data-owners="OWNER">Only Ayyappan</div>'));
+  assert.ok(app.innerHTML.includes('id="editPoolOwners"') && app.innerHTML.includes('<option value="OWNER" selected>Only Ayyappan</option>'));
+  loan3Contributions = [{ id: 'c-g', party_id: 'ganesh-id', face_paise: 50000000, net_paise: 45000000, profit_paise: 5000000, entered_paise: 50000000, input_basis: 'FACE_SHARE' }];
+  await runInNewContext('apiCache.clear(); route()', context);
+  assert.ok(app.innerHTML.includes('data-owners="GANESH">Ayyappan and Ganesh</div>'));
+  assert.ok(app.innerHTML.includes('<option value="GANESH" selected>Ayyappan and Ganesh (half each)</option>'));
 });

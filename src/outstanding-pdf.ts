@@ -14,6 +14,8 @@ export const parseOutstandingView = (value: string | null | undefined): Outstand
 export function outstandingPdf(report: OutstandingReport, today: string, view: OutstandingView = 'detailed'): Buffer {
   const INK = '0.10 0.13 0.11', MUTED = '0.42 0.45 0.43';
   const LEFT = 42, RIGHT = 553, NAME_X = 50, AMOUNT_R = 545;
+  // True Finance pools can hold Ganesh's money too: Total · Your share · Ganesh's share
+  const TOTAL_R = 345, YOURS_R = 445;
   const pages: string[][] = [];
   let page: string[] = [], y = 0;
   const text = (font: 'F1' | 'F2', size: number, x: number, yy: number, value: string, color = INK) =>
@@ -41,31 +43,47 @@ export function outstandingPdf(report: OutstandingReport, today: string, view: O
     if (!report.count) { text('F1', 11, LEFT, y - 14, 'Nothing is owed in this selection.'); y -= 30; }
     for (const section of report.sections) {
       if (!section.parties.length) continue;
+      const split = section.key === 'trueFinance';
+      const amounts = (font: 'F1' | 'F2', size: number, yy: number, owed: number, loanOwed: number) => {
+        if (!split) { right(font, size, AMOUNT_R, yy, formatAmount(owed)); return; }
+        right(font, size, TOTAL_R, yy, formatAmount(loanOwed));
+        right(font, size, YOURS_R, yy, formatAmount(owed));
+        right(font, size, AMOUNT_R, yy, formatAmount(loanOwed - owed));
+      };
       const bar = (continued = false) => {
         band(y, 24, '0.88 0.93 0.98');
         text('F2', 11.5, NAME_X, y - 16, `${ascii(section.label)}${continued ? ' (continued)' : ''}`);
-        right('F2', 8.5, AMOUNT_R, y - 16, 'OUTSTANDING', MUTED);
+        if (split) {
+          right('F2', 8.5, TOTAL_R, y - 16, 'TOTAL', MUTED);
+          right('F2', 8.5, YOURS_R, y - 16, 'YOUR SHARE', MUTED);
+          right('F2', 8.5, AMOUNT_R, y - 16, "GANESH'S SHARE", MUTED);
+        } else right('F2', 8.5, AMOUNT_R, y - 16, 'OUTSTANDING', MUTED);
         y -= 30;
       };
       need(80); bar();
       for (const party of section.parties) {
         const notes = [party.loans > 1 ? plural(party.loans, 'loan') : '', party.defaulted ? 'Defaulted' : '', party.untracked ? 'No collections recorded' : ''].filter(Boolean).join('  |  ');
         need(notes ? 30 : 22, () => bar(true));
-        text('F1', 10.5, NAME_X, y - 12, party.name.slice(0, 60));
-        right('F2', 10.5, AMOUNT_R, y - 12, formatAmount(party.owed));
+        text('F1', 10.5, NAME_X, y - 12, party.name.slice(0, split ? 36 : 60));
+        amounts('F2', 10.5, y - 12, party.owed, party.loanOwed);
         if (notes) { text('F1', 8, NAME_X, y - 23, notes, MUTED); rule(y - 29); y -= 31; } else { rule(y - 18); y -= 21; }
       }
       need(26);
       text('F2', 10.5, NAME_X, y - 14, `${ascii(section.label)} total`);
-      right('F2', 10.5, AMOUNT_R, y - 14, formatAmount(section.owed));
+      amounts('F2', 10.5, y - 14, section.owed, section.loanOwed);
       rule(y - 21, INK, 0.8); y -= 38;
     }
   }
-  need(60 + report.sections.length * 22);
+  need(60 + report.sections.length * 33);
   band(y, 24, '0.92 0.93 0.91'); text('F2', 12, NAME_X, y - 16, view === 'short' ? 'Outstanding by type' : 'Overall'); y -= 32;
   for (const section of report.sections) {
     text('F1', 10.5, NAME_X, y - 11, `${ascii(section.label)}  (${plural(section.count, 'loan')})`);
     right('F1', 10.5, AMOUNT_R, y - 11, formatAmount(section.owed));
+    if (section.key === 'trueFinance' && section.loanOwed !== section.owed) {
+      // the type line counts only Ayyappan's share; the pool total and Ganesh's part are shown beside it
+      text('F1', 8, NAME_X, y - 22, `Total ${formatAmount(section.loanOwed)}  |  Your share ${formatAmount(section.owed)}  |  Ganesh's share ${formatAmount(section.loanOwed - section.owed)}`, MUTED);
+      y -= 11;
+    }
     y -= 22;
   }
   rule(y - 2, INK, 1);

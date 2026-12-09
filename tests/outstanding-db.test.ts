@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, one, all, transaction } from '../src/prisma-db.ts';
-import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, addRedeposit, setInstallmentDecision, resetChequeResult } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, updateAccount, confirmChequeResult, addRedeposit, setInstallmentDecision, resetChequeResult } from '../src/service.prisma.ts';
 import { externalManagerRules } from '../src/external-managers.ts';
 import { outstandingReport } from '../src/outstanding.ts';
 
@@ -59,6 +59,16 @@ test('outstanding amount: my share of what is still owed, per type, from the dat
       // True Finance: my part only, flagged as having no collections recorded
       const poolRow = (await rowOf(viaPool.id))!;
       assert.deepEqual([poolRow.key, poolRow.ownShare, poolRow.ownOwed, poolRow.loanOwed, poolRow.untracked], ['trueFinance', 4000000, 4000000, 6000000, true]);
+
+      // Edit Loan "Whose money": Ayyappan and Ganesh half each, then Only Ayyappan (what the form sends)
+      await updateAccount(viaPool.id, { basis: 'FACE_SHARE', partners: [{ partyId: ganesh, amount: '30000.00' }], partnerCustody: [{ partyId: ganesh, custody: 'NEW_HELD' }] }, actor);
+      const half = (await rowOf(viaPool.id))!;
+      assert.deepEqual([half.ownShare, half.loanOwed], [3000000, 6000000], 'half each: my share ₹30,000 of ₹60,000');
+      await updateAccount(viaPool.id, { basis: 'FACE_SHARE', partners: [], partnerCustody: [] }, actor);
+      const mine = (await rowOf(viaPool.id))!;
+      assert.deepEqual([mine.ownShare, mine.loanOwed], [6000000, 6000000], 'only Ayyappan: all of it');
+      assert.equal((await all(db, 'SELECT id FROM contributions WHERE account_id=?', viaPool.id)).length, 1);
+      await updateAccount(viaPool.id, { basis: 'FACE_SHARE', partners: [{ partyId: ganesh, amount: '20000' }], partnerCustody: [{ partyId: ganesh, custody: 'DIRECT' }] }, actor); // back to the original split
 
       // Undo Passed reverses the payment: owed again
       await resetChequeResult(jointCheque.id, actor);

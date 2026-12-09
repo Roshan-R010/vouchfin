@@ -123,3 +123,22 @@ test('Joint with 2 and 3 partners: only my share, and every share adds up to the
   assert.equal(everyone.reduce((n, s) => n + s.ownReceived, 0), 100_001_00);
   assert.equal(everyone.reduce((n, s) => n + s.ownOwed, 0), three.face_paise as number - 100_001_00);
 });
+
+test("True Finance with Ganesh half: total, your share and Ganesh's share; Overall counts only yours", () => {
+  // 5L to True Finance, 2.5L Ayyappan + 2.5L Ganesh; 1L came back
+  const tf = loan({ id: 't1', reference: 'T1', type: 'EXTERNAL', manager_id: ids.trueFinance, manager_name: 'True Finance', face_paise: 5 * L,
+    collected_paise: L, receipt_count: 1, contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 2.5 * L }, { id: 'c-g', party_id: 'ganesh', face_paise: 2.5 * L }] });
+  const solo = loan({ id: 's1', reference: 'S1', face_paise: 2 * L });
+  const report = buildOutstanding([tf, solo], 'owner', ids, parseOutstandingSections(''), null);
+  const section = report.sections.find(s => s.key === 'trueFinance')!;
+  assert.deepEqual([section.loanOwed, section.owed, section.parties[0].loanOwed, section.parties[0].owed], [4 * L, 2 * L, 4 * L, 2 * L]);
+  assert.equal(report.owed, 4 * L, 'overall = solo 2L + my 2L, not the pool 4L');
+  const own = report.sections.find(s => s.key === 'solo')!;
+  assert.equal(own.loanOwed, own.owed, 'own loans: total = my share');
+
+  const text = outstandingPdf(report, '2026-12-09').toString('latin1');
+  for (const piece of ['TOTAL', 'YOUR SHARE', "GANESH'S SHARE", '4,00,000.00', '2,00,000.00', "Ganesh's share 2,00,000.00"]) assert.ok(text.includes(piece), piece);
+  // a True Finance loan that is all Ayyappan's shows Ganesh's share as 0
+  const allMine = buildOutstanding([{ ...tf, contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 5 * L }] }], 'owner', ids, parseOutstandingSections('trueFinance'), null);
+  assert.deepEqual([allMine.sections[0].loanOwed, allMine.sections[0].owed], [4 * L, 4 * L]);
+});

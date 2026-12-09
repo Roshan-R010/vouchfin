@@ -203,6 +203,11 @@
 .outstanding-party-head{border-bottom-width:2px;padding-top:4px;padding-bottom:6px;color:var(--pf-muted);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
 .outstanding-subtotal{border-bottom:0;border-top:2px solid var(--pf-line);font-weight:800}
 .outstanding-line{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
+/* True Finance: Party · Total · Your share · Ganesh's share */
+.outstanding-split .outstanding-party{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(92px,auto));gap:16px}
+.outstanding-split .outstanding-party>span:not(:first-child){text-align:right}
+.outstanding-split-note{display:block;margin-top:2px;font-weight:400}
+@media(max-width:560px){.outstanding-split .outstanding-party{grid-template-columns:minmax(0,1fr) repeat(3,auto);gap:8px;font-size:13px}}
 /* My Investments: first 10 loans, "Show all" for the rest */
 .pf-invest-more-wrap{display:flex;justify-content:center;padding:12px 0 2px}
 /* The personal panels are always white: keep Outstanding's surfaces light even when the PC is in dark mode */
