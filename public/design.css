@@ -1820,7 +1820,8 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .loan-detail-page .installment-date::-webkit-calendar-picker-indicator{display:none}
 .loan-detail-page .loan-detail-installments{min-width:0;width:100%;table-layout:fixed}
 .loan-detail-page .loan-detail-installments th,.loan-detail-page .loan-detail-installments td{padding-left:10px;padding-right:10px;overflow-wrap:anywhere}
-.loan-detail-page .loan-detail-installments th:nth-child(3),.loan-detail-page .loan-detail-installments td:nth-child(3){display:none}
+.loan-detail-page .loan-detail-installments th:nth-child(4),.loan-detail-page .loan-detail-installments td:nth-child(4){display:none}
+.loan-detail-page .loan-detail-installments .sno-cell{width:44px;padding-left:8px;padding-right:4px}
 .loan-detail-page .loan-detail-installments .dp-trigger{pointer-events:none;border:0;background:transparent;padding:0;min-width:0;font:inherit}
 .loan-detail-page .loan-detail-installments .dp-trigger svg,.loan-detail-page .loan-detail-installments .dp-trigger::after{display:none}
 .loan-detail-page .loan-detail-section-actions,.loan-detail-page .loan-detail-section-actions .button{width:100%;justify-content:center;text-align:center}
@@ -1829,6 +1830,8 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .file-name-row{display:flex;align-items:center;gap:6px}.file-name-row input{flex:1;min-width:0}.file-name-ext{color:#5b6780;font-weight:600}
 /* Loan page: select several installments → Passed / Bounced */
 .loan-detail-installments .select-cell{display:none;width:38px;text-align:center}
+.loan-detail-installments .sno-cell{width:56px;color:#6b7280;font-variant-numeric:tabular-nums;font-weight:600}
+.loan-detail-installments th.sno-cell{font-weight:inherit}
 .selecting .loan-detail-installments .select-cell{display:table-cell}
 .loan-detail-installments .bulk-pick{width:18px;height:18px;cursor:pointer}
 .bulk-result-bar{position:sticky;top:8px;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 10px;padding:10px 14px;border:1px solid #b9c9f2;border-radius:8px;background:#eff3ff}
