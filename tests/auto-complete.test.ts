@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, one, all, transaction } from '../src/prisma-db.ts';
-import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, confirmChequeResults, resetChequeResult, setInstallmentDecision, savePartPayments, completeIfSettled } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, confirmChequeResults, resetChequeResult, setInstallmentDecision, undoInstallmentPassed, savePartPayments, completeIfSettled } from '../src/service.prisma.ts';
 import { externalManagerRules } from '../src/external-managers.ts';
 
 // A loan completes by itself once nothing is left to collect, whichever way the last money came in; undo reopens it.
@@ -54,6 +54,18 @@ test('loans complete when the last installment is paid, and reopen when that is 
       assert.equal(await status(t.id), 'COMPLETED', 'nothing left to collect');
       await setInstallmentDecision(ti[1].id, 'OPEN', actor);
       assert.equal(await status(t.id), 'ACTIVE', 'undoing the cancel reopens the loan');
+
+      // Through: Undo Passed reverses the payment (and its cash), the amount is owed again, a completed loan reopens
+      const owed = async (id: string) => Number((await one(db, 'SELECT COALESCE(SUM(CASE WHEN reversal_of IS NULL THEN amount_paise ELSE -amount_paise END),0) n FROM receipts WHERE installment_id=?', id)).n);
+      await setInstallmentDecision(ti[1].id, 'PASSED', actor);
+      assert.equal(await status(t.id), 'COMPLETED', 'both passed');
+      await undoInstallmentPassed(ti[1].id, actor);
+      assert.equal(await owed(ti[1].id), 0, 'payment reversed');
+      assert.equal(await status(t.id), 'ACTIVE', 'undo Passed reopens the loan');
+      await assert.rejects(undoInstallmentPassed(ti[1].id, actor), /Nothing was marked Passed/);
+      await setInstallmentDecision(ti[1].id, 'PASSED', actor);
+      assert.equal(await status(t.id), 'COMPLETED', 'can be passed again after the undo');
+      await assert.rejects(undoInstallmentPassed(ca[0].installment_id, actor), /Undo the cheque result/);
 
       // A loan set Defaulted by hand is never completed automatically
       await run(db, "UPDATE accounts SET status='DEFAULTED' WHERE id=?", c.id);

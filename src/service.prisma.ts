@@ -137,7 +137,7 @@ export async function accountView(id:string) {
     WHERE a.id=?`,id);
   if(!account)fail('Loan not found.',404);
   const contributions=await all(db,'SELECT c.*,p.name party_name FROM contributions c JOIN parties p ON p.id=c.party_id WHERE account_id=? ORDER BY (CASE WHEN p.roles ILIKE \'%OWNER%\' THEN 0 ELSE 1 END),p.name',id);
-  const installments=await all(db,`SELECT i.*,c.id cheque_id,c.status cheque_status,c.scheduled_date cheque_date,c.replaces_cheque_id,(SELECT br.bounce_date FROM bounce_reminders br WHERE br.cheque_id=c.id AND br.status<>'CANCELLED') bounced_on,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise FROM installments i LEFT JOIN cheques c ON c.installment_id=i.id AND ${CURRENT_CHEQUE('c')} WHERE i.account_id=? ORDER BY i.sequence_no`,id);
+  const installments=await all(db,`SELECT i.*,c.id cheque_id,c.status cheque_status,c.scheduled_date cheque_date,c.replaces_cheque_id,(SELECT br.bounce_date FROM bounce_reminders br WHERE br.cheque_id=c.id AND br.status<>'CANCELLED') bounced_on,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise,(SELECT COUNT(*) FROM receipts r WHERE r.installment_id=i.id AND r.reversal_of IS NULL AND r.method<>'PART' AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=r.id)) passed_receipts FROM installments i LEFT JOIN cheques c ON c.installment_id=i.id AND ${CURRENT_CHEQUE('c')} WHERE i.account_id=? ORDER BY i.sequence_no`,id);
   const earlier=await all(db,`SELECT c.id,c.installment_id,c.scheduled_date,c.amount_paise,c.status,c.result_confirmed_on FROM cheques c WHERE c.account_id=? AND NOT ${CURRENT_CHEQUE('c')} ORDER BY c.created_at`,id);
   for(const i of installments)i.earlier_cheques=earlier.filter(c=>c.installment_id===i.id).map(({installment_id,...c})=>c);
   const parts=await all(db,`SELECT id,installment_id,received_date,amount_paise FROM receipts WHERE account_id=? AND ${ACTIVE_PART} ORDER BY received_date,created_at`,id);
@@ -645,6 +645,29 @@ export async function setInstallmentDate(id:string,dueDate:string,actor:string) 
 }
 
 /** External loans have no cheques: an installment is marked Passed (records a return) or Cancelled (no money expected). OPEN undoes a cancel. */
+/** Active payments on an installment that are not part payments: what Through "Passed" (or a recorded payment) put there. */
+const PASSED_RECEIPTS=`SELECT r.id FROM receipts r WHERE r.installment_id=? AND r.reversal_of IS NULL AND r.method<>'PART' AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=r.id) ORDER BY r.created_at`;
+
+/**
+ * Undo Passed on a Through installment: reverse the payment Passed recorded (and its cash), so the amount is owed again.
+ * Part payments are kept. A loan that completed because of it goes back to Active (reverseReceipt → reopenIfCompleted).
+ */
+export async function undoInstallmentPassed(id:string,actor:string) {
+  const row=await one(db,`SELECT i.account_id,a.type,a.status account_status,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision
+    FROM installments i JOIN accounts a ON a.id=i.account_id WHERE i.id=?`,id);
+  if(!row)fail('Installment not found.',404);
+  if(row.type!=='EXTERNAL')fail('Undo the cheque result for this loan instead.');
+  if(!['ACTIVE','COMPLETED'].includes(row.account_status))fail('This loan is not active. Set it back to Active first.',409);
+  if(row.decision==='CANCELLED')fail('This installment is cancelled, not passed.',409);
+  return transaction(db,async()=>{
+    const receipts=await all(db,PASSED_RECEIPTS,id);
+    if(!receipts.length)fail('Nothing was marked Passed on this installment.',409);
+    for(const r of receipts)await reverseReceipt(r.id,{reason:'Undo Passed'},actor);
+    await audit(actor,'installment',id,'passed_undone');
+    return {id,reversed:receipts.length};
+  });
+}
+
 export async function setInstallmentDecision(id:string,decision:string,actor:string) {
   if(!['PASSED','CANCELLED','OPEN'].includes(decision))fail('Choose Passed or Cancelled.');
   const row=await one(db,`SELECT i.account_id,i.amount_paise,a.type,a.status account_status,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,

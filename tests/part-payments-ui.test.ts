@@ -180,4 +180,18 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
   assert.equal(can(clerk, 'cheques', 'edit_finalized_records'), false);
   assert.equal(can(`{role:'ADMIN'}`, 'cheques', 'edit_finalized_records'), true);
 
+  // Through loan: an installment marked Passed can be undone from ⋯ (no cheques involved)
+  Object.assign(account, { type: 'EXTERNAL', arrangement: 'OWN_STAKE_EXTERNALLY_MANAGED', manager_id: 'ganesh-id', manager_name: 'Ganesh', status: 'COMPLETED' });
+  installments.splice(0, installments.length,
+    { id: 'tinst-1', sequence_no: 1, due_date: '2026-10-05', amount_paise: 3000000, paid_paise: 3000000, passed_receipts: 1, decision: null, part_payments: [] },
+    { id: 'tinst-2', sequence_no: 2, due_date: '2026-11-05', amount_paise: 3000000, paid_paise: 0, passed_receipts: 0, decision: 'CANCELLED', part_payments: [] });
+  await runInNewContext('route()', context);
+  const through = app.innerHTML;
+  assert.ok(through.includes('>Undo Passed</button>'), 'Through loans offer Undo Passed (no Bounced)');
+  assert.ok(through.includes('data-id="tinst-1" data-status="PASSED" data-bounced="" data-new-date="" data-through="1"'), 'the passed installment is listed, even on a completed loan');
+  assert.ok(!through.includes('data-id="tinst-2"'), 'a cancelled installment is not');
+  installments[0].passed_receipts = 0;
+  await runInNewContext('route()', context);
+  assert.ok(!app.innerHTML.includes('data-through="1"'), 'paid only in parts: nothing to undo here');
+
 });
