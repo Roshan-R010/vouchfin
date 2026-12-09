@@ -14,7 +14,8 @@ import { PERMISSION_GROUPS } from './src/auth/permissions.ts';
 import { chequeDepositPdf, expectedCollectionsPdf } from './src/cheque-pdf.ts';
 import { expectedCollections } from './src/expected-collections.ts';
 import { loanListPdf } from './src/loan-list-pdf.ts';
-import { repaymentSchedulePdf } from './src/schedule-pdf.ts';
+import { repaymentSchedulePdf, pendingInstallmentsPdf } from './src/schedule-pdf.ts';
+import { throughPendingInstallments } from './src/through-pending.ts';
 import { externalManagerRules } from './src/external-managers.ts';
 import { activityFeed } from './src/activity.ts';
 import { loanListRows, partyLoans } from './src/loan-list.ts';
@@ -328,6 +329,14 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     res.end(chequeDepositPdf(report));return;
   }
   if(req.method==='GET'&&path==='/api/cheques/expected')return respond(res,200,await cachedQuery(`cheques-expected:${url.searchParams.get('date')||''}:${url.searchParams.get('to')||''}:${url.searchParams.get('only')||''}`,()=>expectedCollections(url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined,url.searchParams.get('only'))));
+  // Pending tab: Through installments due before today and not paid, grouped by party
+  if(req.method==='GET'&&path==='/api/cheques/pending-through')return respond(res,200,await throughPendingInstallments(url.searchParams.get('manager')));
+  if(req.method==='GET'&&path==='/api/cheques/pending-through.pdf'){
+    const report=await throughPendingInstallments(url.searchParams.get('manager'));
+    const body=await pendingInstallmentsPdf({managerName:report.managerName,asOf:report.asOf,parties:report.parties.map(p=>({name:p.name,rows:p.rows.map(r=>({dueDate:r.due_date,amountPaise:r.amount_paise,paidPaise:r.paid_paise,sequenceNo:r.sequence_no,installmentCount:r.installment_count}))}))});
+    res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="pending-${report.manager==='ganesh'?'ganesh':'true-finance'}-${report.asOf}.pdf"`,'cache-control':'no-store'});
+    return res.end(body);
+  }
   if(req.method==='GET'&&path==='/api/cheques/expected.pdf'){
     const report=await expectedCollections(url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined,url.searchParams.get('only'));
     res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="expected-collections-${report.date}-to-${report.endDate}.pdf"`,'cache-control':'no-store'});
@@ -452,7 +461,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   }
   if(req.method==='GET'&&path==='/api/audit'){const month=url.searchParams.get('month')||today().slice(0,7);return respond(res,200,await cachedQuery(`audit:${month}`,()=>activityFeed(month)));}
   const schedulePdf=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/schedule.pdf$/);
-  if(req.method==='GET'&&schedulePdf){const v=await accountView(schedulePdf[1]);if(v.account.type==='EXTERNAL')fail('Borrower schedules are for self-managed loans only.');let body:Buffer;try{body=await repaymentSchedulePdf({borrowerName:v.account.borrower_name||'Borrower',agreementDate:v.account.agreement_date,facePaise:Number(v.account.face_paise),installments:v.installments.map(i=>({dueDate:i.due_date,amountPaise:Number(i.amount_paise)}))});}catch(e:any){return fail(e.message,409);}res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="${v.account.reference}-schedule.pdf"`,'cache-control':'no-store'});return res.end(body);}
+  if(req.method==='GET'&&schedulePdf){const v=await accountView(schedulePdf[1]);if(!v.installments.length)fail('This loan has no repayment schedule yet.',409);let body:Buffer;try{body=await repaymentSchedulePdf({borrowerName:v.account.borrower_name||v.account.contact_name||'Borrower',agreementDate:v.account.agreement_date,facePaise:Number(v.account.face_paise),installments:v.installments.map(i=>({dueDate:i.due_date,amountPaise:Number(i.amount_paise)}))});}catch(e:any){return fail(e.message,409);}res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="${v.account.reference}-schedule.pdf"`,'cache-control':'no-store'});return res.end(body);}
   if(req.method==='GET'&&path==='/api/bounce-reminders')return respond(res,200,await cachedQuery('bounce-reminders',()=>getBounceReminders()));
   const seenReminder=path.match(/^\/api\/bounce-reminders\/([a-f0-9-]+)\/seen$/);
   if(req.method==='PATCH'&&seenReminder){return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await markBounceReminderSeen(seenReminder[1],actor);invalidateCache();return result;}));}

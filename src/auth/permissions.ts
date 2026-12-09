@@ -41,6 +41,7 @@ const ROUTES:{methods:string[];pattern:RegExp;page:PageKey;action?:ActionKey}[]=
   {methods:['GET'],pattern:/^\/api\/cheques$/,page:'cheques'},
   {methods:['GET'],pattern:/^\/api\/cheques\/today\.pdf$/,page:'cheques'},
   {methods:['GET'],pattern:/^\/api\/cheques\/expected(\.pdf)?$/,page:'cheques'},
+  {methods:['GET'],pattern:/^\/api\/cheques\/pending-through(\.pdf)?$/,page:'cheques'},
   {methods:['POST'],pattern:/^\/api\/cheques\/[a-f0-9-]+\/result$/,page:'cheques',action:'confirm_cheque_result'},
   {methods:['POST'],pattern:/^\/api\/cheques\/results$/,page:'cheques',action:'confirm_cheque_result'},
   {methods:['POST'],pattern:/^\/api\/cheques\/[a-f0-9-]+\/(redeposit|remove)$/,page:'cheques',action:'confirm_cheque_result'},

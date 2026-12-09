@@ -134,3 +134,31 @@ html,body{overflow-x:clip}
 .collection-day-total td{text-align:right}
 .collection-grand-total th,.collection-grand-total td{font-size:16px}
 @media (max-width:640px){.cheque-tabs{display:flex}.cheque-tab{flex:1;justify-content:center;padding:8px}.collection-section-row th,.collection-table td,.collection-day-total th,.collection-day-total td{padding-left:14px;padding-right:14px}}
+/* Pending tab: Through installments past due and unpaid, orange like the "Pending" pill.
+   Own table (not .today-table, which is a fixed two-column layout). */
+.pending-party .today-list-head{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px}
+.pending-party-total{color:#a27126;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pending-table{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
+.pending-table th{padding:10px 20px;background:var(--tc-bg);color:var(--tc-secondary);font-size:11px;font-weight:650;text-align:left;white-space:nowrap;border-bottom:1px solid var(--tc-line)}
+.pending-table th:nth-child(1){width:72px}
+.pending-table th:nth-child(2){width:34%}
+.pending-table th:nth-child(3){width:26%}
+.pending-table th.money,.pending-table td.money{text-align:right}
+.pending-table tbody td{padding:13px 20px;background:#fff8ec;border-bottom:1px solid #f3e3c4;font-size:13px;vertical-align:middle;white-space:nowrap}
+.pending-table .pending-sno{color:var(--tc-muted);font-weight:600}
+.pending-date{color:#a27126;font-weight:700;text-decoration:none}
+.pending-date:hover{text-decoration:underline}
+.pending-amount{color:#a27126;font-weight:700}
+.pending-paid{display:block;margin-top:2px}
+.pending-table tfoot th,.pending-table tfoot td{padding:13px 20px;background:var(--tc-bg);border-top:2px solid var(--tc-line);font-size:13px;font-weight:700;color:var(--tc-ink)}
+.pending-table tfoot th{text-align:left}
+.pending-table tfoot td{text-align:right}
+@media(max-width:640px){
+  .pending-table th,.pending-table tbody td,.pending-table tfoot th,.pending-table tfoot td{padding:10px 10px}
+  .pending-table th:nth-child(1){width:40px}
+  .pending-table th:nth-child(2){width:auto}
+  .pending-table{table-layout:auto}
+  .pending-table .pending-day{display:none}
+  .pending-table tfoot th{white-space:normal}
+  .pending-party .today-list-head{padding:12px 14px}
+}

@@ -217,6 +217,16 @@ test('dashboard cards navigate to cheque views and today has no result actions',
         { key: 'trueFinance', label: 'True Finance', rows: [pool], count: 1, amount: 1000000 }
       ], yetToCollect: { rows: [{ ...own, sequence_no: 2, due_date: '2026-10-06', amount_paise: 1200000, part_paid_paise: 800000, section: 'self' }], count: 1, amount: 1200000 } };
     }
+    else if (path.startsWith('/api/cheques/pending-through?')) {
+      const manager = new URL(path, 'http://localhost').searchParams.get('manager');
+      const row = (due_date: string, amount_paise: number, paid_paise = 0) => ({ account_id: 'acc-t', reference: 'LNNOV3-1', due_date, amount_paise, paid_paise, sequence_no: 2, installment_count: 8 });
+      data = manager === 'ganesh'
+        ? { manager, managerName: 'Ganesh', asOf: '2026-11-05', parties: [], count: 0, amount: 0 }
+        : { manager, managerName: 'True Finance', asOf: '2026-11-05', count: 3, amount: 9000000, parties: [
+          { name: 'AB Traders', rows: [row('2026-10-01', 5000000), row('2026-10-15', 3000000, 2000000)], count: 2, amount: 8000000 },
+          { name: 'Selvi', rows: [row('2026-11-02', 1000000)], count: 1, amount: 1000000 }
+        ] };
+    }
     else if (path.startsWith('/api/cheques?')) {
       const params = new URL(path, 'http://localhost').searchParams;
       const view = params.get('view');
@@ -368,6 +378,31 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   assert.ok(requests.includes('/api/cheques/expected?date=2026-11-05&to=2026-11-11'));
   assert.ok(app.innerHTML.includes('/api/cheques/expected.pdf?date=2026-11-05&to=2026-11-11'));
   assert.ok(app.innerHTML.includes('&amp;tab=collections') || app.innerHTML.includes('&tab=collections'), 'range links stay on the tab');
+
+  // 7b2. Pending tab: past-due unpaid Through installments, one table per party, True Finance by default
+  assert.ok(app.innerHTML.includes('href="#/cheques/today?tab=pending"'), 'Pending tab next to My collections');
+  context.location.hash = '#/cheques/today?tab=pending';
+  await runInNewContext('route()', context);
+  assert.equal(requests.at(-1), '/api/cheques/pending-through?manager=trueFinance');
+  {
+    const page = app.innerHTML, at = (text: string) => { const i = page.indexOf(text); assert.ok(i >= 0, text); return i; };
+    assert.ok(page.includes('<h1>Pending installments</h1>'));
+    assert.ok(page.includes('href="/api/cheques/pending-through.pdf?manager=trueFinance"'));
+    assert.ok(page.includes('cheque-tab is-active" href="#/cheques/today?tab=pending"'));
+    assert.ok(at('<h2>AB Traders</h2>') < at('<h2>Selvi</h2>'));
+    assert.ok(at('<th class="pending-sno">S.No</th>') < at('<th>Due date</th>'));
+    assert.ok(page.includes('01 OCT 26') && page.includes('Thursday'));
+    assert.ok(page.includes('₹20,000 paid'), 'part-paid row shows what was paid');
+    assert.ok(page.includes('Total · 2 pending') && page.includes('₹80,000'));
+    assert.ok(page.includes('href="#/loans/acc-t"'));
+  }
+  context.location.hash = '#/cheques/today?tab=pending&manager=ganesh';
+  await runInNewContext('route()', context);
+  assert.equal(requests.at(-1), '/api/cheques/pending-through?manager=ganesh');
+  assert.ok(app.innerHTML.includes('Nothing pending'));
+  assert.ok(app.innerHTML.includes('/api/cheques/pending-through.pdf?manager=ganesh'));
+  context.location.hash = '#/cheques/today?tab=collections&date=2026-11-05&to=2026-11-11';
+  await runInNewContext('route()', context);
 
   // 7c. Loan-type filter: all three on by default; choosing some filters the page request and the PDF
   assert.ok(app.innerHTML.includes('class="collection-filter-option is-active" data-section="trueFinance"'), 'all on by default');

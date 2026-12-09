@@ -160,3 +160,120 @@ export async function repaymentSchedulePdf(input: SchedulePdfInput): Promise<Buf
   });
   return Buffer.from(await doc.save());
 }
+
+/** Pending installments of Through loans: one table per party, styled like the loan page's Installment Details. */
+export type PendingPdfInput = {
+  managerName: string;
+  asOf: string;
+  /** amountPaise = still owed on the installment; paidPaise = already received on it */
+  parties: { name: string; rows: { dueDate: string; amountPaise: number; paidPaise: number; sequenceNo: number; installmentCount: number }[] }[];
+};
+
+export async function pendingInstallmentsPdf(input: PendingPdfInput): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  doc.setTitle('Pending Installments'); doc.setProducer('Priyam Finance'); doc.setCreator('Priyam Finance');
+  const regular = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const pages: PDFPage[] = [];
+  const right = PAGE_W - MARGIN, contentW = right - MARGIN;
+  // Loan page palette: light grey header bar, hairline row rules, amber "Pending" badge
+  const HEAD_FILL = rgb(0.945, 0.953, 0.945), RULE = rgb(0.87, 0.89, 0.87), TEXT = rgb(0.16, 0.18, 0.17), SUB = rgb(0.45, 0.49, 0.47);
+  const PILL_FILL = rgb(1, 0.957, 0.875), PILL_INK = rgb(0.635, 0.443, 0.149), TOTAL_FILL = rgb(0.97, 0.975, 0.97);
+  // columns: S.No | Date | Installment Amount | Remaining on Installment | Status
+  const col = { sno: MARGIN + 10, date: MARGIN + 48, amount: MARGIN + 160, remaining: MARGIN + 285, status: MARGIN + 415 };
+  const HEAD_H = 26, ROW_H = 30, TOTAL_H = 30, NAME_H = 44, FOOTER_Y = 36, BOTTOM = FOOTER_Y + 24, CELL = 10, LABEL = 8.5;
+  const title = `Through ${safe(input.managerName)}`;
+  const total = input.parties.reduce((n, p) => n + p.rows.reduce((m, r) => m + r.amountPaise, 0), 0);
+  const count = input.parties.reduce((n, p) => n + p.rows.length, 0);
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const midY = (top: number, h: number, size: number) => top - h / 2 - size * 0.35;
+
+  const pill = (page: PDFPage, x: number, cy: number, text: string) => {
+    const size = 8, w = bold.widthOfTextAtSize(text, size) + 14, h = 15, r = 3;
+    // rounded rectangle; drawSvgPath measures y downward from the given origin
+    page.drawSvgPath(`M ${r} 0 H ${w - r} Q ${w} 0 ${w} ${r} V ${h - r} Q ${w} ${h} ${w - r} ${h} H ${r} Q 0 ${h} 0 ${h - r} V ${r} Q 0 0 ${r} 0 Z`, { x, y: cy + h / 2, color: PILL_FILL });
+    page.drawText(text, { x: x + 7, y: cy - size * 0.35, size, font: bold, color: PILL_INK });
+  };
+  const tableHeader = (page: PDFPage, top: number) => {
+    page.drawRectangle({ x: MARGIN, y: top - HEAD_H, width: contentW, height: HEAD_H, color: HEAD_FILL });
+    page.drawLine({ start: { x: MARGIN, y: top - HEAD_H }, end: { x: right, y: top - HEAD_H }, thickness: 0.8, color: RULE });
+    const ty = midY(top, HEAD_H, LABEL), h = { size: LABEL, font: bold, color: SUB };
+    page.drawText('S.No', { x: col.sno, y: ty, ...h });
+    page.drawText('Date', { x: col.date, y: ty, ...h });
+    page.drawText('Installment Amount', { x: col.amount, y: ty, ...h });
+    page.drawText('Remaining on Installment', { x: col.remaining, y: ty, ...h });
+    page.drawText('Status', { x: col.status, y: ty, ...h });
+    return top - HEAD_H;
+  };
+  /** Party name with its count underneath, the amount still owed on the right. */
+  const partyHead = (page: PDFPage, top: number, name: string, rows: number, amount: number, continued: boolean) => {
+    const amountRuns: Run[] = [{ m: amount }], amountW = runWidth(amountRuns, 13, bold);
+    const text = safe(name) + (continued ? ' (continued)' : ''), room = contentW - amountW - 24;
+    const size = Math.min(14, 14 * room / bold.widthOfTextAtSize(text, 14));
+    page.drawText(text, { x: MARGIN, y: top - 18, size, font: bold, color: TEXT });
+    page.drawText(`${plural(rows, 'pending installment')}`, { x: MARGIN, y: top - 32, size: 9, font: regular, color: SUB });
+    drawRight(page, amountRuns, right, top - 19, 13, bold, PILL_INK);
+    const owed = 'still owed';
+    page.drawText(owed, { x: right - regular.widthOfTextAtSize(owed, 8.5), y: top - 32, size: 8.5, font: regular, color: SUB });
+    return top - NAME_H;
+  };
+  const newPage = () => {
+    const page = doc.addPage([PAGE_W, PAGE_H]); pages.push(page);
+    const label = `Pending Installments · ${title} (continued)`;
+    page.drawText(label, { x: right - regular.widthOfTextAtSize(label, 8.5), y: 800, size: 8.5, font: regular, color: MUTED });
+    page.drawLine({ start: { x: MARGIN, y: 790 }, end: { x: right, y: 790 }, thickness: 0.5, color: LINE });
+    return page;
+  };
+
+  // First page: title, then the overall figures in one light row
+  let page = doc.addPage([PAGE_W, PAGE_H]); pages.push(page);
+  page.drawText('Pending Installments', { x: MARGIN, y: 784, size: 20, font: bold, color: TEXT });
+  page.drawText(`${title}  ·  due before ${longDate(input.asOf)} and not paid`, { x: MARGIN, y: 766, size: 10, font: regular, color: SUB });
+  const boxTop = 744, boxH = 50, third = contentW / 3;
+  page.drawRectangle({ x: MARGIN, y: boxTop - boxH, width: contentW, height: boxH, color: TOTAL_FILL, borderColor: RULE, borderWidth: 0.8 });
+  [1, 2].forEach(k => page.drawLine({ start: { x: MARGIN + third * k, y: boxTop - 8 }, end: { x: MARGIN + third * k, y: boxTop - boxH + 8 }, thickness: 0.8, color: RULE }));
+  const figure = (k: number, label: string, runs: Run[], color = TEXT) => {
+    page.drawText(label, { x: MARGIN + third * k + 14, y: boxTop - 18, size: 8.5, font: regular, color: SUB });
+    drawRuns(page, runs, MARGIN + third * k + 14, boxTop - 38, 14, bold, color);
+  };
+  figure(0, 'Pending as of', [{ t: longDate(input.asOf) }]);
+  figure(1, 'Pending installments', [{ t: `${count}  ·  ${plural(input.parties.length, 'party').replace('partys', 'parties')}` }]);
+  figure(2, 'Total still owed', [{ m: total }], PILL_INK);
+  let y = boxTop - boxH - 26;
+  if (!input.parties.length) page.drawText('Nothing pending. Every installment due before this date is paid or cancelled.', { x: MARGIN, y: y - 20, size: 11, font: regular, color: SUB });
+
+  for (const party of input.parties) {
+    const amount = party.rows.reduce((n, r) => n + r.amountPaise, 0);
+    // keep the name, the header and at least one row together
+    if (y - NAME_H - HEAD_H - ROW_H < BOTTOM) { page = newPage(); y = 772; }
+    y = partyHead(page, y, party.name, party.rows.length, amount, false);
+    y = tableHeader(page, y);
+    party.rows.forEach(r => {
+      if (y - ROW_H < BOTTOM) { page = newPage(); y = partyHead(page, 772, party.name, party.rows.length, amount, true); y = tableHeader(page, y); }
+      const ty = midY(y, ROW_H, CELL);
+      // S.No is the installment's own number in its loan; "3|10" = installment 3 of 10
+      page.drawText(String(r.sequenceNo), { x: col.sno, y: ty, size: CELL, font: regular, color: SUB });
+      const dateText = longDate(r.dueDate);
+      page.drawText(dateText, { x: col.date, y: ty, size: CELL, font: bold, color: TEXT });
+      page.drawText(`${r.sequenceNo}|${r.installmentCount}`, { x: col.date + bold.widthOfTextAtSize(dateText, CELL) + 6, y: ty, size: 8.5, font: regular, color: SUB });
+      drawRuns(page, [{ m: r.amountPaise + r.paidPaise }], col.amount, ty, CELL, regular, TEXT);
+      drawRuns(page, [{ m: r.amountPaise }], col.remaining, ty, CELL, bold, TEXT);
+      pill(page, col.status, y - ROW_H / 2, r.paidPaise > 0 ? 'Part paid' : 'Pending');
+      page.drawLine({ start: { x: MARGIN, y: y - ROW_H }, end: { x: right, y: y - ROW_H }, thickness: 0.6, color: RULE });
+      y -= ROW_H;
+    });
+    if (y - TOTAL_H < BOTTOM) { page = newPage(); y = partyHead(page, 772, party.name, party.rows.length, amount, true); y = tableHeader(page, y); }
+    page.drawRectangle({ x: MARGIN, y: y - TOTAL_H, width: contentW, height: TOTAL_H, color: TOTAL_FILL });
+    page.drawLine({ start: { x: MARGIN, y: y - TOTAL_H }, end: { x: right, y: y - TOTAL_H }, thickness: 0.8, color: RULE });
+    const ty = midY(y, TOTAL_H, CELL);
+    page.drawText(`Total · ${plural(party.rows.length, 'installment')}`, { x: col.sno, y: ty, size: CELL, font: bold, color: TEXT });
+    drawRuns(page, [{ m: amount }], col.remaining, ty, CELL, bold, PILL_INK);
+    y -= TOTAL_H + 24;
+  }
+
+  pages.forEach((p, i) => {
+    p.drawLine({ start: { x: MARGIN, y: FOOTER_Y + 14 }, end: { x: right, y: FOOTER_Y + 14 }, thickness: 0.4, color: LINE });
+    const label = `Page ${i + 1} of ${pages.length}`;
+    p.drawText(label, { x: right - regular.widthOfTextAtSize(label, 8.5), y: FOOTER_Y, size: 8.5, font: regular, color: MUTED });
+  });
+  return Buffer.from(await doc.save());
+}
