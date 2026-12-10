@@ -50,6 +50,7 @@ const ROUTES:{methods:string[];pattern:RegExp;page:PageKey;action?:ActionKey}[]=
   {methods:['POST'],pattern:/^\/api\/installments\/[a-f0-9-]+\/date$/,page:'loans'},
   {methods:['POST'],pattern:/^\/api\/installments\/[a-f0-9-]+\/decision$/,page:'receipts'},
   {methods:['POST'],pattern:/^\/api\/installments\/[a-f0-9-]+\/undo-passed$/,page:'receipts',action:'edit_finalized_records'},
+  {methods:['POST'],pattern:/^\/api\/installments\/[a-f0-9-]+\/received-date$/,page:'receipts',action:'edit_finalized_records'},
   {methods:['POST'],pattern:/^\/api\/installments\/[a-f0-9-]+\/part-payments$/,page:'receipts'},
   {methods:['POST'],pattern:/^\/api\/accounts\/[a-f0-9-]+\/receipts$/,page:'receipts'},
   {methods:['POST'],pattern:/^\/api\/receipts\/[a-f0-9-]+\/reverse$/,page:'receipts',action:'reverse_receipt'},

@@ -137,7 +137,7 @@ export async function accountView(id:string) {
     WHERE a.id=?`,id);
   if(!account)fail('Loan not found.',404);
   const contributions=await all(db,'SELECT c.*,p.name party_name FROM contributions c JOIN parties p ON p.id=c.party_id WHERE account_id=? ORDER BY (CASE WHEN p.roles ILIKE \'%OWNER%\' THEN 0 ELSE 1 END),p.name',id);
-  const installments=await all(db,`SELECT i.*,c.id cheque_id,c.status cheque_status,c.scheduled_date cheque_date,c.replaces_cheque_id,(SELECT br.bounce_date FROM bounce_reminders br WHERE br.cheque_id=c.id AND br.status<>'CANCELLED') bounced_on,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise,(SELECT COUNT(*) FROM receipts r WHERE r.installment_id=i.id AND r.reversal_of IS NULL AND r.method<>'PART' AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=r.id)) passed_receipts FROM installments i LEFT JOIN cheques c ON c.installment_id=i.id AND ${CURRENT_CHEQUE('c')} WHERE i.account_id=? ORDER BY i.sequence_no`,id);
+  const installments=await all(db,`SELECT i.*,c.id cheque_id,c.status cheque_status,c.scheduled_date cheque_date,c.replaces_cheque_id,(SELECT br.bounce_date FROM bounce_reminders br WHERE br.cheque_id=c.id AND br.status<>'CANCELLED') bounced_on,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise,(SELECT COUNT(*) FROM receipts r WHERE r.installment_id=i.id AND r.reversal_of IS NULL AND r.method<>'PART' AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=r.id)) passed_receipts,(SELECT MAX(r.received_date) FROM receipts r WHERE r.installment_id=i.id AND r.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=r.id)) received_on FROM installments i LEFT JOIN cheques c ON c.installment_id=i.id AND ${CURRENT_CHEQUE('c')} WHERE i.account_id=? ORDER BY i.sequence_no`,id);
   const earlier=await all(db,`SELECT c.id,c.installment_id,c.scheduled_date,c.amount_paise,c.status,c.result_confirmed_on FROM cheques c WHERE c.account_id=? AND NOT ${CURRENT_CHEQUE('c')} ORDER BY c.created_at`,id);
   for(const i of installments)i.earlier_cheques=earlier.filter(c=>c.installment_id===i.id).map(({installment_id,...c})=>c);
   const parts=await all(db,`SELECT id,installment_id,received_date,amount_paise FROM receipts WHERE account_id=? AND ${ACTIVE_PART} ORDER BY received_date,created_at`,id);
@@ -668,9 +668,43 @@ export async function undoInstallmentPassed(id:string,actor:string) {
   });
 }
 
-export async function setInstallmentDecision(id:string,decision:string,actor:string) {
+/**
+ * Change the received date of a Through installment already marked Passed. The payment is reversed on its old date and
+ * recorded again on the new one (same amount, same cash destination), so receipts and the cash ledger stay append-only.
+ * Part payments are not touched: their dates are edited in the part payments panel.
+ */
+export async function setInstallmentReceivedDate(id:string,receivedDate:string,actor:string) {
+  const row=await one(db,`SELECT i.account_id,a.type,a.status account_status,a.agreement_date,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision
+    FROM installments i JOIN accounts a ON a.id=i.account_id WHERE i.id=?`,id);
+  if(!row)fail('Installment not found.',404);
+  if(row.type!=='EXTERNAL')fail('Only Through loan installments can change their received date here.');
+  if(!['ACTIVE','COMPLETED'].includes(row.account_status))fail('This loan is not active. Set it back to Active first.',409);
+  if(row.decision==='CANCELLED')fail('This installment is cancelled, not passed.',409);
+  const received=date(receivedDate);
+  if(received>today())fail('The received date cannot be in the future.');
+  if(row.agreement_date&&received<row.agreement_date)fail('The received date cannot be before the loan date.');
+  return transaction(db,async()=>{
+    const passed=await all(db,PASSED_RECEIPTS,id);
+    if(!passed.length)fail('Nothing was marked Passed on this installment.',409);
+    const receipts:any[]=[];
+    for(const p of passed)receipts.push(await one(db,`SELECT r.id,r.amount_paise,r.received_date,r.method,
+      (SELECT m.managed_in_paise FROM cash_movements m WHERE m.event_key=?) managed_in FROM receipts r WHERE r.id=?`,'receipt:'+p.id,p.id));
+    if(receipts.every((r:any)=>r.received_date===received))return {id,receivedDate:received,changed:0};
+    for(const r of receipts){
+      await reverseReceipt(r.id,{reason:`Received date changed to ${received}`,receivedDate:r.received_date},actor);
+      const destination=r.managed_in!=null&&Number(r.managed_in)===0?'OUTSIDE':'MANAGED';
+      await recordReceipt({amount:(Number(r.amount_paise)/100).toFixed(2),method:r.method,installmentId:id,receivedDate:received,reference:'',cashDestination:destination},row.account_id,actor);
+    }
+    await completeIfSettled(row.account_id,actor);
+    await audit(actor,'installment',id,'received_date_changed',`Received on ${received}`);
+    return {id,receivedDate:received,changed:receipts.length};
+  });
+}
+
+/** Through installment: Passed (records the remaining amount as received on receivedDate, default today), Cancelled, or OPEN (undo cancel). */
+export async function setInstallmentDecision(id:string,decision:string,actor:string,receivedDate?:string) {
   if(!['PASSED','CANCELLED','OPEN'].includes(decision))fail('Choose Passed or Cancelled.');
-  const row=await one(db,`SELECT i.account_id,i.amount_paise,a.type,a.status account_status,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,
+  const row=await one(db,`SELECT i.account_id,i.amount_paise,a.type,a.status account_status,a.agreement_date,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,
     COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise
     FROM installments i JOIN accounts a ON a.id=i.account_id WHERE i.id=?`,id);
   if(!row)fail('Installment not found.',404);
@@ -681,8 +715,11 @@ export async function setInstallmentDecision(id:string,decision:string,actor:str
   if(decision==='PASSED'){
     if(row.decision==='CANCELLED')fail('This installment is cancelled. Undo the cancel first.',409);
     if(remaining<=0)fail('This installment is already paid.',409);
+    const received=date(receivedDate||today());
+    if(received>today())fail('The received date cannot be in the future.');
+    if(receivedDate&&row.agreement_date&&received<row.agreement_date)fail('The received date cannot be before the loan date.');
     await transaction(db,async()=>{
-      await recordReceipt({amount:(remaining/100).toFixed(2),method:'BANK_TRANSFER',installmentId:id,receivedDate:today(),reference:'',cashDestination:'MANAGED'},row.account_id,actor);
+      await recordReceipt({amount:(remaining/100).toFixed(2),method:'BANK_TRANSFER',installmentId:id,receivedDate:received,reference:'',cashDestination:'MANAGED'},row.account_id,actor);
       await completeIfSettled(row.account_id,actor);
     });
     return {id,decision};
