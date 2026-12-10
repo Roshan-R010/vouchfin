@@ -1870,3 +1870,6 @@ button.received-on:hover span{opacity:1}
 .passed-cancel{padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:#7a6f6c;font-size:12px;cursor:pointer}
 .passed-cancel:hover{background:#fff0ed;color:#a94237}
 @media(max-width:760px){.passed-form .passed-date{font-size:16px}.received-on{margin-left:0;margin-top:4px}}
+.bulk-received{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#4b5b4e}
+.bulk-received input{min-height:32px}
+@media(max-width:760px){.bulk-received input{font-size:16px}}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/prisma-db.ts';
-import { uuid, now, today, shiftDate, createAccount, accountView, setInstallmentDate, setInstallmentDecision, setInstallmentReceivedDate } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, accountView, setInstallmentDate, setInstallmentDecision, setInstallmentReceivedDate, confirmChequeResult, confirmChequeResults, resetChequeResult } from '../src/service.prisma.ts';
 
 // Requires migration 20261118_installment_cancelled. Everything below rolls back.
 test('external installments: optional schedule, date change, cancel / undo / passed', async () => {
@@ -63,6 +63,32 @@ test('external installments: optional schedule, date change, cancel / undo / pas
       await setInstallmentDate(soloInst.id, '2030-02-14', owner);
       assert.equal((await one(db, 'SELECT scheduled_date FROM cheques WHERE installment_id=?', soloInst.id)).scheduled_date, '2030-02-14', 'cheque date follows the installment');
       await assert.rejects(setInstallmentDecision(soloInst.id, 'CANCELLED', owner), /cheque result/);
+
+      // Solo / Joint: cheque Passed takes the received date too (single and several at once), and it can be changed later
+      const own = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '300000', rate: '10', agreementDate: shiftDate(day, -40), basis: 'FACE_SHARE', partners: [], schedule: { mode: 'COUNT', count: 3, firstDate: shiftDate(day, -30), intervalDays: 7 } }, owner);
+      const ch = await all(db, 'SELECT c.id,c.installment_id FROM cheques c JOIN installments i ON i.id=c.installment_id WHERE c.account_id=? ORDER BY i.sequence_no', own.id);
+      await assert.rejects(confirmChequeResult(ch[0].id, 'PASSED', owner, shiftDate(day, 1)), /future/);
+      await assert.rejects(confirmChequeResult(ch[0].id, 'PASSED', owner, shiftDate(day, -41)), /before the loan date/);
+      await confirmChequeResult(ch[0].id, 'PASSED', owner, shiftDate(day, -28));
+      const chequeRow = (cid: string) => one(db, 'SELECT c.status,c.result_confirmed_on,r.received_date FROM cheques c JOIN receipts r ON r.id=c.receipt_id WHERE c.id=?', cid);
+      assert.deepEqual({ ...(await chequeRow(ch[0].id)) }, { status: 'PASSED', result_confirmed_on: shiftDate(day, -28), received_date: shiftDate(day, -28) });
+      await confirmChequeResults([ch[1].id, ch[2].id], 'PASSED', owner, shiftDate(day, -2));
+      assert.equal((await chequeRow(ch[2].id)).received_date, shiftDate(day, -2), 'bulk Passed uses the chosen date');
+      assert.equal((await one(db, 'SELECT status FROM accounts WHERE id=?', own.id)).status, 'COMPLETED');
+      const ownReceived = async (instId: string) => (await accountView(own.id)).installments.find((i: any) => i.id === instId).received_on;
+      assert.equal(await ownReceived(ch[1].installment_id), shiftDate(day, -2));
+      // change the date: cheque stays Passed, linked to the new payment, loan stays Completed, paid exactly once
+      await setInstallmentReceivedDate(ch[1].installment_id, shiftDate(day, -5), owner);
+      assert.deepEqual({ ...(await chequeRow(ch[1].id)) }, { status: 'PASSED', result_confirmed_on: shiftDate(day, -5), received_date: shiftDate(day, -5) });
+      assert.equal(await ownReceived(ch[1].installment_id), shiftDate(day, -5));
+      assert.equal((await one(db, 'SELECT status FROM accounts WHERE id=?', own.id)).status, 'COMPLETED', 'no reopen / complete churn');
+      const ownNet = await one(db, 'SELECT SUM(CASE WHEN reversal_of IS NULL THEN amount_paise ELSE -amount_paise END) total FROM receipts WHERE installment_id=?', ch[1].installment_id);
+      assert.equal(Number(ownNet.total), 100000_00);
+      // Undo Passed still works on the moved payment
+      await resetChequeResult(ch[1].id, owner);
+      assert.equal((await one(db, 'SELECT status FROM cheques WHERE id=?', ch[1].id)).status, 'PENDING');
+      assert.equal((await one(db, 'SELECT status FROM accounts WHERE id=?', own.id)).status, 'ACTIVE');
+      await assert.rejects(setInstallmentReceivedDate(ch[1].installment_id, day, owner), /Nothing was marked Passed/);
 
       throw new Error('ROLLBACK_CHECK');
     }, 60000);

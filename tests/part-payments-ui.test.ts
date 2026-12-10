@@ -8,7 +8,7 @@ const appCode = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8
 test('loan page: part-paid installment shows a bar, one icon at most, panel helpers', async () => {
   const account = { id: 'loan-1', reference: 'LNNOV1-1', type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', face_paise: 6000000, net_paise: 5400000, interest_paise: 600000, collected_paise: 0, status: 'ACTIVE', agreement_date: '2026-11-01', rate_text: '10', notes: '', borrower_id: 'bor-1', borrower_name: 'AB Traders' };
   const installments: any[] = [
-    { id: 'inst-1', cheque_id: 'cheque-1', sequence_no: 1, due_date: '2026-10-05', amount_paise: 2000000, paid_paise: 2000000, cheque_status: 'PASSED', part_payments: [] },
+    { id: 'inst-1', cheque_id: 'cheque-1', sequence_no: 1, due_date: '2026-10-05', amount_paise: 2000000, paid_paise: 2000000, cheque_status: 'PASSED', received_on: '2026-10-06', part_payments: [] },
     { id: 'inst-2', cheque_id: 'cheque-2', sequence_no: 2, due_date: '2026-11-05', amount_paise: 2000000, paid_paise: 1000000, cheque_status: 'SET_ASIDE', part_payments: [{ id: 'r1', received_date: '2026-11-20', amount_paise: 1000000 }] },
     { id: 'inst-3', cheque_id: 'cheque-3', sequence_no: 3, due_date: '2099-01-05', amount_paise: 2000000, paid_paise: 0, cheque_status: 'PENDING', part_payments: [] }
   ];
@@ -123,9 +123,19 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
   assert.ok(rowOf(html, 3).includes('class="bulk-pick" data-id="cheque-3"'), 'future pending cheque can be selected');
   assert.ok(!rowOf(html, 1).includes('bulk-pick'), 'passed cheque cannot be selected');
   assert.ok(!row2.includes('bulk-pick'), 'part-paid installment cannot be selected');
+  // Solo: a Passed cheque shows its received date, which can be changed; the bulk bar asks for the date too
+  assert.ok(rowOf(html, 1).includes('class="received-on received-edit" data-id="inst-1"') && rowOf(html, 1).includes('data-current="2026-10-06"'));
+  assert.ok(html.includes('id="bulkReceivedDate"') && html.includes('min="2026-11-01"'), 'bulk Passed takes a received date');
   // ⋯ Close loan: everything still open (₹10,000 left on #2 + ₹20,000 on #3)
   assert.ok(html.includes('id="closeLoanBtn"'), '⋯ menu offers Close loan');
   assert.ok(html.includes('Close loan · ₹30,000'));
+
+  // a due, pending cheque: ✓ Paid / Passed comes with an inline Received on form posting to the cheque
+  installments.push({ id: 'inst-4', cheque_id: 'cheque-4', sequence_no: 4, due_date: '2026-11-25', amount_paise: 2000000, paid_paise: 0, cheque_status: 'PENDING', part_payments: [] });
+  await runInNewContext('route()', context);
+  const due = rowOf(app.innerHTML, 4);
+  assert.ok(due.includes('data-status="PASSED"') && due.includes('class="passed-form hide" data-id="inst-4" data-cheque="cheque-4"'), 'cheque Passed asks for the date');
+  installments.pop();
 
   // #2 complete → green bar, icon moves to #3
   installments[1].paid_paise = 2000000;

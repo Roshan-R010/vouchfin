@@ -668,36 +668,60 @@ export async function undoInstallmentPassed(id:string,actor:string) {
   });
 }
 
+/** The date money came in: chosen (or today), never in the future, never before the loan date when chosen. */
+function receivedOn(value:unknown,agreementDate:string|null){
+  const received=date(value||today());
+  if(received>today())fail('The received date cannot be in the future.');
+  if(value&&agreementDate&&received<agreementDate)fail('The received date cannot be before the loan date.');
+  return received;
+}
+
+/** Move one payment to another date: reverse it on its old date and record it again (same amount, method, cash destination). No status change. */
+async function moveReceiptDate(receiptId:string,received:string,actor:string){
+  const r=await one(db,`SELECT r.*,(SELECT m.managed_in_paise FROM cash_movements m WHERE m.event_key=?) managed_in FROM receipts r WHERE r.id=?`,'receipt:'+receiptId,receiptId);
+  if(!r||r.reversal_of||await one(db,'SELECT id FROM receipts WHERE reversal_of=?',receiptId))fail('This payment cannot be changed.',409);
+  await run(db,'INSERT INTO receipts VALUES (?,?,?,?,?,?,?,?,?,?,?)',uuid(),r.account_id,r.installment_id,r.source,r.method,r.amount_paise,r.received_date,`Received date changed to ${received}`,'REVERSAL',receiptId,now());
+  await reverseCashSource(receiptId,actor);
+  await audit(actor,'receipt',receiptId,'reversed',`Received date changed to ${received}`);
+  const destination=r.managed_in!=null&&Number(r.managed_in)===0?'OUTSIDE':'MANAGED';
+  return recordReceipt({amount:(Number(r.amount_paise)/100).toFixed(2),method:r.method,installmentId:r.installment_id,receivedDate:received,reference:r.reference||'',cashDestination:destination},r.account_id,actor);
+}
+
 /**
- * Change the received date of a Through installment already marked Passed. The payment is reversed on its old date and
- * recorded again on the new one (same amount, same cash destination), so receipts and the cash ledger stay append-only.
+ * Change the received date of an installment already marked Passed, any loan type. Each payment is reversed on its old
+ * date and recorded again on the new one, so receipts and the cash ledger stay append-only and the loan status is unchanged.
+ * Solo / Joint: the current cheque must be Passed; it is relinked to the new receipt and its result date follows.
  * Part payments are not touched: their dates are edited in the part payments panel.
  */
 export async function setInstallmentReceivedDate(id:string,receivedDate:string,actor:string) {
-  const row=await one(db,`SELECT i.account_id,a.type,a.status account_status,a.agreement_date,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision
-    FROM installments i JOIN accounts a ON a.id=i.account_id WHERE i.id=?`,id);
+  const row=await one(db,`SELECT i.account_id,a.type,a.status account_status,a.agreement_date,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,
+    c.id cheque_id,c.status cheque_status,c.receipt_id
+    FROM installments i JOIN accounts a ON a.id=i.account_id LEFT JOIN cheques c ON c.installment_id=i.id AND ${CURRENT_CHEQUE('c')} WHERE i.id=?`,id);
   if(!row)fail('Installment not found.',404);
-  if(row.type!=='EXTERNAL')fail('Only Through loan installments can change their received date here.');
   if(!['ACTIVE','COMPLETED'].includes(row.account_status))fail('This loan is not active. Set it back to Active first.',409);
   if(row.decision==='CANCELLED')fail('This installment is cancelled, not passed.',409);
-  const received=date(receivedDate);
-  if(received>today())fail('The received date cannot be in the future.');
-  if(row.agreement_date&&received<row.agreement_date)fail('The received date cannot be before the loan date.');
+  if(!receivedDate)fail('Choose the date the money was received.');
+  const received=receivedOn(receivedDate,row.agreement_date);
   return transaction(db,async()=>{
+    if(row.type!=='EXTERNAL'){
+      if(row.cheque_status!=='PASSED'||!row.receipt_id)fail('Nothing was marked Passed on this installment.',409);
+      const old=await one(db,'SELECT received_date FROM receipts WHERE id=?',row.receipt_id);
+      if(old?.received_date===received)return {id,receivedDate:received,changed:0};
+      const moved=await moveReceiptDate(row.receipt_id,received,actor);
+      await run(db,'UPDATE cheques SET receipt_id=?,result_confirmed_on=?,updated_at=? WHERE id=?',moved.id,received,now(),row.cheque_id);
+      await audit(actor,'installment',id,'received_date_changed',`Received on ${received}`);
+      return {id,receivedDate:received,changed:1};
+    }
     const passed=await all(db,PASSED_RECEIPTS,id);
     if(!passed.length)fail('Nothing was marked Passed on this installment.',409);
-    const receipts:any[]=[];
-    for(const p of passed)receipts.push(await one(db,`SELECT r.id,r.amount_paise,r.received_date,r.method,
-      (SELECT m.managed_in_paise FROM cash_movements m WHERE m.event_key=?) managed_in FROM receipts r WHERE r.id=?`,'receipt:'+p.id,p.id));
-    if(receipts.every((r:any)=>r.received_date===received))return {id,receivedDate:received,changed:0};
-    for(const r of receipts){
-      await reverseReceipt(r.id,{reason:`Received date changed to ${received}`,receivedDate:r.received_date},actor);
-      const destination=r.managed_in!=null&&Number(r.managed_in)===0?'OUTSIDE':'MANAGED';
-      await recordReceipt({amount:(Number(r.amount_paise)/100).toFixed(2),method:r.method,installmentId:id,receivedDate:received,reference:'',cashDestination:destination},row.account_id,actor);
+    let changed=0;
+    for(const p of passed){
+      const r=await one(db,'SELECT received_date FROM receipts WHERE id=?',p.id);
+      if(r.received_date===received)continue;
+      await moveReceiptDate(p.id,received,actor);changed++;
     }
-    await completeIfSettled(row.account_id,actor);
-    await audit(actor,'installment',id,'received_date_changed',`Received on ${received}`);
-    return {id,receivedDate:received,changed:receipts.length};
+    if(changed)await audit(actor,'installment',id,'received_date_changed',`Received on ${received}`);
+    return {id,receivedDate:received,changed};
   });
 }
 
@@ -715,9 +739,7 @@ export async function setInstallmentDecision(id:string,decision:string,actor:str
   if(decision==='PASSED'){
     if(row.decision==='CANCELLED')fail('This installment is cancelled. Undo the cancel first.',409);
     if(remaining<=0)fail('This installment is already paid.',409);
-    const received=date(receivedDate||today());
-    if(received>today())fail('The received date cannot be in the future.');
-    if(receivedDate&&row.agreement_date&&received<row.agreement_date)fail('The received date cannot be before the loan date.');
+    const received=receivedOn(receivedDate,row.agreement_date);
     await transaction(db,async()=>{
       await recordReceipt({amount:(remaining/100).toFixed(2),method:'BANK_TRANSFER',installmentId:id,receivedDate:received,reference:'',cashDestination:'MANAGED'},row.account_id,actor);
       await completeIfSettled(row.account_id,actor);
@@ -735,9 +757,10 @@ export async function setInstallmentDecision(id:string,decision:string,actor:str
   return {id,decision};
 }
 
-export async function confirmChequeResult(id:string,result:string,actor:string) {
+/** Passed (money received on receivedDate, default today) or Bounced (dated today). */
+export async function confirmChequeResult(id:string,result:string,actor:string,receivedDate?:string) {
   if(!['PASSED','BOUNCED'].includes(result))fail('Choose Passed or Bounced.');
-  const cheque=await one(db,`SELECT c.*,a.type,a.status account_status,i.amount_paise installment_amount,
+  const cheque=await one(db,`SELECT c.*,a.type,a.status account_status,a.agreement_date,i.amount_paise installment_amount,
     COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise
     FROM cheques c JOIN accounts a ON a.id=c.account_id JOIN installments i ON i.id=c.installment_id WHERE c.id=?`,id);
   if(!cheque||!['SOLO_SELF_MANAGED','JOINT_SELF_MANAGED'].includes(cheque.type))fail('Cheque not found.',404);
@@ -747,16 +770,17 @@ export async function confirmChequeResult(id:string,result:string,actor:string) 
   if(cheque.status==='BOUNCED')fail('This cheque bounced. Add a new date for it and mark that one instead.',409);
   if(cheque.status!=='PENDING')fail('This cheque already has a confirmed result.',409);
   const remaining=cheque.installment_amount-cheque.paid_paise;
+  const received=result==='PASSED'?receivedOn(receivedDate,cheque.agreement_date):today();
   let receiptId:string|null=null;
   if(result==='PASSED'){
     if(remaining<cheque.amount_paise)fail('Cheque amount exceeds the open installment. Reconcile earlier payments before confirming it.');
-    const receipt=await recordReceipt({amount:(cheque.amount_paise/100).toFixed(2),method:'CHEQUE',installmentId:cheque.installment_id,receivedDate:today(),reference:''},cheque.account_id,actor);
+    const receipt=await recordReceipt({amount:(cheque.amount_paise/100).toFixed(2),method:'CHEQUE',installmentId:cheque.installment_id,receivedDate:received,reference:''},cheque.account_id,actor);
     receiptId=receipt.id;
   }
-  let confirmedOn=today();
+  let confirmedOn=received;
   await transaction(db,async()=>{
     const stamp=now();
-    confirmedOn=today();
+    confirmedOn=result==='PASSED'?received:today();
     await run(db,'UPDATE cheques SET status=?,result_confirmed_on=?,result_confirmed_at=?,result_actor_id=?,receipt_id=?,updated_at=? WHERE id=?',result,confirmedOn,stamp,actor,receiptId,stamp,id);
     await audit(actor,'cheque',id,result==='PASSED'?'passed_confirmed':'bounced_confirmed',`${cheque.replaces_cheque_id?'New date; ':''}Scheduled ${cheque.scheduled_date}; amount ${cheque.amount_paise} paise`);
     if(result==='PASSED')await completeIfSettled(cheque.account_id,actor);
@@ -774,7 +798,7 @@ export async function confirmChequeResult(id:string,result:string,actor:string) 
 }
 
 /** Passed / Bounced for several cheques of one loan at once; all or nothing. A cheque not yet due cannot bounce. */
-export async function confirmChequeResults(ids:unknown,result:string,actor:string) {
+export async function confirmChequeResults(ids:unknown,result:string,actor:string,receivedDate?:string) {
   if(!['PASSED','BOUNCED'].includes(result))fail('Choose Passed or Bounced.');
   if(!Array.isArray(ids)||ids.length===0)fail('Select at least one installment.');
   const unique=[...new Set((ids as unknown[]).map(String))];
@@ -789,7 +813,7 @@ export async function confirmChequeResults(ids:unknown,result:string,actor:strin
     if(rows.some((r:any)=>r.status==='SET_ASIDE'))fail('This installment is being paid in parts. Use its part payments panel.',409);
     if(rows.some((r:any)=>r.status!=='PENDING'))fail('This cheque already has a confirmed result.',409);
     const done=[];
-    for(const r of [...rows].sort((x:any,y:any)=>x.scheduled_date.localeCompare(y.scheduled_date)))done.push(await confirmChequeResult(r.id,result,actor));
+    for(const r of [...rows].sort((x:any,y:any)=>x.scheduled_date.localeCompare(y.scheduled_date)))done.push(await confirmChequeResult(r.id,result,actor,receivedDate));
     return {status:result,count:done.length,results:done};
   },60000);
 }

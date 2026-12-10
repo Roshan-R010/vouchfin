@@ -352,7 +352,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='POST'&&undoPassedRoute)return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await undoInstallmentPassed(undoPassedRoute[1],actor);invalidateCache();return result;}));
   const partPaymentsRoute=path.match(/^\/api\/installments\/([a-f0-9-]+)\/part-payments$/);
   if(req.method==='POST'&&partPaymentsRoute){const data=await readBody(req);const canReverse=isAdminOrOwner(user.role)||user.allowed_actions.includes('reverse_receipt');return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await savePartPayments(partPaymentsRoute[1],Array.isArray(data.rows)?data.rows:[],actor,canReverse);invalidateCache();return result;}));}
-  if(req.method==='POST'&&path==='/api/cheques/results'){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await confirmChequeResults(data.chequeIds,data.status,actor);invalidateCache();return result;}));}
+  if(req.method==='POST'&&path==='/api/cheques/results'){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await confirmChequeResults(data.chequeIds,data.status,actor,data.receivedDate);invalidateCache();return result;}));}
   const closeRoute=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/close$/);
   if(req.method==='POST'&&closeRoute){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await closeLoan(closeRoute[1],data,actor);invalidateCache();return result;}));}
   const redeposit=path.match(/^\/api\/cheques\/([a-f0-9-]+)\/redeposit$/);
@@ -362,7 +362,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   const chequeReset=path.match(/^\/api\/cheques\/([a-f0-9-]+)\/reset$/);
   if(req.method==='POST'&&chequeReset)return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await resetChequeResult(chequeReset[1],actor);invalidateCache();return result;}));
   const chequeResult=path.match(/^\/api\/cheques\/([a-f0-9-]+)\/result$/);
-  if(req.method==='POST'&&chequeResult){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await confirmChequeResult(chequeResult[1],data.status,actor);invalidateCache();return result;}));}
+  if(req.method==='POST'&&chequeResult){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await confirmChequeResult(chequeResult[1],data.status,actor,data.receivedDate);invalidateCache();return result;}));}
   const receipt=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/receipts$/);
   if(req.method==='POST'&&receipt){const data=await readBody(req);return respond(res,201,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>transaction(db,async()=>{const result=await recordReceipt(data,receipt[1],actor);await completeIfSettled(receipt[1],actor);invalidateCache();return result;})));}
   const reversal=path.match(/^\/api\/receipts\/([a-f0-9-]+)\/reverse$/);
