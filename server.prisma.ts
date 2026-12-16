@@ -76,7 +76,7 @@ function invalidateCache(){queryCache.clear();}
 // /api/me carries the business setup so the app can route without a second call
 async function businessForMe(){const s=await cachedQuery('business-settings',getBusinessSettings);return {businessConfigured:s.configured,businessName:s.businessName,loanTypes:s.loanTypes};}
 
-const staticFiles:Record<string,string>={'/styles.css':'text/css','/responsive.css':'text/css','/design.css':'text/css','/yesterday.css':'text/css','/today.css':'text/css','/new-loan.css':'text/css','/dashboard.css':'text/css','/personal.css':'text/css','/team.css':'text/css','/home.css':'text/css','/app.js':'text/javascript'};
+const staticFiles:Record<string,string>={'/styles.css':'text/css','/responsive.css':'text/css','/design.css':'text/css','/yesterday.css':'text/css','/today.css':'text/css','/new-loan.css':'text/css','/dashboard.css':'text/css','/personal.css':'text/css','/team.css':'text/css','/home.css':'text/css','/settings.css':'text/css','/app.js':'text/javascript'};
 const assetCache=new Map<string,{content:Buffer|string;etag:string;mtimeMs:number}>();
 
 async function loadStaticAsset(name:string,isText=false){
@@ -143,7 +143,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     return;
   }
   if(devMode&&req.method==='GET'&&path==='/dev.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store'});res.end(`let revision;setInterval(async()=>{try{const r=await fetch('/__dev/revision',{cache:'no-store'});const v=await r.text();if(revision&&revision!==v)location.reload();revision=v;}catch{}},1000);`);return;}
-  if(devMode&&req.method==='GET'&&path==='/__dev/revision'){const files=['home.html','home.css','index.html','styles.css','responsive.css','design.css','yesterday.css','today.css','new-loan.css','personal.css','team.css','app.js'];const stamps=await Promise.all(files.map(f=>stat(asset(f)).then(x=>x.mtimeMs)));res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(String(Math.max(...stamps)));return;}
+  if(devMode&&req.method==='GET'&&path==='/__dev/revision'){const files=['home.html','home.css','index.html','styles.css','responsive.css','design.css','yesterday.css','today.css','new-loan.css','personal.css','team.css','settings.css','app.js'];const stamps=await Promise.all(files.map(f=>stat(asset(f)).then(x=>x.mtimeMs)));res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(String(Math.max(...stamps)));return;}
   if(req.method==='GET'&&staticFiles[path]){
     const item=await loadStaticAsset(path.slice(1));
     if(req.headers['if-none-match']===item.etag){res.writeHead(304,{'etag':item.etag,'cache-control':'no-cache'});res.end();return;} // repeat the rule, or a copy saved under the old max-age keeps it

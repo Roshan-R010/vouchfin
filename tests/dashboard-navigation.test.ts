@@ -263,7 +263,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   // 1. Sidebar Structure
   assert.ok(app.innerHTML.includes('Dashboard'));
   const nav = app.innerHTML.match(/<nav class="nav"[^>]*>(.*?)<\/nav>/)?.[1] || '';
-  assert.equal((nav.match(/<a /g) || []).length, 9); // owner also sees Activity and Employees
+  assert.equal((nav.match(/<a /g) || []).length, 10); // owner also sees Activity, Employees and Business settings
   assert.ok(nav.includes('Activity'));
   assert.ok(nav.includes('Cheque Schedule'));
   assert.ok(nav.includes("Yesterday's Cheques"));

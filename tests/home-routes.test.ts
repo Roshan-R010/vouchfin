@@ -38,9 +38,12 @@ test('/app and /app/ serve the single-page app with absolute asset paths', () =>
   }
 }));
 
-test('/home.css is served as CSS; unknown paths are 404', () => withServer(async base => {
-  const css = await fetch(base + '/home.css');
-  assert.equal(css.status, 200);
-  assert.match(css.headers.get('content-type') || '', /text\/css/);
+test('/home.css and /settings.css are served as CSS; unknown paths are 404', () => withServer(async base => {
+  for (const file of ['/home.css', '/settings.css']) {
+    const css = await fetch(base + file);
+    assert.equal(css.status, 200, file);
+    assert.match(css.headers.get('content-type') || '', /text\/css/);
+  }
+  assert.ok((await (await fetch(base + '/app')).text()).includes('href="/settings.css"'), 'the app links the settings styles');
   assert.equal((await fetch(base + '/nothing-here')).status, 404);
 }));
