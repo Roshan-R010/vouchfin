@@ -1,3 +1,5 @@
+@claudevouch.md
+
 # CLAUDE.md — Priyam Finance
 
 Private family finance app for Ayyappan's money-lending business in India.
