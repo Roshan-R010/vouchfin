@@ -9,6 +9,12 @@ export type AccountInput = {
 };
 
 /** A Through loan with no money partners is the owner's own stake; with any, it is a pool. Never chosen, always derived. */
+// Editing a Through loan: will the partner it goes through end up as a money partner?
+// sentPartnerIds = partners the edit sends (they replace the stored ones), undefined = keep the stored contributors.
+export function throughPartnerPutsMoneyIn(managerId: string, sentPartnerIds: string[] | undefined, storedContributorIds: string[]): boolean {
+  return (sentPartnerIds ?? storedContributorIds).includes(managerId);
+}
+
 export function throughArrangement(moneyPartnerCount: number): 'OWN_STAKE_EXTERNALLY_MANAGED' | 'MANAGED_POOL' {
   return moneyPartnerCount > 0 ? 'MANAGED_POOL' : 'OWN_STAKE_EXTERNALLY_MANAGED';
 }

@@ -161,6 +161,8 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
       await assert.rejects(createAccount({type:'EXTERNAL',managerId:owner,face:'1000',rate:'10',agreementDate:day,basis:'FACE_SHARE',partners:[]},owner),/not yourself|active partner/);
       const anyPartner=await createAccount({type:'EXTERNAL',managerId:agentTwo,face:'1000',rate:'10',agreementDate:day,basis:'FACE_SHARE',partners:[{partyId:investor,amount:'500'}]},owner);
       assert.equal((await accountView(anyPartner.id)).account.arrangement,'MANAGED_POOL','any partner can put money in');
+      await assert.rejects(updateAccount(anyPartner.id,{managerId:investor},owner),/cannot put money in/,'changing only who it goes through to a money partner');
+      await assert.rejects(updateAccount(anyPartner.id,{managerId:investor,basis:'FACE_SHARE',partners:[{partyId:investor,amount:'500'}]},owner),/cannot put money in/,'same, with the partners sent unchanged');
       await updateAccount(ownStake.id,{partners:[{partyId:investor,amount:'100000'}],partnerCustody:[{partyId:investor,custody:'DIRECT'}],basis:'FACE_SHARE'},owner);
       assert.equal((await accountView(ownStake.id)).account.arrangement,'MANAGED_POOL','adding the first money partner makes it a pool');
       assert.deepEqual((await listThroughPartners()).filter(p=>([manager,agentTwo] as string[]).includes(p.id)).map(p=>p.name),['Agent Two','External Manager']);

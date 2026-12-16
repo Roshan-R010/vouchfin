@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyAccount, throughArrangement } from '../src/domain/accounts.ts';
+import { classifyAccount, throughArrangement, throughPartnerPutsMoneyIn } from '../src/domain/accounts.ts';
 import { calculateLoan, contributions } from '../src/domain/money.ts';
 
 test('Through arrangement comes from the loan: no money partners = own stake, any = pool', () => {
@@ -33,4 +33,13 @@ test('five-lakh Through pool divides face, net capital and profit in paise', () 
     { id: 'partner', face: 25_000_000n, netCash: 20_750_000n, expectedProfit: 4_250_000n }
   ]);
   assert.deepEqual(contributions(loan, 'NET_CASH', [{ id: 'owner', amount: 20_750_000n }, { id: 'partner', amount: 20_750_000n }]), shares);
+});
+
+test('changing only the partner a loan goes through is refused when that partner already put money in', () => {
+  // nothing about partners sent: the stored money partners stay, so check them
+  assert.equal(throughPartnerPutsMoneyIn('p2', undefined, ['owner', 'p2']), true);
+  assert.equal(throughPartnerPutsMoneyIn('p3', undefined, ['owner', 'p2']), false);
+  // partners sent: they replace the stored ones (or equal them), so check what was sent
+  assert.equal(throughPartnerPutsMoneyIn('p2', ['p2'], ['owner', 'p2']), true);
+  assert.equal(throughPartnerPutsMoneyIn('p2', [], ['owner', 'p2']), false, 'the Edit form drops that partner row');
 });

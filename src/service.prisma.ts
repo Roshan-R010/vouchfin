@@ -2,7 +2,7 @@ import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './prisma-db.ts';
 import { loanTermChanges, hasActivePayments } from './domain/loan-edit.ts';
 import { calculateLoan, contributions, allocate, applyMediatorCommission } from './domain/money.ts';
-import { classifyAccount, throughArrangement } from './domain/accounts.ts';
+import { classifyAccount, throughArrangement, throughPartnerPutsMoneyIn } from './domain/accounts.ts';
 import { scheduleByAmount, scheduleByCount, manualSchedule, scheduleDates } from './domain/schedule.ts';
 import { postLoanCash, postReceiptCash, reverseCashSource, loanCashChoices } from './cash.prisma.ts';
 import { getOwnerPartyId } from './owner-party.ts';
@@ -181,6 +181,11 @@ export async function updateAccount(id:string,data:any,actor:string) {
     if(!data.managerId)fail('Choose the partner this loan goes through.');
     if(data.managerId!==existing.manager_id&&!await one(db,PARTNER_SQL,data.managerId))fail('Select an active partner this loan goes through.');
     if(data.managerId===ownerPartyId)fail('Choose a partner this loan goes through, not yourself.');
+    if(data.managerId!==existing.manager_id){
+      const stored=(await all(db,'SELECT party_id FROM contributions WHERE account_id=?',id)).map((c:any)=>c.party_id);
+      const sent=Array.isArray(data.partners)?data.partners.map((p:any)=>p?.partyId):undefined;
+      if(throughPartnerPutsMoneyIn(data.managerId,sent,stored))fail('The partner it goes through cannot put money in.');
+    }
     managerId=data.managerId;
   }
 
