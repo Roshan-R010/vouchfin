@@ -6,15 +6,15 @@ import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, confir
 // A loan completes by itself once nothing is left to collect, whichever way the last money came in; undo reopens it.
 test('loans complete when the last installment is paid, and reopen when that is undone', async () => {
   const actor = uuid(), borrower = uuid(), day = today(), start = shiftDate(day, -7);
-  const ganesh = uuid(); // a Through partner
+  const agentOne = uuid(); // a Through partner
   try {
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', actor, 'auto-complete-' + actor, 'test-only', now());
       if (!await one(db, 'SELECT id FROM parties WHERE is_owner=true'))
-        await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', uuid(), 'Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+        await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', uuid(), 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Auto Borrower', 'PERSON', 'BORROWER', '', '', now());
-      if (!await one(db, 'SELECT id FROM parties WHERE id=?', ganesh))
-        await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', ganesh, 'Agent One', 'PERSON', 'MANAGER,INVESTOR', '', '', now());
+      if (!await one(db, 'SELECT id FROM parties WHERE id=?', agentOne))
+        await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', agentOne, 'Agent One', 'PERSON', 'MANAGER,INVESTOR', '', '', now());
       const status = async (id: string) => (await one(db, 'SELECT status FROM accounts WHERE id=?', id)).status;
       const solo = () => createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '3000', rate: '10', agreementDate: start, basis: 'FACE_SHARE', partners: [], ownerCashSource: 'OUTSIDE', schedule: { mode: 'COUNT', count: 3, firstDate: start, intervalDays: 7 } }, actor);
       const chequesOf = (id: string) => all(db, 'SELECT c.id,c.installment_id FROM cheques c JOIN installments i ON i.id=c.installment_id WHERE c.account_id=? ORDER BY i.sequence_no', id);
@@ -45,7 +45,7 @@ test('loans complete when the last installment is paid, and reopen when that is 
       assert.equal(await status(c.id), 'ACTIVE', 'late: still owed');
 
       // Through: Passed + Cancelled covers everything → Completed; undoing the Cancel reopens
-      const t = await createAccount({ type: 'EXTERNAL', managerId: ganesh, face: '2000', rate: '10', agreementDate: start, basis: 'FACE_SHARE', partners: [], schedule: { mode: 'COUNT', count: 2, firstDate: start, intervalDays: 7 } }, actor);
+      const t = await createAccount({ type: 'EXTERNAL', managerId: agentOne, face: '2000', rate: '10', agreementDate: start, basis: 'FACE_SHARE', partners: [], schedule: { mode: 'COUNT', count: 2, firstDate: start, intervalDays: 7 } }, actor);
       const ti = await all(db, 'SELECT id FROM installments WHERE account_id=? ORDER BY sequence_no', t.id);
       await setInstallmentDecision(ti[0].id, 'PASSED', actor);
       assert.equal(await status(t.id), 'ACTIVE');

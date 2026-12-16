@@ -148,7 +148,7 @@ test('/api/setup\'s owner-party INSERT flags is_owner=true, so getOwnerPartyId()
     await transaction(db,async()=>{
       // Mirrors the exact INSERT in POST /api/setup (server.prisma.ts) after the Finding 7 fix.
       await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
-      await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,'Ayyappan','PERSON','OWNER,INVESTOR','','',now(),true);
+      await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,'Owner','PERSON','OWNER,INVESTOR','','',now(),true);
       await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,'setup-test-'+id,'test-only',now(),'ADMIN');
       await audit(id,'user',id,'created');
       assert.equal(await getOwnerPartyId(),id,'immediately after setup, the owner party must already resolve - no separate manual step required');

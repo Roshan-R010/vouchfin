@@ -54,7 +54,7 @@ test('schedule totals and date-only recurrence', () => {
 test('applyMediatorCommission matches the confirmed 10L/11%/1% example', () => {
   const loan = calculateLoan(100000000n, 11n, 1n, 'half-up');
   const result = applyMediatorCommission(loan, 1n, 1n, 'half-up');
-  // mediator is paid from Ayyappan's outlay; profit stays the full interest (CLAUDE.md)
+  // mediator is paid from the owner's outlay; profit stays the full interest (CLAUDE.md)
   assert.equal(result.commission, 1000000n);
   assert.equal(result.effectiveLoan.interest, 11000000n);
   assert.equal(result.effectiveLoan.netCash, 89000000n);

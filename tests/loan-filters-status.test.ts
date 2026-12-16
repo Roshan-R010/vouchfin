@@ -122,7 +122,7 @@ test('loan type multi-select categories and status filter with completed and def
     if (path === '/api/me') data = { username: 'test', ownerId: 'test-owner', ownerPartyId: 'owner', csrf: 'test-csrf' };
     else if (path === '/api/accounts') data = accounts;
     else if (path === '/api/through-partners') data = [{ id: 'true-finance-id', name: 'Agent Two', active: true }];
-    else if (path === '/api/parties') data = [{ id: 'ganesh-id', name: 'Ganesh', roles: 'INVESTOR,MANAGER', active: true }];
+    else if (path === '/api/parties') data = [{ id: 'agent-one-id', name: 'Agent One', roles: 'INVESTOR,MANAGER', active: true }];
     else if (path === '/api/accounts/loan-1') data = {
       account: accounts[0],
       installments: [],
@@ -204,7 +204,7 @@ test('loan type multi-select categories and status filter with completed and def
   assert.ok(loanRows.includes('LN-EXTERNAL'));
   assert.ok(loanRows.includes('Not tracked'));
   assert.ok(!loanRows.includes('loan-owners'), 'a Through loan with only my money gets no owners tag');
-  assert.ok(runInNewContext(`poolOwnersTag({arrangement:'MANAGED_POOL',partner_ids:'owner,ganesh-id'})`, context).includes('You + 1 partner'));
+  assert.ok(runInNewContext(`poolOwnersTag({arrangement:'MANAGED_POOL',partner_ids:'owner,agent-one-id'})`, context).includes('You + 1 partner'));
   assert.ok(runInNewContext(`poolOwnersTag({arrangement:'MANAGED_POOL',partner_ids:'owner,a,b'})`, context).includes('You + 2 partners'));
   assert.ok(loanRows.includes('Completed</span>'));
   assert.ok(loanRows.includes('Defaulted (Stopped paying)</span>'));
@@ -231,7 +231,7 @@ test('loan type multi-select categories and status filter with completed and def
   assert.ok(!app.innerHTML.includes('share-switch'), 'only my money: one view, no switch');
   loan3Contributions = [
     { id: 'c-o', party_id: 'owner', face_paise: 250000000, net_paise: 225000000, profit_paise: 25000000, entered_paise: 250000000, input_basis: 'FACE_SHARE', collected_paise: 8333333 },
-    { id: 'c-g', party_id: 'ganesh-id', face_paise: 50000000, net_paise: 45000000, profit_paise: 5000000, entered_paise: 50000000, input_basis: 'FACE_SHARE', collected_paise: 1666667 }
+    { id: 'c-g', party_id: 'agent-one-id', face_paise: 50000000, net_paise: 45000000, profit_paise: 5000000, entered_paise: 50000000, input_basis: 'FACE_SHARE', collected_paise: 1666667 }
   ];
   await runInNewContext('apiCache.clear(); route()', context);
   assert.ok(app.innerHTML.includes('<div class="loan-detail-owners">You + 1 partner</div>'));

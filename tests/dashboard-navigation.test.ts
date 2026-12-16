@@ -192,7 +192,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
       period: { mode: 'current', start: '2026-11-01', end: '2026-11-30', chartStart: '2025-12-01', chartEnd: '2026-11-30', label: 'Current month' },
       totals: { count: 1, net: 90000000, profit: 10000000, face: 100000000 },
       monthly: [{ month: '2026-11', count: 1, net: 90000000, profit: 10000000 }],
-      partners: [{ partyId: 'test-owner', name: 'Ayyappan', loans: 1, net: 90000000, profit: 10000000, share: 100 }],
+      partners: [{ partyId: 'test-owner', name: 'Owner', loans: 1, net: 90000000, profit: 10000000, share: 100 }],
       forecast: [{ month: '2026-12', scheduled: 10000000, realized: 0, atRisk: 0, future: 10000000 }],
       forecastTotals: { realized: 0, atRisk: 0, future: 10000000 }
     };
@@ -214,7 +214,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
       sections: [
         { key: 'solo', label: 'Solo', count: 1, owed: 90000000, share: 100000000, received: 10000000, rows: [{ id: 'acc-s', reference: 'LNNOV2-1', type: 'SOLO_SELF_MANAGED', status: 'ACTIVE', agreement_date: '2026-11-02', borrower_name: 'Own Borrower', manager_name: null, loanDue: 100000000, loanOwed: 90000000, ownShare: 100000000, ownReceived: 10000000, ownOwed: 90000000, untracked: false }], parties: [{ key: 'b-own', name: 'Own Borrower', loans: 1, owed: 90000000, defaulted: false, untracked: false }] },
         { key: 'joint', label: 'Joint', count: 0, owed: 0, share: 0, received: 0, rows: [], parties: [] },
-        { key: G, label: 'Through · Agent One', through: true, count: 1, owed: 50000000, share: 50000000, received: 0, rows: [{ id: 'acc-g', reference: 'LNNOV1-1', type: 'EXTERNAL', status: 'DEFAULTED', agreement_date: '2026-11-01', borrower_name: null, manager_name: 'Ganesh', loanDue: 50000000, loanOwed: 50000000, ownShare: 50000000, ownReceived: 0, ownOwed: 50000000, untracked: true }], parties: [{ key: 'b-g', name: 'Agent One Borrower', loans: 2, owed: 50000000, defaulted: true, untracked: true }] },
+        { key: G, label: 'Through · Agent One', through: true, count: 1, owed: 50000000, share: 50000000, received: 0, rows: [{ id: 'acc-g', reference: 'LNNOV1-1', type: 'EXTERNAL', status: 'DEFAULTED', agreement_date: '2026-11-01', borrower_name: null, manager_name: 'Agent One', loanDue: 50000000, loanOwed: 50000000, ownShare: 50000000, ownReceived: 0, ownOwed: 50000000, untracked: true }], parties: [{ key: 'b-g', name: 'Agent One Borrower', loans: 2, owed: 50000000, defaulted: true, untracked: true }] },
         { key: T, label: 'Through · Agent Two', through: true, count: 0, owed: 0, share: 0, received: 0, rows: [], parties: [] },
       ],
     };
