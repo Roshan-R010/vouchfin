@@ -188,6 +188,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   const requirement=requiredPermission(req.method||'',path);
   if(requirement.kind==='unknown')fail('Not permitted.',403);
   if(requirement.kind==='gated'&&!isAuthorized(requirement,user))fail('Not permitted.',403);
+  if(requirement.kind==='owner_admin'&&!isAdminOrOwner(user.role))fail('Only the owner or an admin can do this.',403);
   if(req.method==='POST'&&path==='/api/logout'){
     const tokenHash=digest(cookie(req,'session'));
     sessionCache.delete(tokenHash);
