@@ -17,7 +17,7 @@ const TITLES: Record<string, string> = {
   'document.created': 'Document uploaded', 'document.deleted': 'Document deleted',
   'bounce_reminder.collected': 'Bounced cheque marked collected', 'bounce_reminder.seen': 'Bounce reminder seen', 'distribution.recorded': 'Partner payout',
   'user.created': 'Account set up', 'user.invited': 'Employee added', 'user.role_changed': 'Role changed',
-  'user.permissions_updated': 'Permissions changed', 'user.revoked': 'Access revoked', 'user.restored': 'Access restored',
+  'user.permissions_updated': 'Permissions changed', 'business_settings.updated': 'Business settings changed', 'user.revoked': 'Access revoked', 'user.restored': 'Access restored',
 };
 
 const istDay = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));

@@ -288,3 +288,14 @@ model cash_allocations {
   @@unique([movement_id, party_id])
   @@index([party_id])
 }
+
+/// One row (id = 1). No row = the business is not set up yet. CHECK constraints live in the migration.
+model business_settings {
+  id Int @id @default(1)
+  business_name String
+  solo_enabled Boolean @default(true)
+  joint_enabled Boolean @default(true)
+  through_enabled Boolean @default(true)
+  created_at String
+  updated_at String
+}
