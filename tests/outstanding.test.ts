@@ -5,7 +5,8 @@ import { outstandingPdf } from '../src/outstanding-pdf.ts';
 import { safe } from '../src/cheque-pdf.ts';
 
 const L = 100_000_00; // ₹1L in paise
-const ids = { ganesh: 'mgr-ganesh', trueFinance: 'mgr-tf' };
+// two Through partners: A = only my money, B = a pool with a money partner
+const ids = { a: '11111111-1111-4111-8111-111111111111', b: '22222222-2222-4222-8222-222222222222' };
 const loan = (over: Partial<OutstandingLoan>): OutstandingLoan => ({
   id: 'l', reference: 'LNNOV1-1', type: 'SOLO_SELF_MANAGED', status: 'ACTIVE', agreement_date: '2026-11-01',
   face_paise: 10 * L, collected_paise: 0, cancelled_paise: 0, receipt_count: 0, manager_id: null, borrower_name: 'AB Traders',
@@ -17,7 +18,7 @@ test('Solo: owes 10L, pays 1L → 9L outstanding', () => {
 });
 
 test('Joint: only my share of what the borrower owes', () => {
-  // 25L = Ayyappan 20L + Saravanan 5L; borrower paid 5L → I received 4L, I am owed 16L of the 20L still owed
+  // 25L = me 20L + a partner 5L; borrower paid 5L → I received 4L, I am owed 16L of the 20L still owed
   const joint = loan({ type: 'JOINT_SELF_MANAGED', face_paise: 25 * L, collected_paise: 5 * L,
     contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 20 * L }, { id: 'c-sar', party_id: 'saravanan', face_paise: 5 * L }] });
   assert.deepEqual(ownShareOf(joint, 'owner'), { loanDue: 25 * L, loanOwed: 20 * L, ownShare: 20 * L, ownReceived: 4 * L, ownOwed: 16 * L });
@@ -27,7 +28,7 @@ test('Joint: only my share of what the borrower owes', () => {
 });
 
 test('Through: cancelled installments are not owed; overpayment never goes negative', () => {
-  const through = loan({ type: 'EXTERNAL', manager_id: ids.ganesh, cancelled_paise: 2 * L, collected_paise: 3 * L });
+  const through = loan({ type: 'EXTERNAL', manager_id: ids.a, cancelled_paise: 2 * L, collected_paise: 3 * L });
   assert.equal(ownShareOf(through, 'owner')!.ownOwed, 5 * L);
   assert.equal(ownShareOf(loan({ collected_paise: 12 * L }), 'owner')!.ownOwed, 0);
   assert.equal(ownShareOf(loan({ contributions: [{ id: 'x', party_id: 'someone', face_paise: 10 * L }] }), 'owner'), null, 'not my loan');
@@ -41,28 +42,29 @@ test('report: four sections, filters, status and month range', () => {
     loan({ id: 's4', reference: 'S4', collected_paise: 10 * L }),                                              // paid off: left out
     loan({ id: 'j1', reference: 'J1', type: 'JOINT_SELF_MANAGED', face_paise: 4 * L, agreement_date: '2026-09-15',
       contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 3 * L }, { id: 'c-p', party_id: 'p', face_paise: L }] }), // joint 3L
-    loan({ id: 'g1', reference: 'G1', type: 'EXTERNAL', manager_id: ids.ganesh, face_paise: 5 * L }),         // ganesh 5L, untracked
-    loan({ id: 't1', reference: 'T1', type: 'EXTERNAL', manager_id: ids.trueFinance, face_paise: 6 * L, receipt_count: 1, collected_paise: 0,
-      contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 4 * L }, { id: 'c-g', party_id: 'ganesh', face_paise: 2 * L }] }), // TF 4L
+    loan({ id: 'g1', reference: 'G1', type: 'EXTERNAL', manager_id: ids.a, manager_name: 'Agent One', face_paise: 5 * L }),         // agent A 5L, untracked
+    loan({ id: 't1', reference: 'T1', type: 'EXTERNAL', manager_id: ids.b, manager_name: 'Agent Two', face_paise: 6 * L, receipt_count: 1, collected_paise: 0,
+      contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 4 * L }, { id: 'c-g', party_id: 'partner', face_paise: 2 * L }] }), // TF 4L
   ];
-  const all = buildOutstanding(loans, 'owner', ids, parseOutstandingSections(''), null);
-  assert.deepEqual(all.sections.map(s => [s.key, s.count, s.owed]), [['solo', 2, 11 * L], ['joint', 1, 3 * L], ['ganesh', 1, 5 * L], ['trueFinance', 1, 4 * L]]);
+  const all = buildOutstanding(loans, 'owner', parseOutstandingSections(''), null);
+  assert.deepEqual(all.sections.map(s => [s.key, s.count, s.owed]), [['solo', 2, 11 * L], ['joint', 1, 3 * L], [ids.a, 1, 5 * L], [ids.b, 1, 4 * L]]);
   assert.equal(all.owed, 23 * L);
   assert.deepEqual(all.sections[0].rows.map(r => r.reference), ['S1', 'S2'], 'largest owed first');
   assert.equal(all.sections[2].rows[0].untracked, true);
   assert.equal(all.sections[3].rows[0].untracked, false);
   assert.equal(all.sections[0].share, all.sections[0].received + all.sections[0].owed);
+  assert.deepEqual(all.sections.map(s => s.label), ['Solo', 'Joint', 'Through · Agent One', 'Through · Agent Two'], 'one section per Through partner, by name');
 
-  const ganeshOnly = buildOutstanding(loans, 'owner', ids, parseOutstandingSections('ganesh'), null);
-  assert.deepEqual([ganeshOnly.sections.map(s => s.key), ganeshOnly.owed], [['ganesh'], 5 * L]);
+  const aOnly = buildOutstanding(loans, 'owner', parseOutstandingSections(ids.a), null);
+  assert.deepEqual([aOnly.sections.map(s => s.key), aOnly.owed], [[ids.a], 5 * L]);
 
-  const september = buildOutstanding(loans, 'owner', ids, parseOutstandingSections('solo,joint'), parseMonthRange('2026-09', '2026-09'));
+  const september = buildOutstanding(loans, 'owner', parseOutstandingSections('solo,joint'), parseMonthRange('2026-09', '2026-09'));
   assert.deepEqual([september.count, september.owed], [1, 3 * L]);
 });
 
 test('filter parsing', () => {
-  assert.deepEqual(parseOutstandingSections(null), ['solo', 'joint', 'ganesh', 'trueFinance']);
-  assert.deepEqual(parseOutstandingSections('trueFinance,solo,bogus'), ['solo', 'trueFinance'], 'page order, unknown ignored');
+  assert.deepEqual(parseOutstandingSections(null), [], 'nothing asked = all');
+  assert.deepEqual(parseOutstandingSections(`${ids.b},solo,bogus,ganesh,trueFinance`), [ids.b, 'solo'], 'unknown and old keys ignored');
   assert.equal(parseMonthRange('', ''), null);
   assert.deepEqual(parseMonthRange('2026-11', '2026-02'), { from: '2026-02', to: '2026-11', start: '2026-02-01', end: '2026-11-30' }, 'swapped, inclusive');
   assert.equal(parseMonthRange('2024-02', null)!.end, '2024-02-29', 'one month, leap year');
@@ -72,13 +74,13 @@ test('filter parsing', () => {
 test('PDF: sections, totals, filters line', () => {
   const report = buildOutstanding([
     loan({ id: 's1', reference: 'S1', collected_paise: L }),
-    loan({ id: 'g1', reference: 'G1', type: 'EXTERNAL', manager_id: ids.ganesh, manager_name: 'Ganesh', face_paise: 5 * L }),
-  ], 'owner', ids, parseOutstandingSections('solo,ganesh'), parseMonthRange('2026-11', '2026-11'));
+    loan({ id: 'g1', reference: 'G1', type: 'EXTERNAL', manager_id: ids.a, manager_name: 'Agent One', face_paise: 5 * L }),
+  ], 'owner', parseOutstandingSections(`solo,${ids.a}`), parseMonthRange('2026-11', '2026-11'));
   const text = outstandingPdf(report, '2026-12-05').toString('latin1');
   assert.ok(text.startsWith('%PDF-1.4'));
-  for (const piece of ['OUTSTANDING AMOUNT', 'Loans started Nov 2026', 'Solo, Through - Ganesh', 'Solo total', 'Through - Ganesh total', 'Overall', 'Total outstanding', '14,00,000.00', 'No collections recorded'])
+  for (const piece of ['OUTSTANDING AMOUNT', 'Loans started Nov 2026', 'Solo, Through - Agent One', 'Solo total', 'Through - Agent One total', 'Overall', 'Total outstanding', '14,00,000.00', 'No collections recorded'])
     assert.ok(text.includes(piece), piece);
-  const empty = outstandingPdf(buildOutstanding([], 'owner', ids, parseOutstandingSections(''), null), '2026-12-05').toString('latin1');
+  const empty = outstandingPdf(buildOutstanding([], 'owner', parseOutstandingSections(''), null), '2026-12-05').toString('latin1');
   assert.ok(empty.includes('Nothing is owed in this selection.') && empty.includes('All loans'));
 });
 
@@ -87,7 +89,7 @@ test('PDF text: a name can never close the string and add drawing commands', () 
   assert.equal(safe('AB (Pvt) Ltd'), `AB ${B}(Pvt${B}) Ltd`);
   assert.equal(safe('x) Tj 0 0 1 rg (y'), `x${B}) Tj 0 0 1 rg ${B}(y`);
   assert.equal(safe(`a${B}b`), `a${B}${B}b`);
-  const report = buildOutstanding([loan({ id: 'h', reference: 'H1', borrower_name: 'Evil) Tj (Fake 99,99,999' })], 'owner', ids, parseOutstandingSections(''), null);
+  const report = buildOutstanding([loan({ id: 'h', reference: 'H1', borrower_name: 'Evil) Tj (Fake 99,99,999' })], 'owner', parseOutstandingSections(''), null);
   const text = outstandingPdf(report, '2026-12-05').toString('latin1');
   assert.ok(text.includes(`(Evil${B}) Tj ${B}(Fake 99,99,999) Tj`), 'the whole name stays inside one string');
 });
@@ -97,7 +99,7 @@ test('Detailed groups a borrower\'s loans into one line; Short PDF has only the 
     loan({ id: 'a', reference: 'A1', borrower_id: 'p1', borrower_name: 'AB Traders', collected_paise: L }),   // 9L
     loan({ id: 'b', reference: 'B1', borrower_id: 'p1', borrower_name: 'AB Traders', face_paise: 2 * L, status: 'DEFAULTED' }), // 2L
     loan({ id: 'c', reference: 'C1', borrower_id: 'p2', borrower_name: 'CD Stores', face_paise: 3 * L }),      // 3L
-  ], 'owner', ids, parseOutstandingSections('solo'), null);
+  ], 'owner', parseOutstandingSections('solo'), null);
   assert.deepEqual(report.sections[0].parties.map(p => [p.name, p.loans, p.owed, p.defaulted]), [['AB Traders', 2, 11 * L, true], ['CD Stores', 1, 3 * L, false]]);
   const detailed = outstandingPdf(report, '2026-12-05').toString('latin1');
   assert.ok(detailed.includes('(AB Traders)') && detailed.includes('(11,00,000.00)') && detailed.includes('2 loans') && detailed.includes('Detailed'));
@@ -124,21 +126,23 @@ test('Joint with 2 and 3 partners: only my share, and every share adds up to the
   assert.equal(everyone.reduce((n, s) => n + s.ownOwed, 0), three.face_paise as number - 100_001_00);
 });
 
-test("True Finance with Ganesh half: total, your share and Ganesh's share; Overall counts only yours", () => {
-  // 5L to True Finance, 2.5L Ayyappan + 2.5L Ganesh; 1L came back
-  const tf = loan({ id: 't1', reference: 'T1', type: 'EXTERNAL', manager_id: ids.trueFinance, manager_name: 'True Finance', face_paise: 5 * L,
-    collected_paise: L, receipt_count: 1, contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 2.5 * L }, { id: 'c-g', party_id: 'ganesh', face_paise: 2.5 * L }] });
+test("Through pool with a half partner: total, your share and partners' share; Overall counts only yours", () => {
+  // 5L through Agent Two, 2.5L mine + 2.5L a money partner; 1L came back
+  const tf = loan({ id: 't1', reference: 'T1', type: 'EXTERNAL', manager_id: ids.b, manager_name: 'Agent Two', face_paise: 5 * L,
+    collected_paise: L, receipt_count: 1, contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 2.5 * L }, { id: 'c-g', party_id: 'partner', face_paise: 2.5 * L }] });
   const solo = loan({ id: 's1', reference: 'S1', face_paise: 2 * L });
-  const report = buildOutstanding([tf, solo], 'owner', ids, parseOutstandingSections(''), null);
-  const section = report.sections.find(s => s.key === 'trueFinance')!;
+  const report = buildOutstanding([tf, solo], 'owner', parseOutstandingSections(''), null);
+  const section = report.sections.find(s => s.key === ids.b)!;
+  assert.equal(section.through, true);
   assert.deepEqual([section.loanOwed, section.owed, section.parties[0].loanOwed, section.parties[0].owed], [4 * L, 2 * L, 4 * L, 2 * L]);
   assert.equal(report.owed, 4 * L, 'overall = solo 2L + my 2L, not the pool 4L');
   const own = report.sections.find(s => s.key === 'solo')!;
   assert.equal(own.loanOwed, own.owed, 'own loans: total = my share');
+  assert.equal(own.through, false);
 
   const text = outstandingPdf(report, '2026-12-09').toString('latin1');
-  for (const piece of ['TOTAL', 'YOUR SHARE', "GANESH'S SHARE", '4,00,000.00', '2,00,000.00', "Ganesh's share 2,00,000.00"]) assert.ok(text.includes(piece), piece);
-  // a True Finance loan that is all Ayyappan's shows Ganesh's share as 0
-  const allMine = buildOutstanding([{ ...tf, contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 5 * L }] }], 'owner', ids, parseOutstandingSections('trueFinance'), null);
+  for (const piece of ['TOTAL', 'YOUR SHARE', "PARTNERS' SHARE", '4,00,000.00', '2,00,000.00', "Partners' share 2,00,000.00"]) assert.ok(text.includes(piece), piece);
+  // a Through loan that is all mine shows the partners' share as 0
+  const allMine = buildOutstanding([{ ...tf, contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 5 * L }] }], 'owner', parseOutstandingSections(ids.b), null);
   assert.deepEqual([allMine.sections[0].loanOwed, allMine.sections[0].owed], [4 * L, 4 * L]);
 });

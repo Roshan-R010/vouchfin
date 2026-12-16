@@ -9,7 +9,7 @@ test('loan type multi-select categories and status filter with completed and def
   const accounts = [
     {
       id: 'loan-1',
-      reference: 'LN-AYYAPPAN',
+      reference: 'LN-SOLO',
       type: 'SOLO_SELF_MANAGED',
       arrangement: 'NONE',
       borrower_name: 'Solo Borrower',
@@ -41,7 +41,7 @@ test('loan type multi-select categories and status filter with completed and def
       type: 'EXTERNAL',
       arrangement: 'MANAGED_POOL',
       manager_id: 'true-finance-id',
-      manager_name: 'True Finance',
+      manager_name: 'Agent Two',
       receipt_count: 0,
       face_paise: 300000000,
       collected_paise: 10000000,
@@ -119,10 +119,10 @@ test('loan type multi-select categories and status filter with completed and def
 
   const fetch = async (path: string) => {
     let data: any;
-    if (path === '/api/me') data = { username: 'test', ownerId: 'test-owner', csrf: 'test-csrf' };
+    if (path === '/api/me') data = { username: 'test', ownerId: 'test-owner', ownerPartyId: 'owner', csrf: 'test-csrf' };
     else if (path === '/api/accounts') data = accounts;
-    else if (path === '/api/external-managers') data = [{ id: 'true-finance-id', name: 'True Finance', arrangement: 'MANAGED_POOL', allowedContributorIds: ['ganesh-id'] }];
-    else if (path === '/api/parties') data = [{ id: 'ganesh-id', name: 'Ganesh', roles: 'INVESTOR,MANAGER', active: true }];
+    else if (path === '/api/through-partners') data = [{ id: 'true-finance-id', name: 'Agent Two', active: true }];
+    else if (path === '/api/parties') data = [{ id: 'agent-one-id', name: 'Agent One', roles: 'INVESTOR,MANAGER', active: true }];
     else if (path === '/api/accounts/loan-1') data = {
       account: accounts[0],
       installments: [],
@@ -167,8 +167,9 @@ test('loan type multi-select categories and status filter with completed and def
   runInNewContext(source, context);
   await new Promise(resolve => setImmediate(resolve));
 
-  // 1. Verify All Loans markup contains the new categories: Ayyappan, Ayyappan and others, External
-  assert.ok(document.querySelector('.loan-type-cb[value="SOLO_SELF_MANAGED"]').closest('label').querySelector('span').textContent==='Ayyappan Solo', 'Contains Ayyappan Solo');
+  // 1. Verify All Loans markup contains the loan types by their plain names
+  assert.ok(document.querySelector('.loan-type-cb[value="SOLO_SELF_MANAGED"]').closest('label').querySelector('span').textContent==='Solo', 'Contains Solo');
+  assert.ok(!app.innerHTML.includes('Ayyappan'), 'no owner name on All Loans');
   assert.ok(document.querySelector('.loan-type-cb[value="JOINT_SELF_MANAGED"]').closest('label').querySelector('span').textContent==='Joint', 'Contains Joint');
   assert.ok(document.querySelector('.loan-type-cb[value="EXTERNAL"]').closest('label').querySelector('span').textContent==='Through', 'Contains Through');
   assert.ok(document.querySelector('.list-controls').children[0].innerHTML.includes('id="loanThrough"'), 'Contains Through filter');
@@ -198,13 +199,13 @@ test('loan type multi-select categories and status filter with completed and def
 
   // 4. Verify table rows display the updated loan type labels and status badges
   const loanRows = document.querySelector('#loanRows').innerHTML;
-  assert.ok(loanRows.includes('LN-AYYAPPAN'));
+  assert.ok(loanRows.includes('LN-SOLO'));
   assert.ok(loanRows.includes('LN-JOINT'));
   assert.ok(loanRows.includes('LN-EXTERNAL'));
   assert.ok(loanRows.includes('Not tracked'));
-  assert.ok(loanRows.includes('<small class="loan-owners">Only Ayyappan</small>'), 'True Finance row says whose money');
-  assert.equal(loanRows.split('loan-owners').length, 2, 'only the True Finance row gets the tag');
-  assert.ok(runInNewContext(`poolOwnersTag({arrangement:'MANAGED_POOL',partner_ids:'owner,ganesh-id'})`, context).includes('Ayyappan and Ganesh'));
+  assert.ok(!loanRows.includes('loan-owners'), 'a Through loan with only my money gets no owners tag');
+  assert.ok(runInNewContext(`poolOwnersTag({arrangement:'MANAGED_POOL',partner_ids:'owner,agent-one-id'})`, context).includes('You + 1 partner'));
+  assert.ok(runInNewContext(`poolOwnersTag({arrangement:'MANAGED_POOL',partner_ids:'owner,a,b'})`, context).includes('You + 2 partners'));
   assert.ok(loanRows.includes('Completed</span>'));
   assert.ok(loanRows.includes('Defaulted (Stopped paying)</span>'));
   assert.ok(loanRows.includes('class="loan-closed"'));
@@ -219,16 +220,22 @@ test('loan type multi-select categories and status filter with completed and def
   assert.ok(app.innerHTML.includes('id="accountStatusSelect"'));
   assert.ok(app.innerHTML.includes('Borrower has completely stopped paying the debt back'));
   assert.ok(app.innerHTML.includes('id="editManagerId"'));
-  assert.ok(!app.innerHTML.includes('id="editPartnerRows"'), 'Through loans never show the Contributors step');
-  assert.ok(!app.innerHTML.includes('id="editBasis"'), 'Through loans never show the Contributors step');
-  assert.ok(app.innerHTML.includes('Through</td><td>True Finance'));
+  assert.ok(app.innerHTML.includes('id="editPartnerRows"'), 'Through loans can take partners who put money in');
+  assert.ok(app.innerHTML.includes('Partners who put money in with you (optional)'));
+  assert.ok(app.innerHTML.includes('Through</td><td>Agent Two'));
   assert.ok(app.innerHTML.includes('Not tracked'));
   assert.ok(!app.innerHTML.includes('cheque-result-detail passed'));
-  // True Finance: whose money is shown under "Through · True Finance" and chosen in Edit Loan
-  assert.ok(app.innerHTML.includes('class="loan-detail-owners" data-owners="OWNER">Only Ayyappan</div>'));
-  assert.ok(app.innerHTML.includes('id="editPoolOwners"') && app.innerHTML.includes('<option value="OWNER" selected>Only Ayyappan</option>'));
-  loan3Contributions = [{ id: 'c-g', party_id: 'ganesh-id', face_paise: 50000000, net_paise: 45000000, profit_paise: 5000000, entered_paise: 50000000, input_basis: 'FACE_SHARE' }];
+  // only my money: no owners tag, no "whose money" choice; with a money partner: "You + 1 partner"
+  assert.ok(!app.innerHTML.includes('class="loan-detail-owners"'));
+  assert.ok(!app.innerHTML.includes('editPoolOwners'));
+  assert.ok(!app.innerHTML.includes('share-switch'), 'only my money: one view, no switch');
+  loan3Contributions = [
+    { id: 'c-o', party_id: 'owner', face_paise: 250000000, net_paise: 225000000, profit_paise: 25000000, entered_paise: 250000000, input_basis: 'FACE_SHARE', collected_paise: 8333333 },
+    { id: 'c-g', party_id: 'agent-one-id', face_paise: 50000000, net_paise: 45000000, profit_paise: 5000000, entered_paise: 50000000, input_basis: 'FACE_SHARE', collected_paise: 1666667 }
+  ];
   await runInNewContext('apiCache.clear(); route()', context);
-  assert.ok(app.innerHTML.includes('data-owners="GANESH">Ayyappan and Ganesh</div>'));
-  assert.ok(app.innerHTML.includes('<option value="GANESH" selected>Ayyappan and Ganesh (half each)</option>'));
+  assert.ok(app.innerHTML.includes('<div class="loan-detail-owners">You + 1 partner</div>'));
+  // My share / Whole loan: My share shows first; each figure carries both values
+  assert.ok(app.innerHTML.includes('data-share="mine" aria-pressed="true">My share</button>') && app.innerHTML.includes('>Whole loan</button>'));
+  assert.ok(app.innerHTML.includes('<strong class="loan-detail-face" data-whole="₹30,00,000.00" data-mine="₹25,00,000.00">₹25,00,000.00</strong>'), 'loan amount: my share first');
 });

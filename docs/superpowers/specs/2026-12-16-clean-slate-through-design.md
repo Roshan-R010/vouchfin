@@ -12,7 +12,7 @@ lender would need someone to edit config files. Nothing about a lender's people 
 ## People
 
 Three kinds, nothing else: **Me** (the business owner), **Borrowers**, **Partners**. Anyone a loan
-goes *through* is a Partner.
+goes *through* is a Partner, and so is anyone we do a Joint loan with.
 
 ## Goals
 

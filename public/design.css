@@ -1597,7 +1597,7 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .loan-detail-identity h1{font-family:inherit;font-size:clamp(25px,2.6vw,38px);letter-spacing:-.045em;line-height:1.12;overflow-wrap:break-word}
 .loan-detail-meta{display:flex;flex-wrap:wrap;align-items:center;gap:7px 14px;margin-top:12px;color:#69766d;font-size:12px}
 .loan-detail-meta .pill{font-size:11px}
-/* True Finance: whose money is in the pool */
+/* Through pool: you plus the partners who put money in */
 .loan-owners{display:block;margin-top:3px;color:#69766d;font-size:11px;font-weight:600;letter-spacing:.01em}
 .loan-detail-owners{display:inline-block;margin-top:8px;padding:3px 10px;border-radius:999px;background:#eef3fb;color:#2f4a6d;font-size:12px;font-weight:600}
 .loan-detail-terms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid #b5c4be;border-radius:9px;overflow:hidden}
@@ -1884,3 +1884,6 @@ button.received-on:hover span{opacity:1}
 .bulk-received{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#4b5b4e}
 .bulk-received input{min-height:32px}
 @media(max-width:760px){.bulk-received input{font-size:16px}}
+
+/* My share / Whole loan switch on a Through loan with partners: a full-width row under the terms */
+.loan-detail-terms .share-switch{grid-column:1/-1;display:flex;gap:6px;align-items:center;padding:8px 12px;border-top:1px solid #b5c4be}

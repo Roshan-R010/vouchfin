@@ -6,14 +6,12 @@ import { uuid, now, today, shiftDate, createAccount, accountView, setInstallment
 // Requires migration 20261118_installment_cancelled. Everything below rolls back.
 test('external installments: optional schedule, date change, cancel / undo / passed', async () => {
   const owner = uuid(), manager = uuid(), borrower = uuid(), day = today();
-  const previousGanesh = process.env.FINFAM_GANESH_MANAGER_ID;
-  process.env.FINFAM_GANESH_MANAGER_ID = manager;
   try {
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'installment-actions-' + owner, 'test-only', now());
       await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', manager, 'Ganesh', 'PERSON', 'MANAGER', '', '', now());
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', manager, 'Agent One', 'PERSON', 'MANAGER', '', '', now());
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Borrower', 'PERSON', 'BORROWER', '', '', now());
 
       const noSchedule = await createAccount({ type: 'EXTERNAL', managerId: manager, face: '100000', rate: '10', agreementDate: day, basis: 'FACE_SHARE', partners: [] }, owner);
@@ -95,7 +93,6 @@ test('external installments: optional schedule, date change, cancel / undo / pas
   } catch (error: any) {
     if (error.message !== 'ROLLBACK_CHECK') throw error;
   } finally {
-    if (previousGanesh === undefined) delete process.env.FINFAM_GANESH_MANAGER_ID; else process.env.FINFAM_GANESH_MANAGER_ID = previousGanesh;
   }
   assert.equal(await one(db, 'SELECT id FROM users WHERE id=?', owner), undefined);
   await db.$disconnect();

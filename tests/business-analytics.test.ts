@@ -9,10 +9,10 @@ const loans: BusinessLoan[] = [
   { id: 'old', type: 'SOLO_SELF_MANAGED', agreement_date: '2026-10-28', face_paise: 50000000, net_paise: 45000000, interest_paise: 5000000, funded: 1 }
 ];
 const contributions: BusinessContribution[] = [
-  { account_id: 'solo', party_id: 'ayyappan', party_name: 'Ayyappan', net_paise: 90000000, profit_paise: 10000000 },
-  { account_id: 'joint', party_id: 'ayyappan', party_name: 'Ayyappan', net_paise: 45000000, profit_paise: 5000000 },
-  { account_id: 'joint', party_id: 'ganesh', party_name: 'Ganesh', net_paise: 45000000, profit_paise: 5000000 },
-  { account_id: 'external', party_id: 'ayyappan', party_name: 'Ayyappan', net_paise: 180000000, profit_paise: 20000000 }
+  { account_id: 'solo', party_id: 'owner', party_name: 'Owner', net_paise: 90000000, profit_paise: 10000000 },
+  { account_id: 'joint', party_id: 'owner', party_name: 'Owner', net_paise: 45000000, profit_paise: 5000000 },
+  { account_id: 'joint', party_id: 'agentOne', party_name: 'Agent One', net_paise: 45000000, profit_paise: 5000000 },
+  { account_id: 'external', party_id: 'owner', party_name: 'Owner', net_paise: 180000000, profit_paise: 20000000 }
 ];
 const installments: BusinessInstallment[] = [
   { id: 'solo-dec', account_id: 'solo', due_date: '2026-12-05', amount_paise: 50000000 },
@@ -30,8 +30,8 @@ test('managed cohort cards and partner totals exclude external loans and count j
   assert.deepEqual(result.totals, { count: 2, net: 180000000, profit: 20000000, face: 200000000 });
   assert.equal(result.monthly.find(row => row.month === '2026-11')?.count, 2);
   assert.deepEqual(result.partners.map(row => [row.name, row.loans, row.net, row.profit, row.share]), [
-    ['Ayyappan', 2, 135000000, 15000000, 75],
-    ['Ganesh', 1, 45000000, 5000000, 25]
+    ['Owner', 2, 135000000, 15000000, 75],
+    ['Agent One', 1, 45000000, 5000000, 25]
   ]);
   assert.equal(result.partners.reduce((sum, row) => sum + row.net, 0), result.totals.net);
   assert.equal(result.partners.reduce((sum, row) => sum + row.profit, 0), result.totals.profit);
@@ -67,8 +67,8 @@ test('unfunded agreements count as loans but not invested capital', () => {
   assert.equal(result.totals.count, 2);
   assert.equal(result.totals.net, 90000000);
   assert.equal(result.totals.profit, 20000000);
-  assert.equal(result.partners.find(row => row.name === 'Ganesh')?.net, 0);
-  assert.equal(result.partners.find(row => row.name === 'Ganesh')?.profit, 5000000);
+  assert.equal(result.partners.find(row => row.name === 'Agent One')?.net, 0);
+  assert.equal(result.partners.find(row => row.name === 'Agent One')?.profit, 5000000);
 });
 
 test('reporting periods use valid inclusive calendar dates', () => {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/prisma-db.ts';
-import { uuid, now, today, shiftDate, createAccount, updateAccount, accountView, businessDashboard, personalDashboard, chequeList, confirmChequeResult, markChequeLate, reverseReceipt } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, updateAccount, listThroughPartners, accountView, businessDashboard, personalDashboard, chequeList, confirmChequeResult, markChequeLate, reverseReceipt } from '../src/service.prisma.ts';
 import { chequeDepositPdf, formatAmount } from '../src/cheque-pdf.ts';
 
 test('scheduled cheque metrics and bank results use full managed scope',async()=>{
@@ -11,7 +11,7 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
     await transaction(db,async()=>{
       const baseline=await businessDashboard();
       await run(db,'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)',owner,'cheque-smoke-'+owner,'test-only',now());
-      for(const [id,name,roles] of [[owner,'Ayyappan','OWNER,INVESTOR'],[soloBorrower,'Solo Business','BORROWER'],[jointBorrower,'Joint Business','BORROWER'],[investor,'Investor','INVESTOR'],[manager,'External Manager','MANAGER']]){
+      for(const [id,name,roles] of [[owner,'Owner','OWNER,INVESTOR'],[soloBorrower,'Solo Business','BORROWER'],[jointBorrower,'Joint Business','BORROWER'],[investor,'Investor','INVESTOR'],[manager,'External Manager','MANAGER']]){
         await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',id,name,'PERSON',roles,'','',now());
       }
       await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
@@ -134,31 +134,38 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
       assert.equal((await accountView(companyLoan.id)).account.contact_name,'');
       await run(db,'UPDATE parties SET active=false WHERE id=?',jointBorrower);
       await assert.rejects(createAccount({type:'SOLO_SELF_MANAGED',arrangement:'NONE',borrowerId:jointBorrower,face:'1000',rate:'10',agreementDate:day,schedule:{mode:'COUNT',count:1,firstDate:day},basis:'FACE_SHARE',partners:[]},owner),/active registered borrower/);
-      // Manager IDs are configuration keys; every external scenario remains outside cheque operations.
-      const trueFinance=uuid();
-      process.env.FINFAM_GANESH_MANAGER_ID=manager;
-      process.env.FINFAM_TRUE_FINANCE_MANAGER_ID=trueFinance;
+      // Any partner can be the one a Through loan goes through; every Through loan stays outside cheque operations.
+      const agentTwo=uuid();
       await run(db,"UPDATE parties SET roles='MANAGER,INVESTOR' WHERE id=?",manager);
-      await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',trueFinance,'True Finance','ORGANIZATION','MANAGER','','',now());
+      await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',agentTwo,'Agent Two','ORGANIZATION','MANAGER','','',now());
       const businessBeforeExternal=await businessDashboard();
-      const ganeshStake=await createAccount({type:'EXTERNAL',arrangement:'OWN_STAKE_EXTERNALLY_MANAGED',managerId:manager,face:'250000',rate:'17',agreementDate:day,basis:'FACE_SHARE',partners:[]},owner);
-      const trueSolo=await createAccount({type:'EXTERNAL',arrangement:'MANAGED_POOL',managerId:trueFinance,face:'500000',rate:'17',agreementDate:day,basis:'FACE_SHARE',partners:[]},owner);
-      const trueJoint=await createAccount({type:'EXTERNAL',arrangement:'MANAGED_POOL',managerId:trueFinance,face:'500000',rate:'17',agreementDate:day,basis:'FACE_SHARE',partners:[{partyId:manager,amount:'250000'}],partnerCustody:[{partyId:manager,custody:'DIRECT'}]},owner);
-      assert.equal((await accountView(ganeshStake.id)).account.borrower_id,null);
-      assert.equal((await accountView(ganeshStake.id)).contributions.length,1);
+      const ownStake=await createAccount({type:'EXTERNAL',arrangement:'OWN_STAKE_EXTERNALLY_MANAGED',managerId:manager,face:'250000',rate:'17',agreementDate:day,basis:'FACE_SHARE',partners:[]},owner);
+      const trueSolo=await createAccount({type:'EXTERNAL',arrangement:'MANAGED_POOL',managerId:agentTwo,face:'500000',rate:'17',agreementDate:day,basis:'FACE_SHARE',partners:[]},owner);
+      const trueJoint=await createAccount({type:'EXTERNAL',arrangement:'MANAGED_POOL',managerId:agentTwo,face:'500000',rate:'17',agreementDate:day,basis:'FACE_SHARE',partners:[{partyId:manager,amount:'250000'}],partnerCustody:[{partyId:manager,custody:'DIRECT'}]},owner);
+      assert.equal((await accountView(ownStake.id)).account.borrower_id,null);
+      assert.equal((await accountView(ownStake.id)).contributions.length,1);
       assert.equal((await accountView(trueSolo.id)).contributions.length,1);
+      assert.equal((await accountView(trueSolo.id)).account.arrangement,'OWN_STAKE_EXTERNALLY_MANAGED','no money partners = own stake, whatever the client sent');
+      assert.equal((await accountView(trueJoint.id)).account.arrangement,'MANAGED_POOL');
       const trueJointView=await accountView(trueJoint.id);
       assert.equal(trueJointView.installments.length,0);
       assert.deepEqual(trueJointView.contributions.map(c=>c.face_paise).sort((a,b)=>a-b),[25000000,25000000]);
       const personal=await personalDashboard(owner);
       assert.equal(personal.accounts.find(a=>a.id===trueJoint.id)?.own_net,20750000);
-      assert.equal(personal.externalBreakdown.find((row:any)=>row.managerId===trueFinance)?.poolFace,100000000);
+      assert.equal(personal.externalBreakdown.find((row:any)=>row.managerId===agentTwo)?.poolFace,100000000);
       assert.deepEqual((await businessDashboard()).metrics,businessBeforeExternal.metrics);
-      assert.equal((await chequeList('today')).rows.some(row=>[ganeshStake.id,trueSolo.id,trueJoint.id].includes(row.account_id)),false);
+      assert.equal((await chequeList('today')).rows.some(row=>[ownStake.id,trueSolo.id,trueJoint.id].includes(row.account_id)),false);
       await updateAccount(trueJoint.id,{partners:[{partyId:manager,amount:'200000'}],partnerCustody:[{partyId:manager,custody:'DIRECT'}],basis:'FACE_SHARE'},owner);
       assert.equal((await accountView(trueJoint.id)).contributions.find(c=>c.party_id===owner)?.face_paise,30000000);
-      await assert.rejects(createAccount({type:'EXTERNAL',arrangement:'MANAGED_POOL',managerId:manager,face:'1000',rate:'10',agreementDate:day,partners:[]},owner),/do not match/);
-      await assert.rejects(createAccount({type:'EXTERNAL',arrangement:'MANAGED_POOL',managerId:trueFinance,face:'1000',rate:'10',agreementDate:day,partners:[{partyId:investor,amount:'500'}]},owner),/does not allow/);
+      await assert.rejects(createAccount({type:'EXTERNAL',managerId:agentTwo,face:'1000',rate:'10',agreementDate:day,basis:'FACE_SHARE',partners:[{partyId:agentTwo,amount:'500'}]},owner),/cannot put money in/);
+      await assert.rejects(createAccount({type:'EXTERNAL',managerId:owner,face:'1000',rate:'10',agreementDate:day,basis:'FACE_SHARE',partners:[]},owner),/not yourself|active partner/);
+      const anyPartner=await createAccount({type:'EXTERNAL',managerId:agentTwo,face:'1000',rate:'10',agreementDate:day,basis:'FACE_SHARE',partners:[{partyId:investor,amount:'500'}]},owner);
+      assert.equal((await accountView(anyPartner.id)).account.arrangement,'MANAGED_POOL','any partner can put money in');
+      await assert.rejects(updateAccount(anyPartner.id,{managerId:investor},owner),/cannot put money in/,'changing only who it goes through to a money partner');
+      await assert.rejects(updateAccount(anyPartner.id,{managerId:investor,basis:'FACE_SHARE',partners:[{partyId:investor,amount:'500'}]},owner),/cannot put money in/,'same, with the partners sent unchanged');
+      await updateAccount(ownStake.id,{partners:[{partyId:investor,amount:'100000'}],partnerCustody:[{partyId:investor,custody:'DIRECT'}],basis:'FACE_SHARE'},owner);
+      assert.equal((await accountView(ownStake.id)).account.arrangement,'MANAGED_POOL','adding the first money partner makes it a pool');
+      assert.deepEqual((await listThroughPartners()).filter(p=>([manager,agentTwo] as string[]).includes(p.id)).map(p=>p.name),['Agent Two','External Manager']);
       throw new Error('ROLLBACK_CHECK');
     },180000);
   }catch(error:any){if(error.message!=='ROLLBACK_CHECK')throw error;}

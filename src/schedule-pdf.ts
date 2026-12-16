@@ -64,7 +64,7 @@ export async function repaymentSchedulePdf(input: SchedulePdfInput): Promise<Buf
   if (total !== input.facePaise) throw new Error('The saved schedule does not add up to the loan amount.');
 
   const doc = await PDFDocument.create();
-  doc.setTitle('Repayment Schedule'); doc.setProducer('Priyam Finance'); doc.setCreator('Priyam Finance');
+  doc.setTitle('Repayment Schedule'); doc.setProducer('Vouch'); doc.setCreator('Vouch');
   const fonts: Fonts = { regular: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) };
   const { regular, bold } = fonts;
   const pages: PDFPage[] = [];
@@ -171,7 +171,7 @@ export type PendingPdfInput = {
 
 export async function pendingInstallmentsPdf(input: PendingPdfInput): Promise<Buffer> {
   const doc = await PDFDocument.create();
-  doc.setTitle('Pending Installments'); doc.setProducer('Priyam Finance'); doc.setCreator('Priyam Finance');
+  doc.setTitle('Pending Installments'); doc.setProducer('Vouch'); doc.setCreator('Vouch');
   const regular = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const pages: PDFPage[] = [];
   const right = PAGE_W - MARGIN, contentW = right - MARGIN;

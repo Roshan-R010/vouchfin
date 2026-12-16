@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './src/prisma-db.ts';
-import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, completeIfSettled, reverseReceipt, savePartPayments, businessDashboard, personalDashboard, chequeList, confirmChequeResult, confirmChequeResults, markChequeLate, closeLoan, resetChequeResult, addRedeposit, removeRedeposit, setInstallmentDate, setInstallmentDecision, undoInstallmentPassed, setInstallmentReceivedDate, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployee } from './src/service.prisma.ts';
+import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, listThroughPartners, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, completeIfSettled, reverseReceipt, savePartPayments, businessDashboard, personalDashboard, chequeList, confirmChequeResult, confirmChequeResults, markChequeLate, closeLoan, resetChequeResult, addRedeposit, removeRedeposit, setInstallmentDate, setInstallmentDecision, undoInstallmentPassed, setInstallmentReceivedDate, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployee } from './src/service.prisma.ts';
 import { verifyGoogleIdToken } from './src/auth/google.ts';
 import { requiredPermission, isAuthorized } from './src/auth/permissions.ts';
 import { getOwnerPartyId } from './src/owner-party.ts';
@@ -16,7 +16,6 @@ import { expectedCollections } from './src/expected-collections.ts';
 import { loanListPdf } from './src/loan-list-pdf.ts';
 import { repaymentSchedulePdf, pendingInstallmentsPdf } from './src/schedule-pdf.ts';
 import { throughPendingInstallments } from './src/through-pending.ts';
-import { externalManagerRules } from './src/external-managers.ts';
 import { activityFeed } from './src/activity.ts';
 import { loanListRows, partyLoans } from './src/loan-list.ts';
 import { cashSummary, openCash, addCashFund, postDistributionCash, cashStatement } from './src/cash.prisma.ts';
@@ -166,7 +165,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(!isLocal&&(!setupToken||req.headers['x-setup-token']!==setupToken))fail('Initial setup is local-only.',403);
     const data=await readBody(req),username=str(data.username,'a username',80),password=str(data.password,'a password',200);
     if(password.length<12)fail('Use at least 12 characters for the password.');
-    const id=uuid();await transaction(db,async()=>{await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,'Ayyappan','PERSON','OWNER,INVESTOR','','',now(),true);await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,username,passHash(password),now(),'OWNER');await audit(id,'user',id,'created');});
+    const id=uuid();await transaction(db,async()=>{await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,username,'PERSON','OWNER,INVESTOR','','',now(),true);/* the owner is named after their login until they rename themselves */await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,username,passHash(password),now(),'OWNER');await audit(id,'user',id,'created');});
     isConfigured=true;invalidateCache();
     return respond(res,201,{ok:true});
   }
@@ -227,11 +226,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     const data=await readBody(req);
     return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await saveBusinessSettings(data,actor);invalidateCache();return result;}));
   }
-  if(req.method==='GET'&&path==='/api/external-managers'){
-    const rules=externalManagerRules();
-    const registered=await all(db,"SELECT id,name FROM parties WHERE active=true AND roles ILIKE '%MANAGER%' AND id IN (?,?)",...rules.map(rule=>rule.id));
-    return respond(res,200,rules.flatMap(rule=>{const party=registered.find(row=>row.id===rule.id);return party?[{...rule,name:party.name}]:[];}));
-  }
+  if(req.method==='GET'&&path==='/api/through-partners')return respond(res,200,await listThroughPartners());
   if(req.method==='GET'&&path==='/api/parties')return respond(res,200,await cachedQuery('parties',()=>all(db,`SELECT p.*,o.name organization_name,(SELECT COUNT(*) FROM accounts a WHERE a.borrower_id=p.id OR a.manager_id=p.id OR EXISTS(SELECT 1 FROM contributions c WHERE c.account_id=a.id AND c.party_id=p.id) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=p.id)) loan_count,(SELECT COUNT(*) FROM cheques c2 JOIN accounts a2 ON a2.id=c2.account_id WHERE c2.late_marked_on IS NOT NULL AND (a2.borrower_id=p.id OR EXISTS(SELECT 1 FROM parties m WHERE m.id=a2.borrower_id AND m.organization_id=p.id))) late_cheque_count,(SELECT phone_number FROM borrower_contacts bc WHERE bc.borrower_id=p.id AND bc.is_primary=true LIMIT 1) primary_phone FROM parties p LEFT JOIN parties o ON o.id=p.organization_id ORDER BY p.name`)));
   if(req.method==='POST'&&path==='/api/schedule/preview'){const data=await readBody(req);return respond(res,200,scheduleInput(data,money(data.face),true));}
   const profileRoute=path.match(/^\/api\/parties\/([a-f0-9-]+)\/profile$/);
@@ -349,11 +344,11 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   }
   if(req.method==='GET'&&path==='/api/cheques/expected')return respond(res,200,await cachedQuery(`cheques-expected:${url.searchParams.get('date')||''}:${url.searchParams.get('to')||''}:${url.searchParams.get('only')||''}`,()=>expectedCollections(url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined,url.searchParams.get('only'))));
   // Pending tab: Through installments due before today and not paid, grouped by party
-  if(req.method==='GET'&&path==='/api/cheques/pending-through')return respond(res,200,await throughPendingInstallments(url.searchParams.get('manager')));
+  if(req.method==='GET'&&path==='/api/cheques/pending-through')return respond(res,200,await throughPendingInstallments(url.searchParams.get('partner')));
   if(req.method==='GET'&&path==='/api/cheques/pending-through.pdf'){
-    const report=await throughPendingInstallments(url.searchParams.get('manager'));
-    const body=await pendingInstallmentsPdf({managerName:report.managerName,asOf:report.asOf,parties:report.parties.map(p=>({name:p.name,rows:p.rows.map(r=>({dueDate:r.due_date,amountPaise:r.amount_paise,paidPaise:r.paid_paise,sequenceNo:r.sequence_no,installmentCount:r.installment_count}))}))});
-    res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="pending-${report.manager==='ganesh'?'ganesh':'true-finance'}-${report.asOf}.pdf"`,'cache-control':'no-store'});
+    const report=await throughPendingInstallments(url.searchParams.get('partner'));
+    const body=await pendingInstallmentsPdf({managerName:report.partnerName,asOf:report.asOf,parties:report.parties.map(p=>({name:p.name,rows:p.rows.map(r=>({dueDate:r.due_date,amountPaise:r.amount_paise,paidPaise:r.paid_paise,sequenceNo:r.sequence_no,installmentCount:r.installment_count}))}))});
+    res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="pending-${(report.partnerName.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''))||'through'}-${report.asOf}.pdf"`,'cache-control':'no-store'});
     return res.end(body);
   }
   if(req.method==='GET'&&path==='/api/cheques/expected.pdf'){
@@ -466,8 +461,9 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(!stmt.started)fail('Cash tracking not started.');
     const inr=(paise:number)=>'INR '+(paise<0?'-':'')+new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Math.abs(paise)/100);
     const col=(s:string,w:number)=>s.slice(0,w).padEnd(w);
+    const business=(await cachedQuery('business-settings',getBusinessSettings)).businessName||'Vouch';
     return pdf(res,[
-      'Ayyappan Finance — Personal Cash Statement',
+      `${business} — Personal Cash Statement`,
       pStart&&pEnd?`Period: ${pStart} to ${pEnd}`:pStart?`From: ${pStart}`:pEnd?`To: ${pEnd}`:'All transactions',
       '',`Opening balance: ${inr(stmt.openingBalance)}`,`Total in:        ${inr(stmt.moneyIn)}`,`Total out:       ${inr(stmt.moneyOut)}`,`Closing balance: ${inr(stmt.closingBalance)}`,'',
       `${'Date'.padEnd(12)}${'Description'.padEnd(32)}${'Type'.padEnd(20)}${'In'.padStart(16)}${'Out'.padStart(16)}${'Balance'.padStart(16)}`,

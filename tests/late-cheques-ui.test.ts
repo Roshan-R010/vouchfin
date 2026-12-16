@@ -30,7 +30,7 @@ function boot(hash: string, responses: Record<string, unknown>) {
     fetch: async (path: string) => {
       fetched.push(path);
       const key = path.replace(/^\/api/, '');
-      const data = key === '/me' ? { username: 'ayyappan', role: 'OWNER', csrf: 'c', ownerPartyId: 'owner' }
+      const data = key === '/me' ? { username: 'owner', role: 'OWNER', csrf: 'c', ownerPartyId: 'owner' }
         : responses[key] ?? responses[key.split('?')[0]];
       if (data === undefined) throw new Error('Unhandled fetch: ' + path);
       return { ok: true, json: async () => data };

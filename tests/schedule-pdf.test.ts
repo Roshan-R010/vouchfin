@@ -23,9 +23,9 @@ test('pdf is produced, paginates, and refuses a schedule that does not match the
 test('pending installments pdf: one table per party, paginates, empty report still renders',async()=>{
   const { pendingInstallmentsPdf } = await import('../src/schedule-pdf.ts');
   const rows=(n:number)=>Array.from({length:n},(_,i)=>({dueDate:`2026-11-${String(i%28+1).padStart(2,'0')}`,amountPaise:500000,paidPaise:i===0?100000:0,sequenceNo:i+1,installmentCount:30}));
-  const pdf=await pendingInstallmentsPdf({managerName:'True Finance',asOf:'2026-12-09',parties:[{name:'AB Traders',rows:rows(3)},{name:'Very Long Party Name Enterprises Private Limited',rows:rows(25)}]});
+  const pdf=await pendingInstallmentsPdf({managerName:'Agent Two',asOf:'2026-12-09',parties:[{name:'AB Traders',rows:rows(3)},{name:'Very Long Party Name Enterprises Private Limited',rows:rows(25)}]});
   assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
   assert.ok((await PDFDocument.load(pdf)).getPageCount()>=2);
-  const none=await pendingInstallmentsPdf({managerName:'True Finance',asOf:'2026-12-09',parties:[]});
+  const none=await pendingInstallmentsPdf({managerName:'Agent Two',asOf:'2026-12-09',parties:[]});
   assert.equal((await PDFDocument.load(none)).getPageCount(),1);
 });

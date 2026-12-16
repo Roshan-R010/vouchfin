@@ -64,7 +64,9 @@ test('company names are borrowers and loan contacts are optional display details
     { id: 'org-1', name: 'Sri Murugan Textiles', kind: 'ORGANIZATION', roles: 'BORROWER', active: true, contact_name: 'K. Senthil Kumar' },
     { id: 'org-2', name: 'Lakshmi Auto Spares', kind: 'ORGANIZATION', roles: 'BORROWER', active: true, contact_name: 'R. Karthik' },
     { id: 'bor-1', name: 'K. Senthil Kumar', kind: 'PERSON', roles: 'BORROWER', active: true, organization_name: 'Sri Murugan Textiles' },
-    { id: 'bor-3', name: 'T. Annamalai', kind: 'PERSON', roles: 'BORROWER', active: true, organization_name: '' }
+    { id: 'bor-3', name: 'T. Annamalai', kind: 'PERSON', roles: 'BORROWER', active: true, organization_name: '' },
+    { id: 'agent-1', name: 'Agent One', kind: 'PERSON', roles: 'MANAGER', active: true },
+    { id: 'partner-1', name: 'Partner A', kind: 'PERSON', roles: 'INVESTOR', active: true }
   ];
 
   const app = { innerHTML: '' };
@@ -140,7 +142,7 @@ test('company names are borrowers and loan contacts are optional display details
     window: { addEventListener: () => {} },
     fetch: async (path: string, opts: any = {}) => {
       let data: any;
-      if (path === '/api/me') data = { username: 'ayyappan', role: 'OWNER', ownerId: 'owner-id', csrf: 'csrf-123' };
+      if (path === '/api/me') data = { username: 'owner', role: 'OWNER', ownerId: 'owner-id', csrf: 'csrf-123' };
       else if (path === '/api/accounts' && opts.method === 'POST') {
         submittedAccount = JSON.parse(opts.body);
         data = { id: 'new-company-loan' };
@@ -148,7 +150,7 @@ test('company names are borrowers and loan contacts are optional display details
       else if (path === '/api/accounts') data = accounts;
       else if (path === '/api/schedule/preview') data = [{ date: '2026-11-06', amount: 100000000 }];
       else if (path === '/api/parties') data = parties;
-      else if (path === '/api/external-managers') data = [];
+      else if (path === '/api/through-partners') data = [];
       else if (path === '/api/parties/bor-1') data = {
         record: parties[2],
         loans: []
@@ -221,6 +223,13 @@ test('company names are borrowers and loan contacts are optional display details
   assert.equal(elementMap.get('#preview-loan').textContent, '₹10,00,000.00');
   assert.equal(elementMap.get('#preview-disbursement').textContent, '₹9,00,000.00');
   assert.ok(app.innerHTML.includes('id="managerField"'), 'External manager field remains available');
+  // Through: any partner can be the one it goes through; no fixed names, no "whose money" pool choice
+  const throughField = app.innerHTML.match(/<div class="field hide external-manager-field[\s\S]*?<\/select>/)?.[0] || '';
+  assert.ok(throughField.includes('Goes through'), 'Through asks who it goes through');
+  assert.ok(throughField.includes('>Agent One</option>') && throughField.includes('>Partner A</option>'), 'every active partner can be chosen');
+  assert.ok(!throughField.includes('Lakshmi Auto Spares'), 'borrowers are not offered');
+  for (const gone of ['poolOwners', 'Ganesh', 'True Finance', 'Ayyappan']) assert.ok(!app.innerHTML.includes(gone), `no ${gone} on Add Loan`);
+  assert.ok(app.innerHTML.includes('<strong>You</strong>'), 'the owner is "You" in the split');
   assert.ok(app.innerHTML.includes('id="partnersSection"'), 'Investor section remains available');
   assert.ok(app.innerHTML.includes('id="scheduleFields"'), 'Repayment schedule remains available');
   assert.ok(app.innerHTML.includes('id="customSplitRows"'));

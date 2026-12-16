@@ -27,7 +27,7 @@ function boot(hash: string, responses: Record<string, unknown>) {
     window: { addEventListener() {} },
     fetch: async (path: string) => {
       const key = path.replace(/^\/api/, '');
-      const data = key === '/me' ? { username: 'ayyappan', role: 'OWNER', csrf: 'c', ownerPartyId: 'owner' }
+      const data = key === '/me' ? { username: 'owner', role: 'OWNER', csrf: 'c', ownerPartyId: 'owner' }
         : responses[key.replace(/\?month=\d{4}-\d{2}$/, '')];
       if (data === undefined) throw new Error('Unhandled fetch: ' + path);
       return { ok: true, json: async () => data };
@@ -40,15 +40,15 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 
 const event = (extra: Record<string, unknown>) => ({
   at: '2026-11-26T05:12:00.000Z', title: 'Cheque passed', who: 'XXX Traders', reference: 'LNNOV9-1', accountId: 'acc-1',
-  amountPaise: 5000000, isMoney: true, isLoanAdded: false, undone: false, deleted: false, receivedOn: null, note: '', by: 'ayyappan', ...extra,
+  amountPaise: 5000000, isMoney: true, isLoanAdded: false, undone: false, deleted: false, receivedOn: null, note: '', by: 'owner', ...extra,
 });
 
-test('navbar shows Priyam Finance and an Activity link', async () => {
+test('navbar shows the product name (Vouch until the business is named) and an Activity link', async () => {
   const page = boot('#/audit', { '/audit': { month: '2026-11', events: [] } });
   await page.init();
   await settle();
-  assert.ok(page.app.innerHTML.includes('<strong>Priyam Finance</strong>'));
-  assert.ok(page.app.innerHTML.includes('<div class="brand-mark">PF</div>'));
+  assert.ok(page.app.innerHTML.includes('<strong>Vouch</strong>'));
+  for (const gone of ['Priyam', 'Ayyappan']) assert.ok(!page.app.innerHTML.includes(gone), `no ${gone}`);
   assert.ok(page.app.innerHTML.includes('href="#/audit" title="Activity"'));
 });
 

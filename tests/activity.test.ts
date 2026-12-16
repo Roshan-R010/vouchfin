@@ -4,7 +4,7 @@ import { activityEvents, monthBounds } from '../src/domain/activity.ts';
 
 const row = (extra: Record<string, unknown>) => ({
   id: 'e1', entity: 'account', entity_id: 'x', action: 'created', detail: '', created_at: '2026-11-26T05:12:00.000Z',
-  username: 'ayyappan', account_id: 'acc-1', reference: 'LNNOV9-1', who: 'XXX Traders', party_name: null,
+  username: 'owner', account_id: 'acc-1', reference: 'LNNOV9-1', who: 'XXX Traders', party_name: null,
   receipt_paise: null, received_date: null, face_paise: null, cheque_paise: null, other_paise: null, due_date: null,
   found: true, from_cheque: false, undone: false, ...extra,
 });
@@ -98,7 +98,7 @@ test('removal events are not themselves marked as removed', () => {
 });
 
 test('part payment saves read as "Part payments updated" and are not money rows', () => {
-  const [event] = activityEvents([{ entity: 'installment', action: 'part_payments_saved', detail: '2 part payments', created_at: '2026-12-01T05:00:00.000Z', found: true, username: 'ayyappan' }]);
+  const [event] = activityEvents([{ entity: 'installment', action: 'part_payments_saved', detail: '2 part payments', created_at: '2026-12-01T05:00:00.000Z', found: true, username: 'owner' }]);
   assert.equal(event.title, 'Part payments updated');
   assert.equal(event.isMoney, false);
   assert.equal(event.note, '2 part payments');

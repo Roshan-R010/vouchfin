@@ -8,13 +8,13 @@ export type OutstandingView = 'detailed' | 'short';
 export const parseOutstandingView = (value: string | null | undefined): OutstandingView => value === 'short' ? 'short' : 'detailed';
 
 /**
- * Outstanding amount owed to Ayyappan. Detailed (default): per type, one line per party with their outstanding and a
+ * Outstanding amount owed to you. Detailed (default): per type, one line per party with their outstanding and a
  * subtotal, then Overall. Short: one line per type and the total. A4, Helvetica.
  */
 export function outstandingPdf(report: OutstandingReport, today: string, view: OutstandingView = 'detailed'): Buffer {
   const INK = '0.10 0.13 0.11', MUTED = '0.42 0.45 0.43';
   const LEFT = 42, RIGHT = 553, NAME_X = 50, AMOUNT_R = 545;
-  // True Finance pools can hold Ganesh's money too: Total · Your share · Ganesh's share
+  // Through sections can hold partners' money too: Total · Your share · Partners' share
   const TOTAL_R = 345, YOURS_R = 445;
   const pages: string[][] = [];
   let page: string[] = [], y = 0;
@@ -25,7 +25,7 @@ export function outstandingPdf(report: OutstandingReport, today: string, view: O
   const rule = (yy: number, color = '0.86 0.88 0.85', width = 0.6) => page.push(`${color} RG`, `${width} w`, `${LEFT} ${yy.toFixed(2)} m ${RIGHT} ${yy.toFixed(2)} l S`);
 
   const scope = report.range ? `Loans started ${monthLabel(report.range.from)}${report.range.to !== report.range.from ? ' to ' + monthLabel(report.range.to) : ''}` : 'All loans';
-  const types = report.only.length === 4 ? 'All loan types' : report.sections.map(s => ascii(s.label)).join(', ');
+  const types = report.sections.length === report.only.length && !report.asked?.length ? 'All loan types' : report.sections.map(s => ascii(s.label)).join(', ');
   const newPage = () => {
     page = []; pages.push(page);
     if (pages.length === 1) {
@@ -43,7 +43,7 @@ export function outstandingPdf(report: OutstandingReport, today: string, view: O
     if (!report.count) { text('F1', 11, LEFT, y - 14, 'Nothing is owed in this selection.'); y -= 30; }
     for (const section of report.sections) {
       if (!section.parties.length) continue;
-      const split = section.key === 'trueFinance';
+      const split = section.through;
       const amounts = (font: 'F1' | 'F2', size: number, yy: number, owed: number, loanOwed: number) => {
         if (!split) { right(font, size, AMOUNT_R, yy, formatAmount(owed)); return; }
         right(font, size, TOTAL_R, yy, formatAmount(loanOwed));
@@ -56,7 +56,7 @@ export function outstandingPdf(report: OutstandingReport, today: string, view: O
         if (split) {
           right('F2', 8.5, TOTAL_R, y - 16, 'TOTAL', MUTED);
           right('F2', 8.5, YOURS_R, y - 16, 'YOUR SHARE', MUTED);
-          right('F2', 8.5, AMOUNT_R, y - 16, "GANESH'S SHARE", MUTED);
+          right('F2', 8.5, AMOUNT_R, y - 16, "PARTNERS' SHARE", MUTED);
         } else right('F2', 8.5, AMOUNT_R, y - 16, 'OUTSTANDING', MUTED);
         y -= 30;
       };
@@ -79,9 +79,9 @@ export function outstandingPdf(report: OutstandingReport, today: string, view: O
   for (const section of report.sections) {
     text('F1', 10.5, NAME_X, y - 11, `${ascii(section.label)}  (${plural(section.count, 'loan')})`);
     right('F1', 10.5, AMOUNT_R, y - 11, formatAmount(section.owed));
-    if (section.key === 'trueFinance' && section.loanOwed !== section.owed) {
-      // the type line counts only Ayyappan's share; the pool total and Ganesh's part are shown beside it
-      text('F1', 8, NAME_X, y - 22, `Total ${formatAmount(section.loanOwed)}  |  Your share ${formatAmount(section.owed)}  |  Ganesh's share ${formatAmount(section.loanOwed - section.owed)}`, MUTED);
+    if (section.through && section.loanOwed !== section.owed) {
+      // the type line counts only your share; the whole total and the partners' part are shown beside it
+      text('F1', 8, NAME_X, y - 22, `Total ${formatAmount(section.loanOwed)}  |  Your share ${formatAmount(section.owed)}  |  Partners' share ${formatAmount(section.loanOwed - section.owed)}`, MUTED);
       y -= 11;
     }
     y -= 22;

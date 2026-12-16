@@ -11,7 +11,7 @@ test('borrower profile aggregates Solo+Joint outstanding across an organisation 
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'profile-smoke-' + owner, 'test-only', now());
       await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', org, 'Org Textiles', 'ORGANIZATION', 'BORROWER', '', '', now());
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,organization_id) VALUES (?,?,?,?,?,?,?,?)', member, 'Org Member', 'PERSON', 'BORROWER', '', '', now(), org);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,active) VALUES (?,?,?,?,?,?,?,?)', investor, 'Investor One', 'PERSON', 'INVESTOR', '', '', now(), true);
@@ -43,26 +43,22 @@ test('external loan with a borrower is listed with the manager name and excluded
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'profile-ext-' + owner, 'test-only', now());
       await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', org, 'Org Textiles', 'ORGANIZATION', 'BORROWER', '', '', now());
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', manager, 'Ganesh', 'PERSON', 'MANAGER', '', '', now());
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', manager, 'Agent One', 'PERSON', 'MANAGER', '', '', now());
 
       const solo = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: org, face: '100000', rate: '10', agreementDate: day, schedule: { mode: 'COUNT', count: 1, firstDate: day, intervalDays: 7 }, basis: 'FACE_SHARE', partners: [] }, owner);
 
-      const previousGanesh = process.env.FINFAM_GANESH_MANAGER_ID;
-      process.env.FINFAM_GANESH_MANAGER_ID = manager;
-      try {
+      {
         const external = await createAccount({ type: 'EXTERNAL', arrangement: 'OWN_STAKE_EXTERNALLY_MANAGED', borrowerId: org, managerId: manager, face: '500000', rate: '17', agreementDate: day, basis: 'FACE_SHARE', partners: [] }, owner);
 
         const profile = await borrowerProfile(org);
         assert.equal(profile.loans.length, 2);
         const externalRow = profile.loans.find((l: any) => l.id === external.id);
         assert.equal(externalRow.type, 'EXTERNAL');
-        assert.equal(externalRow.manager_name, 'Ganesh');
+        assert.equal(externalRow.manager_name, 'Agent One');
         assert.equal(profile.overview.outstandingPaise, 10000000, 'External face value must not inflate outstanding');
         assert.ok(profile.loans.some((l: any) => l.id === solo.id));
-      } finally {
-        if (previousGanesh === undefined) delete process.env.FINFAM_GANESH_MANAGER_ID; else process.env.FINFAM_GANESH_MANAGER_ID = previousGanesh;
       }
 
       throw new Error('ROLLBACK_CHECK');
@@ -81,7 +77,7 @@ test('late cheques are counted historically and documents aggregate across loans
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'profile-doc-' + owner, 'test-only', now());
       await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Doc Borrower', 'ORGANIZATION', 'BORROWER', '', '', now());
 
       const loanA = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '100000', rate: '10', agreementDate: day, schedule: { mode: 'COUNT', count: 1, firstDate: day, intervalDays: 7 }, basis: 'FACE_SHARE', partners: [] }, owner);

@@ -1,8 +1,8 @@
 @claudevouch.md
 
-# CLAUDE.md — Priyam Finance
+# CLAUDE.md — Vouch
 
-Private family finance app for Ayyappan's money-lending business in India.
+Lending-management app for money lenders in India (Vouch). It began as one family's private app; nothing about a lender's people (owner, partners, borrowers) is in code.
 Tracks loans, repayments, cheques, partner shares, cash balances, loan documents and a small staff team.
 
 ---
@@ -35,7 +35,7 @@ CSS: `styles.css` (global), `design.css` (cards/layout), `dashboard.css`, `today
 - `src/loan-list.ts` — shared loan-list rows (All Loans and borrower/partner page), late installments and `lateChequeHistory`
 - `src/business-analytics.ts` — business reporting period, profit forecast, partner breakdown
 - `src/personal-analytics.ts` — personal dashboard analytics
-- `src/external-managers.ts` — Ganesh / True Finance rules (ID-based, never name-based)
+- Through partners: any partner a Through loan goes through (`accounts.manager_id`); no fixed list, no env keys. `listThroughPartners()` in `src/service.prisma.ts`, `throughArrangement()` in `src/domain/accounts.ts`.
 - `src/owner-party.ts` — `getOwnerPartyId()`: the ONE place that resolves whose money this is
 - `src/document-storage.ts` — Supabase Storage upload/delete/signed URL
 - `src/auth/` — `google.ts` (ID-token verify), `roles.ts`, `permissions.ts` (page/action map)
@@ -50,7 +50,7 @@ All money is **integer paise** (`BIGINT`; ₹1 = 100 paise). Dates are `YYYY-MM-
 
 | Table | Purpose |
 |---|---|
-| `parties` | Borrowers, partners/investors, managers, organisations. `roles` comma-separated; `kind` PERSON/ORGANIZATION; `organization_id` links a person to a company. `is_owner` = Ayyappan (partial unique — at most one row ever). |
+| `parties` | Borrowers, partners/investors, managers, organisations. `roles` comma-separated; `kind` PERSON/ORGANIZATION; `organization_id` links a person to a company. `is_owner` = the business owner (partial unique — at most one row ever). |
 | `borrower_contacts` | Labelled phone numbers per party, one marked primary. |
 | `accounts` | Loans. `type` SOLO_SELF_MANAGED / JOINT_SELF_MANAGED / EXTERNAL; `arrangement` NONE / OWN_STAKE_EXTERNALLY_MANAGED / MANAGED_POOL. Stores `face_paise`, `interest_paise`, `net_paise`, `commission_percent`, `commission_paise`, `mediator_name`, `contact_name`. |
 | `contributions` | One row per person per loan: `input_basis` (FACE_SHARE/NET_CASH), `entered_paise` (what was typed), `face_paise` (share of loan amount), `net_paise` (cash given), `profit_paise` (interest share). All three are always stored, whatever the basis. |
@@ -77,17 +77,15 @@ Schema: `prisma/schema.prisma`. Migrations: `prisma/migrations/`. Generated clie
 UI labels: **Solo**, **Joint**, **Through** (shown as a bright green badge next to the Loan Amount in the Add Loan summary).
 
 ### 1. Solo (`SOLO_SELF_MANAGED`, arrangement `NONE`)
-Ayyappan funds 100% and collects. One contributor (Ayyappan). Needs a borrower and a schedule; one cheque per installment.
+The owner funds 100% and collects. One contributor (the owner). Needs a borrower and a schedule; one cheque per installment.
 
 ### 2. Joint (`JOINT_SELF_MANAGED`, arrangement `NONE`)
-Ayyappan and one or more partners co-invest; Ayyappan collects. Needs a borrower, at least one partner and a schedule. Ayyappan always gets the remainder.
+The owner and one or more partners co-invest; the owner collects. Needs a borrower, at least one partner and a schedule. The owner always gets the remainder.
 
 ### 3. Through (`EXTERNAL`)
-Ayyappan invests through an outside manager. The arrangement comes from the chosen manager, never typed:
-- **Through Ganesh** → `OWN_STAKE_EXTERNALLY_MANAGED`. Ayyappan's stake only; single contributor.
-- **Through True Finance** → `MANAGED_POOL`. A pool Ayyappan manages (may include Ganesh as a partner). Add Loan / Edit Loan ask **Whose money**: *Only Ayyappan* (default) or *Ayyappan and Ganesh (half each)*, sent as Ganesh `FACE_SHARE` = face ÷ 2 (Ayyappan keeps the odd paisa), custody `NEW_HELD`. Edit sends the split only when the choice, manager or amount changes. The loan page shows it as a badge under "Through · True Finance" (`.loan-detail-owners`), and loan-list rows (All Loans, borrower/partner page) show it small under the Through pill (`poolOwnersTag`, from `partner_ids`). It only feeds the Outstanding split; True Finance still pays everything to Ayyappan.
+The owner lends through a partner who collects (**Goes through**, stored in `manager_id`). Any active partner (roles INVESTOR or MANAGER, the Partners tab) can be picked; they never put money in on that loan. Partners who *do* put money in are optional rows, exactly like Joint (basis switch, equal auto-split, owner gets the remainder). The arrangement is derived, never typed (`throughArrangement`): no money partners → `OWN_STAKE_EXTERNALLY_MANAGED`; one or more → `MANAGED_POOL`. Edit Loan re-derives it when partners change (contributor locks still apply). The loan page shows "You + N partners" under the header (`.loan-detail-owners`) and loan-list rows show it under the Through pill (`poolOwnersTag`, from `partner_ids`). A Through loan with partners' money has a **My share / Whole loan** switch on the loan page (My share first; figures from the owner's contribution row: face, cash, interest, collected).
 
-Through loans: schedule optional, **no cheques**. The borrower schedule PDF works for any loan with a schedule. Installments are marked on the loan page: **Passed** opens an inline *Received on* date (default today, not future, not before the loan date) and records a receipt for the remaining amount on that date; a paid installment shows "Received DD MON YY" next to Paid (`received_on` in `accountView`), and on a Passed one that tag is a button to change the date (see **Received date** under Cheques; works the same for every loan type); **Cancelled** writes an `installment_decisions` row (undoable). **Undo Passed** (⋯ menu, same rule as cheques: Owner/Admin or `edit_finalized_records`; `undoInstallmentPassed`, `POST /api/installments/:id/undo-passed`) reverses the installment's non-part payments and their cash, keeps part payments, and reopens a loan that completed (Active or Completed loans only). Manager IDs live in `src/external-managers.ts` (env: `FINFAM_GANESH_MANAGER_ID`, `FINFAM_TRUE_FINANCE_MANAGER_ID`).
+Through loans: schedule optional, **no cheques**. The borrower schedule PDF works for any loan with a schedule. Installments are marked on the loan page: **Passed** opens an inline *Received on* date (default today, not future, not before the loan date) and records a receipt for the remaining amount on that date; a paid installment shows "Received DD MON YY" next to Paid (`received_on` in `accountView`), and on a Passed one that tag is a button to change the date (see **Received date** under Cheques; works the same for every loan type); **Cancelled** writes an `installment_decisions` row (undoable). **Undo Passed** (⋯ menu, same rule as cheques: Owner/Admin or `edit_finalized_records`; `undoInstallmentPassed`, `POST /api/installments/:id/undo-passed`) reverses the installment's non-part payments and their cash, keeps part payments, and reopens a loan that completed (Active or Completed loans only).
 
 Any unpaid, not-cancelled installment of an Active loan can have its due date moved (`setInstallmentDate` enforces it); its current cheque's `scheduled_date` follows. A late cheque cannot move (give it a new date instead); moving a new date changes only that cheque, never the agreed `due_date`, and it must stay after the late cheque's date. Through Passed / Cancelled also needs an Active loan.
 
@@ -100,7 +98,7 @@ Interest is **deducted up front**, never added. The borrower repays the full loa
 
 ```
 interest = face × rate%          (half-up to the paisa)
-net      = face − interest       (cash Ayyappan + partners lay out)
+net      = face − interest       (cash the owner + partners lay out)
 ```
 Example: ₹25L at 17% → interest ₹4,25,000 → cash given ₹20,75,000 → borrower repays ₹25,00,000.
 
@@ -113,7 +111,7 @@ The mediator is paid out of the cash laid out; **profit stays the full interest*
 
 ### Contributor split — `contributions(loan, basis, entries)`
 Partners' amounts can be entered two ways (`input_basis`):
-- **`FACE_SHARE` — "Share of loan amount"** (default on Add Loan). Entries sum to `face`. Matches how loans are noted: 25L = Ayyappan 20L + Saravanan 5L.
+- **`FACE_SHARE` — "Share of loan amount"** (default on Add Loan). Entries sum to `face`. Matches how loans are noted: 25L = owner 20L + a partner 5L.
 - **`NET_CASH` — "Cash given"**. Entries sum to `net`. All loans entered before Nov 2026 use this.
 
 Either way, interest is split **in proportion to the entries** with `allocate()` (largest remainder, ties broken by party id) so shares reconcile to the exact paisa, then:
@@ -121,14 +119,14 @@ Either way, interest is split **in proportion to the entries** with `allocate()`
 FACE_SHARE: face share = entry,          cash = entry − interest share
 NET_CASH:   cash       = entry,          face share = entry + interest share
 ```
-Worked example (25L @ 17%, FACE_SHARE): Ayyappan 20L share → ₹16,60,000 cash, ₹3,40,000 interest; Saravanan 5L share → ₹4,15,000 cash, ₹85,000 interest.
+Worked example (25L @ 17%, FACE_SHARE): owner 20L share → ₹16,60,000 cash, ₹3,40,000 interest; partner 5L share → ₹4,15,000 cash, ₹85,000 interest.
 
-Ayyappan's entry is always `expected − sum(partner entries)` and must be > 0.
+The owner's entry is always `expected − sum(partner entries)` and must be > 0.
 
 ### Add Loan form behaviour (`public/app.js`)
 - **Partners enter** switch (`#basis`): Share of loan amount / Cash given. Flipping it rescales typed amounts with `convertShare()` (half-up).
-- New partner rows auto-fill an **equal split** with Ayyappan (1 partner = half, 2 partners = thirds) and keep recalculating as loan amount/rate change, until the user types in that box (`data-auto` flag).
-- Each row and Ayyappan's remainder show "Loan ₹X · Cash ₹Y · Interest ₹Z". This is a display estimate; the server's `allocate()` result can differ by a paisa.
+- New partner rows auto-fill an **equal split** with the owner (1 partner = half, 2 partners = thirds) and keep recalculating as loan amount/rate change, until the user types in that box (`data-auto` flag).
+- Each row and the owner's remainder (shown as "You") show "Loan ₹X · Cash ₹Y · Interest ₹Z". This is a display estimate; the server's `allocate()` result can differ by a paisa.
 
 ### Editing contributors
 Edit Loan opens in the loan's stored basis with `entered_paise` values; its switch rescales using the saved face/net. The server only switches basis when new partner amounts are sent (`updateAccount`): otherwise old entries are reused with their stored basis. Contributors cannot be edited after a distribution, and financial terms are locked once payments or cheque results exist. The form sends every field back, so `updateAccount` decides what changed by comparing values (`loanTermChanges` in `src/domain/loan-edit.ts`), never by what was sent; "paid" means a receipt that has not been reversed (`hasActivePayments`). Edit Loan disables the locked fields instead of letting the save fail.
@@ -148,20 +146,20 @@ Edit Loan opens in the loan's stored basis with `entered_paise` values; its swit
 **Collections forecast** (`/api/dashboard/collections-forecast`): always exactly 10 days (today + 9) of pending cheque amounts on active self-managed loans, net of partial payments; `/collections-forecast/:date` gives the per-loan detail.
 
 ### Personal (`#/personal`, `/api/dashboard/personal`)
-**Ayyappan's own share across all three types**, from `contributions` filtered to the owner party — partner money never inflates his totals. Also cash activity, add-fund, opening cash, personal statement PDF. The **My Investments** table shows the first 10 loans with a *Show all N loans* button; search looks through every loan.
+**The owner's own share across all three types**, from `contributions` filtered to the owner party — partner money never inflates their totals. Also cash activity, add-fund, opening cash, personal statement PDF. The **My Investments** table shows the first 10 loans with a *Show all N loans* button; search looks through every loan.
 
-**Outstanding Amount** (KPI card, replaced "Invested This Period"; click opens the panel): Ayyappan's share of what borrowers still owe, Active + Defaulted loans. Per loan (`ownShareOf` in `src/domain/outstanding.ts`): due = face − Cancelled Through installments; due and money received are each split by contribution `face_paise` with `allocate()`, so **my share = received + owed** to the paisa (Solo / Ganesh = 100%, Joint / True Finance = his part only). Sections Solo · Joint · Through · Ganesh · Through · True Finance (by manager ID). Two views (`view=detailed|short`, Detailed default): **Detailed** lists each section's parties (party name · outstanding; a borrower's loans added together, grouped by company when the borrower belongs to one; `section.parties`) with a subtotal, then Overall; **Short** gives only each type's total and the grand total. Filters: loan-type chips (at least one on) and All loans / loans started between two months (`agreement_date`). The **Through · True Finance** section shows three columns, Total · Your share · Ganesh's share (`loanOwed` on parties and sections; Ganesh's = total − yours), on the page and PDF; its Overall line adds only your share, with the three figures in a note under it. Through loans with no receipts are flagged "No collections recorded". `GET /api/dashboard/personal/outstanding[.pdf]?only=solo,joint,ganesh,trueFinance&from=YYYY-MM&to=YYYY-MM` (`src/outstanding.ts`, PDF `src/outstanding-pdf.ts`).
+**Outstanding Amount** (KPI card, replaced "Invested This Period"; click opens the panel): the owner's share of what borrowers still owe, Active + Defaulted loans. Per loan (`ownShareOf` in `src/domain/outstanding.ts`): due = face − Cancelled Through installments; due and money received are each split by contribution `face_paise` with `allocate()`, so **my share = received + owed** to the paisa (Solo / own-stake Through = 100%, Joint / pool = the owner's part only). Sections Solo · Joint · then one "Through · <partner>" per Through partner (by name, keyed by their party id; `section.through`). Two views (`view=detailed|short`, Detailed default): **Detailed** lists each section's parties (party name · outstanding; a borrower's loans added together, grouped by company when the borrower belongs to one; `section.parties`) with a subtotal, then Overall; **Short** gives only each type's total and the grand total. Filters: loan-type chips (at least one on) and All loans / loans started between two months (`agreement_date`). Every Through section shows three columns, Total · Your share · Partners' share (`loanOwed` on parties and sections; partners' = total − yours), on the page and PDF; its Overall line adds only your share, with the three figures in a note under it. Through loans with no receipts are flagged "No collections recorded". `GET /api/dashboard/personal/outstanding[.pdf]?only=solo,joint,<partnerId>,…&from=YYYY-MM&to=YYYY-MM` (unknown keys ignored, none = all` (`src/outstanding.ts`, PDF `src/outstanding-pdf.ts`).
 
 ---
 
 ## Cash Tracking
 
-Two views: **managed cash** (held/controlled by Ayyappan, including partners' money) and **owned cash** per party.
+Two views: **managed cash** (held/controlled by the owner, including partners' money) and **owned cash** per party.
 Each `cash_movement` has managed in/out; `cash_allocations` hold per-party owned and managed deltas.
 Kinds: `OPENING`, `ADD_FUND`, `LOAN_OUT`, `PARTNER_CASH`, `COLLECTION`, `RECEIPT_REVERSAL`, `PARTNER_PAYOUT`, `CORRECTION`.
 
 Starts at a one-time `cash_cutover`; loans dated before it are ignored. Loan create/edit → `postLoanCash` (edit reverses the old one first); receipt → `postReceiptCash`; deletes → `reverseCashSource`.
-Add Loan / Edit Loan keep these questions in the form but **hidden** (`.cash-choice.hide`), so their defaults are always sent: where Ayyappan paid from (`MANAGED` cash for lending, default / `OUTSIDE` personal cash) and how each partner paid: `NEW_HELD` (gave cash to Ayyappan, default), `ALREADY_HELD` (Ayyappan already held it), `DIRECT` (paid borrower/manager directly, bypasses managed cash). Edit keeps a loan's stored choices.
+Add Loan / Edit Loan keep these questions in the form but **hidden** (`.cash-choice.hide`), so their defaults are always sent: where the owner paid from (`MANAGED` cash for lending, default / `OUTSIDE` personal cash) and how each partner paid: `NEW_HELD` (gave cash to the owner, default), `ALREADY_HELD` (the owner already held it), `DIRECT` (paid borrower/manager directly, bypasses managed cash). Edit keeps a loan's stored choices.
 
 ---
 
@@ -169,8 +167,8 @@ Add Loan / Edit Loan keep these questions in the form but **hidden** (`.cash-cho
 
 Saving a self-managed loan's schedule auto-creates one `PENDING` cheque per installment (the borrower's post-dated cheque, not proof of deposit).
 - **Cheque Schedule** (`#/cheques/today`): read-only deposit worklist, date-range picker, PDF. The PDF lists **every** cheque in the dates by default (`chequeList('schedule')`: any result, Active + Completed loans, no status column); the **Skip marked cheques** checkbox adds `pending=1` for the unmarked-only worklist (the PDF then carries a small "Cheques marked are skipped" note). Layout: title `CHEQUE SCHEDULE NOV29-DEC5`, "Total no of cheques", and the S.No / Party Name / Amount headings on page 1 only; one light-blue bar per date with its count and total; rows show a running S.No, the party name with "3|10" (installment of count), and the amount without "INR"; TOTAL at the end. A **LATE** cheque in the dates stays on its own date, muted, with "Late -> 5 DEC" or "Late - no date yet", no S.No, and is left out of the day count/total, "Total no of cheques" and TOTAL (`countedCheques`); its new date shows normally on that day. The page (`view=today`) does the same ("Late → 5 DEC", row `today-late-row`); with Skip marked the PDF drops Late rows entirely.
-  - **My collections** tab (`#/cheques/today?tab=collections`, `src/expected-collections.ts`): everything due in a date range (default today + 6), grouped by date. Each day lists Solo / Joint cheques, then Through Ganesh, then Through True Finance installments (split by manager ID), each with a subtotal, then the day's total. An Overall block at the end gives section totals and the grand total. No phone column; rows read "AB Traders 3|5" (installment 3 of 5, muted). Through rows show the remaining amount and skip Cancelled or fully paid installments. Solo / Joint rows show the full cheque amount, except a part-paid installment (cheque `SET_ASIDE`) whose due date is in range: it shows the remaining amount with "₹X paid". After the Overall block, **Yet to collect** lists part-paid installments due *before* the range that are still short (any type, remaining amount); it is never added to the totals (`yetToCollect` in the report, page and PDF). PDF: `/api/cheques/expected.pdf`. A **Show** filter at the top (Solo / Joint · Ganesh · True Finance, all on by default, at least one stays on) narrows both the page and the PDF via `only=self,ganesh,trueFinance` (`src/domain/collections-filter.ts`); omitted or unrecognised means all.
-  - **Pending** tab (`#/cheques/today?tab=pending[&manager=ganesh]`, `src/through-pending.ts`, grouping in `src/domain/through-pending.ts`): Through installments past due and unpaid (due before today, remaining > 0, not Cancelled; loans Active / Defaulted / Stopped paying), one manager at a time (True Finance default, or Ganesh), grouped by party (company if the borrower belongs to one). Each party gets a table with its total; S.No is the installment's own number in its loan and the date carries "3|10" (PDF); the page shows S.No · Due date · Day · Amount (remaining, "₹X paid" on part-paid rows) in orange like the Pending pill. PDF: `/api/cheques/pending-through.pdf?manager=` (`pendingInstallmentsPdf` in `src/schedule-pdf.ts`), styled like the loan page Installment Details table (S.No · Date · Installment Amount · Remaining on Installment · Status with an amber Pending / Part paid badge), not the yellow boxed repayment-schedule table.
+  - **My collections** tab (`#/cheques/today?tab=collections`, `src/expected-collections.ts`): everything due in a date range (default today + 6), grouped by date. Each day lists Solo / Joint cheques, then one section per Through partner (by name, keyed by party id), each with a subtotal, then the day's total. An Overall block at the end gives section totals and the grand total. No phone column; rows read "AB Traders 3|5" (installment 3 of 5, muted). Through rows show the remaining amount and skip Cancelled or fully paid installments. Solo / Joint rows show the full cheque amount, except a part-paid installment (cheque `SET_ASIDE`) whose due date is in range: it shows the remaining amount with "₹X paid". After the Overall block, **Yet to collect** lists part-paid installments due *before* the range that are still short (any type, remaining amount); it is never added to the totals (`yetToCollect` in the report, page and PDF). PDF: `/api/cheques/expected.pdf`. A **Show** filter at the top (Solo / Joint plus one button per Through partner, all on by default, at least one stays on) narrows both the page and the PDF via `only=self,<partnerId>,…` (`src/domain/collections-filter.ts`); omitted or unrecognised means all.
+  - **Pending** tab (`#/cheques/today?tab=pending[&partner=<id>]`, `src/through-pending.ts`, grouping in `src/domain/through-pending.ts`): Through installments past due and unpaid (due before today, remaining > 0, not Cancelled; loans Active / Defaulted / Stopped paying), one Through partner at a time (picker; missing or unknown = the first by name), grouped by party (company if the borrower belongs to one). Each party gets a table with its total; S.No is the installment's own number in its loan and the date carries "3|10" (PDF); the page shows S.No · Due date · Day · Amount (remaining, "₹X paid" on part-paid rows) in orange like the Pending pill. PDF: `/api/cheques/pending-through.pdf?partner=` (`pendingInstallmentsPdf` in `src/schedule-pdf.ts`), styled like the loan page Installment Details table (S.No · Date · Installment Amount · Remaining on Installment · Status with an amber Pending / Part paid badge), not the yellow boxed repayment-schedule table.
 - **Yesterday's Cheques** (`#/cheques/yesterday`, also older / follow-up lists): **Passed** → confirmed receipt, balance reduced. **Late** → opens an inline, optional *New date*; balance stays open.
 - **Late replaced Bounced** (migration `20261216_cheque_late` turned every BOUNCED cheque into LATE). There are no reminders, no bell and no notifications any more; what matters is that the cheque did not come in on its date, when it is coming instead, and a record of that against the borrower.
 - **Marking Late** (`markChequeLate(id, actor, newDate?)`, `POST /api/cheques/:id/late` `{newDate?}`, `cheques` + `confirm_cheque_result`): the current, PENDING cheque of an unpaid installment on an Active loan; a cheque **not due yet can be marked too**. One transaction: cheque → `LATE`, `late_marked_on` = today; with `newDate` (must be after the cheque's own date, `checkLateDate`) a follow-up PENDING cheque for the amount still open is inserted (`replaces_cheque_id`), exactly like a New date. Audit `cheque.late_marked` ("old -> new" or "no date yet"). `POST /api/cheques/:id/result` now accepts only PASSED.
@@ -203,7 +201,7 @@ Saving a self-managed loan's schedule auto-creates one `PENDING` cheque per inst
 - `/` serves the public home page (what Vouch does, **Start** / **Open my account** → `/app`). `/app` (and `/app/`) serves the app; asset paths stay absolute. Login is unchanged.
 - `/api/me` adds `businessConfigured`, `businessName`, `loanTypes` (`src/business-settings.ts`, cached with the query cache). While `businessConfigured===false`, `route()` shows the **setup screen** (`setupPage`) instead of any page: Owner/Admin fill Business name (1–80 chars) and tick loan types (Solo / Joint / Through, all ticked by default, the last one cannot be unticked); **Next** saves and opens the Business dashboard. An Employee sees "Your business is not set up yet. Ask the owner." Only an explicit `false` shows setup, so a missing field (old server, UI test fakes) never does.
 - **Business settings** (`#/settings`, Management nav, Owner/Admin only): the same form (`settingsFormHtml` / `wireSettingsForm`). `PUT /api/settings` validates with `parseBusinessSettings` (`src/domain/business-settings.ts`), upserts row 1 in a transaction, audits `business_settings.updated` (fixed entity id `BUSINESS_SETTINGS_ENTITY_ID`).
-- The sidebar brand shows `businessName` (falls back to Priyam Finance). A switched-off type is only hidden in Add Loan (`applyLoanTypeSettings`, moves the selection to the first type still on); the server still accepts every type, and existing loans of that type keep working and stay in every list and report. Edit Loan never changes a loan's type.
+- The sidebar brand shows `businessName` (falls back to Vouch). A switched-off type is only hidden in Add Loan (`applyLoanTypeSettings`, moves the selection to the first type still on); the server still accepts every type, and existing loans of that type keep working and stay in every list and report. Edit Loan never changes a loan's type.
 
 ---
 
@@ -224,7 +222,7 @@ Uploaded per loan (`/api/accounts/:id/documents`, multipart via busboy, size lim
   - Actions: `delete_account, delete_party, reverse_receipt, confirm_cheque_result, record_distribution, delete_document, edit_finalized_records`
   - Frontend buttons use `canDo(page, action)` in `public/app.js` with the same page + action as the route they call, so nobody sees a button that would be refused.
 - **Employees page** (`#/employees`, `/api/admin/employees`): Owner manages everyone except themselves; Admins manage Employees only; an Employee with the `employees` page can manage other Employees but can only grant permissions they have and never Employee Management itself.
-- **Owner vs actor**: `getOwnerPartyId()` = whose money (Ayyappan). `actor` = who is clicking. Never mix them.
+- **Owner vs actor**: `getOwnerPartyId()` = whose money (the owner). `actor` = who is clicking. Never mix them.
 
 Security: HttpOnly SameSite=Strict session cookie (7 days, SHA-256 in DB, 2-minute in-memory cache); `x-csrf-token` + `idempotency-key` on every write; Origin check on non-GET; 5 failed logins → 15-minute IP lockout; CSP on all responses; binds to `127.0.0.1` unless `FINFAM_ALLOW_PUBLIC_HOST`.
 
@@ -240,7 +238,7 @@ All writes need `x-csrf-token` and an `idempotency-key` UUID. Permission per rou
 | GET · PUT | `/api/settings` | Business settings: any signed-in user · Owner/Admin only (`owner_admin` in permissions.ts) `{businessName, loanTypes:{solo,joint,through}}` |
 | POST | `/api/setup` · `/api/login` · `/api/auth/google` · `/api/logout` | Setup and sign-in/out |
 | GET/POST · PATCH | `/api/admin/employees` · `/api/admin/employees/:id` | Team list/invite · role, permissions, revoke/restore |
-| GET | `/api/external-managers` | Ganesh / True Finance |
+| GET | `/api/through-partners` | Partners at least one Through loan goes through (by name) |
 | GET/POST · GET/PATCH/DELETE | `/api/parties` · `/api/parties/:id` | Directory (with contacts) |
 | GET | `/api/parties/:id/profile` | Borrower profile (loans, outstanding, Late cheque count and history) |
 | GET | `/api/parties/:id/loans` | Loan rows, late installments and Late cheques history for the borrower/partner page |
@@ -253,7 +251,7 @@ All writes need `x-csrf-token` and an `idempotency-key` UUID. Permission per rou
 | POST | `/api/installments/:id/undo-passed` | Undo a Through Passed (reverses its payment; `edit_finalized_records`) |
 | GET · GET | `/api/cheques?view=` · `/api/cheques/today.pdf` | Worklists · deposit PDF |
 | GET · GET | `/api/cheques/expected?date=&to=&only=` · `/api/cheques/expected.pdf` | My collections (own cheques + Through installments) · PDF |
-| GET | `/api/cheques/pending-through[.pdf]?manager=trueFinance\|ganesh` | Pending tab: past-due unpaid Through installments by party · PDF |
+| GET | `/api/cheques/pending-through[.pdf]?partner=<id>` | Pending tab: past-due unpaid Through installments by party · PDF |
 | POST | `/api/installments/:id/part-payments` | Save an installment's part payments (whole list) |
 | POST | `/api/cheques/:id/result` · `/api/cheques/:id/reset` | Passed (`receivedDate` optional) · undo a Passed / Late (`edit_finalized_records`) |
 | POST | `/api/cheques/:id/late` | Mark Late, `{newDate?}` moves it to a new cheque on that date |
@@ -284,11 +282,11 @@ npm run db:deploy           # apply migrations
 npm run db:generate         # after schema change
 ```
 
-**Env** (`.env`): `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `FINFAM_DOCUMENTS_BUCKET`, `FINFAM_MAX_DOCUMENT_MB`, `FINFAM_SETUP_TOKEN`, `OWNER_EMAIL`, `FINFAM_GANESH_MANAGER_ID`, `FINFAM_TRUE_FINANCE_MANAGER_ID`, `FINFAM_BACKUP_*`, `HOST`, `PORT`, `FINFAM_ALLOW_PUBLIC_HOST`.
+**Env** (`.env`): `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `FINFAM_DOCUMENTS_BUCKET`, `FINFAM_MAX_DOCUMENT_MB`, `FINFAM_SETUP_TOKEN`, `OWNER_EMAIL`, `FINFAM_BACKUP_*`, `HOST`, `PORT`, `FINFAM_ALLOW_PUBLIC_HOST`.
 
 **UI tests** run `public/app.js` in a `node:vm` context with a fake DOM and fake `fetch`. The fake `/api/me` must include `role` (e.g. `'OWNER'`), or pages are hidden by permissions. The fake `/api/dashboard/collections-forecast` must return exactly 10 `days`. The fake DOM has no `dataset` on forms, so keep per-form state in closures.
 
-**Test database**: `TEST_DATABASE_URL` is a separate Supabase project. `npm run test:postgres` seeds a baseline there (`scripts/seed-test-database.ts`: owner login + party sharing one id, Ganesh / True Finance manager parties, cash cutover; refuses any other database), then runs every file in `test:postgres:current`. DB tests that stage their own owner first clear `is_owner` inside their rolled-back transaction; the two that commit rows (they go through HTTP) only stage it when `FINFAM_ISOLATED_DB_TEST=1` and skip otherwise. On a fresh database the four `20261105_*` migrations sort out of dependency order: apply init → daily_installments → cheque_workflow → directory with `prisma db execute --file` + `prisma migrate resolve --applied`, then `migrate deploy` the rest.
+**Test database**: `TEST_DATABASE_URL` is a separate Supabase project. `npm run test:postgres` seeds a baseline there (`scripts/seed-test-database.ts`: owner login + party sharing one id, cash cutover (tests add their own Through partners); refuses any other database), then runs every file in `test:postgres:current`. DB tests that stage their own owner first clear `is_owner` inside their rolled-back transaction; the two that commit rows (they go through HTTP) only stage it when `FINFAM_ISOLATED_DB_TEST=1` and skip otherwise. On a fresh database the four `20261105_*` migrations sort out of dependency order: apply init → daily_installments → cheque_workflow → directory with `prisma db execute --file` + `prisma migrate resolve --applied`, then `migrate deploy` the rest.
 
 **Sample data**: the current database holds 6 sample loans and a sample opening balance for design testing — **not real**. `node scripts/seed-design-cash.ts --replace-test-records` replaces them (keeps the login).
 
@@ -303,8 +301,8 @@ npm run db:generate         # after schema change
 5. **Audit every write**: `audit(actor, entity, id, action)`.
 6. **Every new route goes in `src/auth/permissions.ts`**, or it is denied.
 7. **Owner ≠ actor**: use `getOwnerPartyId()` for whose money, `actor` for who acted.
-8. **Through managers**: Ganesh = `OWN_STAKE_EXTERNALLY_MANAGED`, True Finance = `MANAGED_POOL`, both `EXTERNAL`; arrangement derived via `externalManagerRule()`.
-9. **Dashboard scope**: Business = SOLO + JOINT. Personal = Ayyappan's share across all types.
+8. **Through partners**: any partner; arrangement derived via `throughArrangement()` (no money partners = `OWN_STAKE_EXTERNALLY_MANAGED`, else `MANAGED_POOL`); the partner it goes through is never a money partner on that loan. Never key behaviour on a party's name.
+9. **Dashboard scope**: Business = SOLO + JOINT. Personal = the owner's share across all types.
 10. **Contributions reconcile exactly** to `face` (FACE_SHARE) or `net` (NET_CASH) using `allocate()`.
 11. **Installments sum exactly to `face_paise`.**
 12. **Cheques are auto-created** for self-managed loans only; never create/delete them outside that flow. Through loans have no cheques.
@@ -330,7 +328,6 @@ npm run db:generate         # after schema change
 | `src/owner-party.ts` | `getOwnerPartyId()` |
 | `src/migrate-owner.ts` | `migrateOwnerAccount(email)` |
 | `src/business-analytics.ts`, `src/personal-analytics.ts` | Dashboard analytics |
-| `src/external-managers.ts` | Ganesh / True Finance rules |
 | `src/document-storage.ts` | Supabase Storage client |
 | `src/pdf.ts`, `src/cheque-pdf.ts`, `src/schedule-pdf.ts` | PDFs |
 | `src/prisma-db.ts` | DB helpers |
