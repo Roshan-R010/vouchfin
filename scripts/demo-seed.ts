@@ -8,7 +8,7 @@ if(one(db,'SELECT id FROM users LIMIT 1'))throw Error('Database already contains
 const owner=uuid(),salt=randomBytes(16).toString('hex'),passwordHash=`${salt}:${scryptSync(password,salt,64).toString('hex')}`;
 const person=(name:string,kind:'PERSON'|'ORGANIZATION',roles:string)=>{const id=uuid();run(db,'INSERT INTO parties VALUES (?,?,?,?,?,?,?)',id,name,kind,roles,'','Fictional demo record',now());return id;};
 transaction(db,()=>{
-  run(db,'INSERT INTO parties VALUES (?,?,?,?,?,?,?)',owner,'Ayyappan','PERSON','OWNER,INVESTOR','','Fictional demo owner',now());
+  run(db,'INSERT INTO parties VALUES (?,?,?,?,?,?,?)',owner,'Owner','PERSON','OWNER,INVESTOR','','Fictional demo owner',now());
   run(db,'INSERT INTO users VALUES (?,?,?,?)',owner,'demo',passwordHash,now());
   const soloBorrower=person('Cedar Textiles','ORGANIZATION','BORROWER');
   const jointBorrower=person('Harbor Traders','ORGANIZATION','BORROWER');

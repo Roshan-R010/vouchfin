@@ -6,7 +6,7 @@ async function main() {
   if (process.argv[2] !== '--replace-samples') throw new Error('Run with --replace-samples to replace the existing finance records.');
   console.log('--- Starting Seed: 10 Loans & Directory Entities ---');
   
-  // 1. Get owner (Ayyappan)
+  // 1. Get owner (the owner)
   const owner = await one(db, "SELECT id, name FROM parties WHERE roles ILIKE '%OWNER%' LIMIT 1");
   if (!owner) {
     throw new Error('Owner party not found! Run setup first.');
@@ -135,13 +135,13 @@ async function main() {
 
   // 4. Create Partners (Investors and External Managers)
   console.log('Creating Partners...');
-  const partnerGanesh = await addParty({
-    name: 'Ganesh',
+  const partnerAgentOne = await addParty({
+    name: 'Agent One',
     kind: 'PERSON',
     roles: 'INVESTOR,MANAGER',
     phone: '9843100010',
     address: 'Race Course, Coimbatore',
-    contactName: 'Ganesh M',
+    contactName: 'A. One',
     notes: 'Co-investor in commercial textile & retail loans'
   });
 
@@ -156,7 +156,7 @@ async function main() {
   });
 
   const partnerTrueFinance = await addParty({
-    name: 'True Finance',
+    name: 'Agent Two Finance',
     kind: 'ORGANIZATION',
     roles: 'MANAGER',
     phone: '9843300030',
@@ -300,7 +300,7 @@ async function main() {
   await markFunded(l5.id, '2026-11-04');
   console.log('Created Loan 5:', l5.reference, '- T. Annamalai (Individual, ₹2L, today: ₹50k)');
 
-  // Loan 6: Joint - Meenakshi Silks (₹20L) with Ganesh (₹10L)
+  // Loan 6: Joint - Meenakshi Silks (₹20L) with Agent One (₹10L)
   const l6 = await createAccount({
     type: 'JOINT_SELF_MANAGED',
     arrangement: 'NONE',
@@ -310,7 +310,7 @@ async function main() {
     agreementDate: '2026-11-01',
     basis: 'FACE_SHARE',
     notes: 'Festive season wedding silk inventory purchase',
-    partners: [{ partyId: partnerGanesh, amount: '1000000' }],
+    partners: [{ partyId: partnerAgentOne, amount: '1000000' }],
     schedule: {
       mode: 'COUNT',
       count: 10,
@@ -320,7 +320,7 @@ async function main() {
     }
   }, ownerId);
   await markFunded(l6.id, '2026-11-01');
-  console.log('Created Loan 6:', l6.reference, '- Meenakshi Silks (Joint w/ Ganesh, ₹20L, today: ₹2L, yesterday: ₹2L)');
+  console.log('Created Loan 6:', l6.reference, '- Meenakshi Silks (Joint w/ Agent One, ₹20L, today: ₹2L, yesterday: ₹2L)');
 
   // Loan 7: Joint - Saravana Traders (₹12L) with Subbu (₹6L)
   const l7 = await createAccount({
@@ -343,7 +343,7 @@ async function main() {
   await markFunded(l7.id, '2026-11-03');
   console.log('Created Loan 7:', l7.reference, '- Saravana Traders (Joint w/ Subbu, ₹12L, today: ₹2L)');
 
-  // Loan 8: Joint - Star Tech Solutions (₹25L) with Ganesh (₹10L) & Subbu (₹5L)
+  // Loan 8: Joint - Star Tech Solutions (₹25L) with Agent One (₹10L) & Subbu (₹5L)
   const l8 = await createAccount({
     type: 'JOINT_SELF_MANAGED',
     arrangement: 'NONE',
@@ -354,7 +354,7 @@ async function main() {
     basis: 'FACE_SHARE',
     notes: 'IT infrastructure procurement for corporate client',
     partners: [
-      { partyId: partnerGanesh, amount: '1000000' },
+      { partyId: partnerAgentOne, amount: '1000000' },
       { partyId: partnerSubbu, amount: '500000' }
     ],
     schedule: {
@@ -365,25 +365,25 @@ async function main() {
     }
   }, ownerId);
   await markFunded(l8.id, '2026-11-03');
-  console.log('Created Loan 8:', l8.reference, '- Star Tech Solutions (Joint w/ Ganesh & Subbu, ₹25L, today: ₹2.5L)');
+  console.log('Created Loan 8:', l8.reference, '- Star Tech Solutions (Joint w/ Agent One & Subbu, ₹25L, today: ₹2.5L)');
 
-  // Loan 9: Ayyappan's personal stake, managed by Ganesh for SK Traders.
+  // Loan 9: the owner's personal stake, managed by Agent One for SK Traders.
   const l9 = await createAccount({
     type: 'EXTERNAL',
     arrangement: 'OWN_STAKE_EXTERNALLY_MANAGED',
     borrowerId: orgSkTraders,
-    managerId: partnerGanesh,
+    managerId: partnerAgentOne,
     face: '800000',
     rate: '12',
     agreementDate: '2026-10-15',
     basis: 'FACE_SHARE',
-    notes: 'Sample personal investment managed by Ganesh',
+    notes: 'Sample personal investment managed by Agent One',
     partners: []
   }, ownerId);
   await markFunded(l9.id, '2026-10-15');
-  console.log('Created Loan 9:', l9.reference, '- SK Traders (managed by Ganesh)');
+  console.log('Created Loan 9:', l9.reference, '- SK Traders (managed by Agent One)');
 
-  // Loan 10: External - Own Stake Externally Managed (₹30L) managed by True Finance
+  // Loan 10: External - Own Stake Externally Managed (₹30L) managed by Agent Two Finance
   const l10 = await createAccount({
     type: 'EXTERNAL',
     arrangement: 'OWN_STAKE_EXTERNALLY_MANAGED',
@@ -393,11 +393,11 @@ async function main() {
     rate: '14',
     agreementDate: '2026-10-20',
     basis: 'FACE_SHARE',
-    notes: 'Sample personal investment managed by True Finance',
+    notes: 'Sample personal investment managed by Agent Two Finance',
     partners: []
   }, ownerId);
   await markFunded(l10.id, '2026-10-20');
-  console.log('Created Loan 10:', l10.reference, '- North Star Exports (managed by True Finance)');
+  console.log('Created Loan 10:', l10.reference, '- North Star Exports (managed by Agent Two Finance)');
 
   console.log('--- Seeding Completed Successfully! ---');
   }, 120000);
