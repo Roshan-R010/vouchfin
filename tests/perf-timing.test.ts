@@ -81,7 +81,7 @@ test('performance optimization: page transitions and API caching operate under 3
       const rows = view === 'today' || view === 'yesterday' ? [cheque] : [];
       data = { view, date: view === 'yesterday' ? '2026-11-04' : today, today, yesterday: '2026-11-04', weekEnd: '2026-11-12', rows, count: rows.length, amount: rows.reduce((n, r) => n + r.amount_paise, 0) };
     } else if (path === '/api/accounts') data = [];
-    else if (path === '/api/external-managers') data = [];
+    else if (path === '/api/through-partners') data = [];
     else if (path === '/api/parties') data = [];
     else throw Error('Unexpected request ' + path);
     return { ok: true, json: async () => data };

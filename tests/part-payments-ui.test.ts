@@ -89,7 +89,7 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
       if (path === '/api/me') data = { username: 'ayyappan', role: 'OWNER', ownerPartyId: 'owner-id', csrf: 'csrf-123' };
       else if (path === '/api/accounts') data = [account];
       else if (path === '/api/parties') data = parties;
-      else if (path === '/api/external-managers') data = [];
+      else if (path === '/api/through-partners') data = [];
       else if (path === '/api/accounts/loan-1') data = { account, installments, contributions: [], receipts: [], distributions: [], collected_paise: 0 };
       else if (/^\/api\/accounts\/[\w-]+\/documents$/.test(path)) data = [];
       else if (/^\/api\/dashboard\//.test(path)) data = {};

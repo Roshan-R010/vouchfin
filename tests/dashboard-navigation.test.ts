@@ -251,7 +251,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
       data = { view, date, endDate: params.get('to') || date, today, yesterday: '2026-11-04', weekEnd: '2026-11-12', rows, count: rows.length, amount: rows.reduce((n, r) => n + r.amount_paise, 0) };
     } else if (path === '/api/accounts') data = [];
     else if (path === '/api/parties') data = [];
-    else if (path === '/api/external-managers') data = [];
+    else if (path === '/api/through-partners') data = [];
     else throw Error('Unexpected request ' + path);
     return { ok: true, json: async () => data };
   };
