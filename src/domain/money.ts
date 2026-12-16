@@ -16,7 +16,7 @@ export function calculateLoan(face: bigint, rateNumerator: bigint, rateDenominat
   return { face, interest, netCash: face - interest, expectedGrossProfit: interest };
 }
 
-/** Mediator amount = face x commission %. It is paid out of the cash Ayyappan lays out (face - interest),
+/** Mediator amount = face x commission %. It is paid out of the cash the lender lays out (face - interest),
  * so the loan itself is unchanged: profit stays the full interest and nothing is subtracted twice.
  * Amount given to the borrower = loan.netCash - commission. */
 export function applyMediatorCommission(loan: ReturnType<typeof calculateLoan>, commissionNumerator: bigint, commissionDenominator: bigint, rounding: Rounding) {

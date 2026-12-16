@@ -43,12 +43,12 @@ const event = (extra: Record<string, unknown>) => ({
   amountPaise: 5000000, isMoney: true, isLoanAdded: false, undone: false, deleted: false, receivedOn: null, note: '', by: 'ayyappan', ...extra,
 });
 
-test('navbar shows Priyam Finance and an Activity link', async () => {
+test('navbar shows the product name (Vouch until the business is named) and an Activity link', async () => {
   const page = boot('#/audit', { '/audit': { month: '2026-11', events: [] } });
   await page.init();
   await settle();
-  assert.ok(page.app.innerHTML.includes('<strong>Priyam Finance</strong>'));
-  assert.ok(page.app.innerHTML.includes('<div class="brand-mark">PF</div>'));
+  assert.ok(page.app.innerHTML.includes('<strong>Vouch</strong>'));
+  for (const gone of ['Priyam', 'Ayyappan']) assert.ok(!page.app.innerHTML.includes(gone), `no ${gone}`);
   assert.ok(page.app.innerHTML.includes('href="#/audit" title="Activity"'));
 });
 

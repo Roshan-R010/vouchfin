@@ -9,7 +9,7 @@ test('loan type multi-select categories and status filter with completed and def
   const accounts = [
     {
       id: 'loan-1',
-      reference: 'LN-AYYAPPAN',
+      reference: 'LN-SOLO',
       type: 'SOLO_SELF_MANAGED',
       arrangement: 'NONE',
       borrower_name: 'Solo Borrower',
@@ -167,8 +167,9 @@ test('loan type multi-select categories and status filter with completed and def
   runInNewContext(source, context);
   await new Promise(resolve => setImmediate(resolve));
 
-  // 1. Verify All Loans markup contains the new categories: Ayyappan, Ayyappan and others, External
-  assert.ok(document.querySelector('.loan-type-cb[value="SOLO_SELF_MANAGED"]').closest('label').querySelector('span').textContent==='Ayyappan Solo', 'Contains Ayyappan Solo');
+  // 1. Verify All Loans markup contains the loan types by their plain names
+  assert.ok(document.querySelector('.loan-type-cb[value="SOLO_SELF_MANAGED"]').closest('label').querySelector('span').textContent==='Solo', 'Contains Solo');
+  assert.ok(!app.innerHTML.includes('Ayyappan'), 'no owner name on All Loans');
   assert.ok(document.querySelector('.loan-type-cb[value="JOINT_SELF_MANAGED"]').closest('label').querySelector('span').textContent==='Joint', 'Contains Joint');
   assert.ok(document.querySelector('.loan-type-cb[value="EXTERNAL"]').closest('label').querySelector('span').textContent==='Through', 'Contains Through');
   assert.ok(document.querySelector('.list-controls').children[0].innerHTML.includes('id="loanThrough"'), 'Contains Through filter');
@@ -198,7 +199,7 @@ test('loan type multi-select categories and status filter with completed and def
 
   // 4. Verify table rows display the updated loan type labels and status badges
   const loanRows = document.querySelector('#loanRows').innerHTML;
-  assert.ok(loanRows.includes('LN-AYYAPPAN'));
+  assert.ok(loanRows.includes('LN-SOLO'));
   assert.ok(loanRows.includes('LN-JOINT'));
   assert.ok(loanRows.includes('LN-EXTERNAL'));
   assert.ok(loanRows.includes('Not tracked'));

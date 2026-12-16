@@ -165,7 +165,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(!isLocal&&(!setupToken||req.headers['x-setup-token']!==setupToken))fail('Initial setup is local-only.',403);
     const data=await readBody(req),username=str(data.username,'a username',80),password=str(data.password,'a password',200);
     if(password.length<12)fail('Use at least 12 characters for the password.');
-    const id=uuid();await transaction(db,async()=>{await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,'Ayyappan','PERSON','OWNER,INVESTOR','','',now(),true);await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,username,passHash(password),now(),'OWNER');await audit(id,'user',id,'created');});
+    const id=uuid();await transaction(db,async()=>{await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,username,'PERSON','OWNER,INVESTOR','','',now(),true);/* the owner is named after their login until they rename themselves */await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,username,passHash(password),now(),'OWNER');await audit(id,'user',id,'created');});
     isConfigured=true;invalidateCache();
     return respond(res,201,{ok:true});
   }
@@ -461,8 +461,9 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     if(!stmt.started)fail('Cash tracking not started.');
     const inr=(paise:number)=>'INR '+(paise<0?'-':'')+new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Math.abs(paise)/100);
     const col=(s:string,w:number)=>s.slice(0,w).padEnd(w);
+    const business=(await cachedQuery('business-settings',getBusinessSettings)).businessName||'Vouch';
     return pdf(res,[
-      'Ayyappan Finance — Personal Cash Statement',
+      `${business} — Personal Cash Statement`,
       pStart&&pEnd?`Period: ${pStart} to ${pEnd}`:pStart?`From: ${pStart}`:pEnd?`To: ${pEnd}`:'All transactions',
       '',`Opening balance: ${inr(stmt.openingBalance)}`,`Total in:        ${inr(stmt.moneyIn)}`,`Total out:       ${inr(stmt.moneyOut)}`,`Closing balance: ${inr(stmt.closingBalance)}`,'',
       `${'Date'.padEnd(12)}${'Description'.padEnd(32)}${'Type'.padEnd(20)}${'In'.padStart(16)}${'Out'.padStart(16)}${'Balance'.padStart(16)}`,

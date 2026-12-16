@@ -68,7 +68,7 @@ export async function postLoanCash(accountId:string,actor:string,data:any){
   const shares=await all(db,'SELECT party_id,net_paise FROM contributions WHERE account_id=?',accountId);
   const version=Number((await one(db,"SELECT COUNT(*) AS count FROM cash_movements WHERE source_id=? AND kind='LOAN_OUT'",accountId)).count)+1;
   const selections=Array.isArray(data.partnerCustody)?data.partnerCustody:[];
-  if(data.ownerCashSource!==undefined&&!['MANAGED','OUTSIDE'].includes(data.ownerCashSource))return fail('Choose where Ayyappan paid from.');
+  if(data.ownerCashSource!==undefined&&!['MANAGED','OUTSIDE'].includes(data.ownerCashSource))return fail('Choose where you paid from.');
   const ownerManaged=data.ownerCashSource!=='OUTSIDE';
   const allocations:CashAllocation[]=[];let managedOut=0n;
   for(const share of shares){const amount=BigInt(share.net_paise);if(share.party_id===ownerPartyId){allocations.push({partyId:ownerPartyId,owned:-amount,managed:ownerManaged?-amount:0n});if(ownerManaged)managedOut+=amount;continue;}
