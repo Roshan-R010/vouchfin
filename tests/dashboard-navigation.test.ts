@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { chequeDepositPdf, expectedCollectionsPdf } from '../src/cheque-pdf.ts';
 
+// two Through partners (any partner a loan goes through); keys are their party ids
+const G = '11111111-1111-4111-8111-111111111111', T = '22222222-2222-4222-8222-222222222222';
+
 test('cheque PDF groups the selected date range by scheduled date', () => {
   const pdf = chequeDepositPdf({ date: '2026-11-05', endDate: '2026-11-11', rows: [
     { scheduled_date: '2026-11-06', borrower_name: 'Second Day', borrower_phone: '2222222222', amount_paise: 20000000 },
@@ -61,21 +64,21 @@ test('cheque schedule PDF lists a Late cheque on its old date, marked, without c
   assert.ok(pdf.includes('(1) Tj') && !pdf.includes('(2) Tj') && !pdf.includes('(3) Tj'), 'Late rows take no S.No');
 });
 
-test('expected collections PDF groups by date, then Solo/Joint, Ganesh, True Finance, with day totals', () => {
-  const ganeshRow = { due_date: '2026-12-03', borrower_name: 'Through Borrower', amount_paise: 5000000, sequence_no: 4, installment_count: 10 };
+test('expected collections PDF groups by date, then Solo/Joint, then each Through partner, with day totals', () => {
+  const agentRow = { due_date: '2026-12-03', borrower_name: 'Through Borrower', amount_paise: 5000000, sequence_no: 4, installment_count: 10 };
   const ownRow = { due_date: '2026-12-03', borrower_name: 'Own Borrower', amount_paise: 2000000, sequence_no: 3, installment_count: 5 };
   const laterRow = { due_date: '2026-12-05', borrower_name: 'Pool Borrower', amount_paise: 1000000, sequence_no: 1, installment_count: 8 };
   const pdf = expectedCollectionsPdf({ date: '2026-12-01', endDate: '2026-12-07', count: 3, amount: 8000000, sections: [
     { key: 'self', label: 'Solo / Joint', rows: [ownRow], count: 1, amount: 2000000 },
-    { key: 'ganesh', label: 'Ganesh', rows: [ganeshRow], count: 1, amount: 5000000 },
-    { key: 'trueFinance', label: 'True Finance', rows: [laterRow], count: 1, amount: 1000000 }
+    { key: G, label: 'Agent One', rows: [agentRow], count: 1, amount: 5000000 },
+    { key: T, label: 'Agent Two', rows: [laterRow], count: 1, amount: 1000000 }
   ] }).toString('ascii');
   assert.ok(pdf.startsWith('%PDF'));
   const at = (text: string) => { const i = pdf.indexOf(text); assert.ok(i >= 0, text); return i; };
   assert.ok(at('(3 DEC 26)') < at('(Solo / Joint)'));
   assert.ok(at('(Solo / Joint)') < at('(Own Borrower)'));
-  assert.ok(at('(Own Borrower)') < at('(Ganesh)'));
-  assert.ok(at('(Ganesh)') < at('(Through Borrower)'));
+  assert.ok(at('(Own Borrower)') < at('(Agent One)'));
+  assert.ok(at('(Agent One)') < at('(Through Borrower)'));
   assert.ok(at('(Through Borrower)') < at('(Total)'));
   assert.ok(at('(Total)') < at('(5 DEC 26)'));
   assert.ok(at('(5 DEC 26)') < at('(Pool Borrower)'));
@@ -207,12 +210,12 @@ test('dashboard cards navigate to cheque views and today has no result actions',
       }
     };
     else if (path.startsWith('/api/dashboard/personal/outstanding')) data = {
-      count: 2, owed: 140000000, share: 150000000, received: 10000000, only: ['solo', 'joint', 'ganesh', 'trueFinance'], range: null,
+      count: 2, owed: 140000000, share: 150000000, received: 10000000, only: ['solo', 'joint', G, T], asked: [], range: null,
       sections: [
         { key: 'solo', label: 'Solo', count: 1, owed: 90000000, share: 100000000, received: 10000000, rows: [{ id: 'acc-s', reference: 'LNNOV2-1', type: 'SOLO_SELF_MANAGED', status: 'ACTIVE', agreement_date: '2026-11-02', borrower_name: 'Own Borrower', manager_name: null, loanDue: 100000000, loanOwed: 90000000, ownShare: 100000000, ownReceived: 10000000, ownOwed: 90000000, untracked: false }], parties: [{ key: 'b-own', name: 'Own Borrower', loans: 1, owed: 90000000, defaulted: false, untracked: false }] },
         { key: 'joint', label: 'Joint', count: 0, owed: 0, share: 0, received: 0, rows: [], parties: [] },
-        { key: 'ganesh', label: 'Through · Ganesh', count: 1, owed: 50000000, share: 50000000, received: 0, rows: [{ id: 'acc-g', reference: 'LNNOV1-1', type: 'EXTERNAL', status: 'DEFAULTED', agreement_date: '2026-11-01', borrower_name: null, manager_name: 'Ganesh', loanDue: 50000000, loanOwed: 50000000, ownShare: 50000000, ownReceived: 0, ownOwed: 50000000, untracked: true }], parties: [{ key: 'b-g', name: 'Ganesh Borrower', loans: 2, owed: 50000000, defaulted: true, untracked: true }] },
-        { key: 'trueFinance', label: 'Through · True Finance', count: 0, owed: 0, share: 0, received: 0, rows: [], parties: [] },
+        { key: G, label: 'Through · Agent One', through: true, count: 1, owed: 50000000, share: 50000000, received: 0, rows: [{ id: 'acc-g', reference: 'LNNOV1-1', type: 'EXTERNAL', status: 'DEFAULTED', agreement_date: '2026-11-01', borrower_name: null, manager_name: 'Ganesh', loanDue: 50000000, loanOwed: 50000000, ownShare: 50000000, ownReceived: 0, ownOwed: 50000000, untracked: true }], parties: [{ key: 'b-g', name: 'Agent One Borrower', loans: 2, owed: 50000000, defaulted: true, untracked: true }] },
+        { key: T, label: 'Through · Agent Two', through: true, count: 0, owed: 0, share: 0, received: 0, rows: [], parties: [] },
       ],
     };
     else if (path.startsWith('/api/dashboard/personal/analytics?')) data = {
@@ -224,21 +227,22 @@ test('dashboard cards navigate to cheque views and today has no result actions',
     };
     else if (path.startsWith('/api/cheques/expected?')) {
       const params = new URL(path, 'http://localhost').searchParams;
-      const through = { account_id: 'acc-g', reference: 'LNNOV1-1', due_date: '2026-11-06', amount_paise: 5000000, sequence_no: 4, installment_count: 10, borrower_name: 'Ganesh Borrower', borrower_phone: '' };
+      const through = { account_id: 'acc-g', reference: 'LNNOV1-1', due_date: '2026-11-06', amount_paise: 5000000, sequence_no: 4, installment_count: 10, borrower_name: 'Agent One Borrower', borrower_phone: '' };
       const own = { account_id: 'acc-s', reference: 'LNNOV2-1', due_date: '2026-11-06', amount_paise: 2000000, sequence_no: 3, installment_count: 5, borrower_name: 'Own Borrower', borrower_phone: '5555555555' };
       const pool = { account_id: 'acc-t', reference: 'LNNOV3-1', due_date: '2026-11-07', amount_paise: 1000000, sequence_no: 1, installment_count: 8, borrower_name: 'Pool Borrower', borrower_phone: '' };
       data = { date: params.get('date'), endDate: params.get('to'), count: 3, amount: 8000000, sections: [
         { key: 'self', label: 'Solo / Joint', rows: [own], count: 1, amount: 2000000 },
-        { key: 'ganesh', label: 'Ganesh', rows: [through], count: 1, amount: 5000000 },
-        { key: 'trueFinance', label: 'True Finance', rows: [pool], count: 1, amount: 1000000 }
+        { key: G, label: 'Agent One', rows: [through], count: 1, amount: 5000000 },
+        { key: T, label: 'Agent Two', rows: [pool], count: 1, amount: 1000000 }
       ], yetToCollect: { rows: [{ ...own, sequence_no: 2, due_date: '2026-10-06', amount_paise: 1200000, part_paid_paise: 800000, section: 'self' }], count: 1, amount: 1200000 } };
     }
-    else if (path.startsWith('/api/cheques/pending-through?')) {
-      const manager = new URL(path, 'http://localhost').searchParams.get('manager');
+    else if (path.startsWith('/api/cheques/pending-through')) {
+      const partner = new URL(path, 'http://localhost').searchParams.get('partner') || G;
+      const partners = [{ id: G, name: 'Agent One' }, { id: T, name: 'Agent Two' }];
       const row = (due_date: string, amount_paise: number, paid_paise = 0) => ({ account_id: 'acc-t', reference: 'LNNOV3-1', due_date, amount_paise, paid_paise, sequence_no: 2, installment_count: 8 });
-      data = manager === 'ganesh'
-        ? { manager, managerName: 'Ganesh', asOf: '2026-11-05', parties: [], count: 0, amount: 0 }
-        : { manager, managerName: 'True Finance', asOf: '2026-11-05', count: 3, amount: 9000000, parties: [
+      data = partner === T
+        ? { partnerId: T, partnerName: 'Agent Two', partners, asOf: '2026-11-05', parties: [], count: 0, amount: 0 }
+        : { partnerId: G, partnerName: 'Agent One', partners, asOf: '2026-11-05', count: 3, amount: 9000000, parties: [
           { name: 'AB Traders', rows: [row('2026-10-01', 5000000), row('2026-10-15', 3000000, 2000000)], count: 2, amount: 8000000 },
           { name: 'Selvi', rows: [row('2026-11-02', 1000000)], count: 1, amount: 1000000 }
         ] };
@@ -251,7 +255,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
       data = { view, date, endDate: params.get('to') || date, today, yesterday: '2026-11-04', weekEnd: '2026-11-12', rows, count: rows.length, amount: rows.reduce((n, r) => n + r.amount_paise, 0) };
     } else if (path === '/api/accounts') data = [];
     else if (path === '/api/parties') data = [];
-    else if (path === '/api/through-partners') data = [];
+    else if (path === '/api/through-partners') data = [{ id: G, name: 'Agent One', active: true }, { id: T, name: 'Agent Two', active: true }];
     else throw Error('Unexpected request ' + path);
     return { ok: true, json: async () => data };
   };
@@ -360,7 +364,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   assert.ok(app.innerHTML.indexOf('Test Borrower</strong>') < app.innerHTML.indexOf('7 NOV 26</th>'));
   assert.ok(app.innerHTML.indexOf('7 NOV 26</th>') < app.innerHTML.indexOf('Later Borrower</strong>'));
 
-  // 7b. My collections tab: own cheques, Ganesh and True Finance sections, next 7 days by default
+  // 7b. My collections tab: own cheques, then one section per Through partner, next 7 days by default
   assert.ok(app.innerHTML.includes('href="#/cheques/today?tab=collections"'));
   context.location.hash = '#/cheques/today?tab=collections';
   await runInNewContext('route()', context);
@@ -370,15 +374,15 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   assert.ok(collectionParams.get('date') && collectionParams.get('to'), 'defaults to a 7-day range');
   assert.ok(app.innerHTML.includes('<h1>My collections</h1>'));
   const page = app.innerHTML, at = (text: string) => { const i = page.indexOf(text); assert.ok(i >= 0, text); return i; };
-  // date first, then Solo/Joint, Ganesh, True Finance, then the day's total
+  // date first, then Solo/Joint, Agent One, Agent Two, then the day's total
   assert.ok(at('<h2>6 NOV 26</h2>') < at('>Solo / Joint</th>'));
   assert.ok(at('>Solo / Joint</th>') < at('Own Borrower'));
-  assert.ok(at('Own Borrower') < at('>Ganesh</th>'));
-  assert.ok(at('>Ganesh</th>') < at('Ganesh Borrower'));
-  assert.ok(at('Ganesh Borrower') < page.indexOf('>Total</th>', at('Ganesh Borrower')));
-  assert.ok(page.indexOf('₹70,000', at('Ganesh Borrower')) > 0, 'day total for 6 Nov');
-  assert.ok(at('<h2>7 NOV 26</h2>') < at('>True Finance</th>'));
-  assert.ok(at('>True Finance</th>') < at('Pool Borrower'));
+  assert.ok(at('Own Borrower') < at('>Agent One</th>'));
+  assert.ok(at('>Agent One</th>') < at('Agent One Borrower'));
+  assert.ok(at('Agent One Borrower') < page.indexOf('>Total</th>', at('Agent One Borrower')));
+  assert.ok(page.indexOf('₹70,000', at('Agent One Borrower')) > 0, 'day total for 6 Nov');
+  assert.ok(at('<h2>7 NOV 26</h2>') < at('>Agent Two</th>'));
+  assert.ok(at('>Agent Two</th>') < at('Pool Borrower'));
   assert.ok(page.includes('<span class="installment-no">3|5</span>'));
   assert.ok(page.includes('<span class="installment-no">4|10</span>'));
   assert.ok(!page.slice(at('<h1>My collections</h1>')).includes('Phone number'), 'no phone column');
@@ -393,15 +397,15 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   assert.ok(app.innerHTML.includes('/api/cheques/expected.pdf?date=2026-11-05&to=2026-11-11'));
   assert.ok(app.innerHTML.includes('&amp;tab=collections') || app.innerHTML.includes('&tab=collections'), 'range links stay on the tab');
 
-  // 7b2. Pending tab: past-due unpaid Through installments, one table per party, True Finance by default
+  // 7b2. Pending tab: past-due unpaid Through installments, one table per party, the first partner by name by default
   assert.ok(app.innerHTML.includes('href="#/cheques/today?tab=pending"'), 'Pending tab next to My collections');
   context.location.hash = '#/cheques/today?tab=pending';
   await runInNewContext('route()', context);
-  assert.equal(requests.at(-1), '/api/cheques/pending-through?manager=trueFinance');
+  assert.equal(requests.at(-1), '/api/cheques/pending-through');
   {
     const page = app.innerHTML, at = (text: string) => { const i = page.indexOf(text); assert.ok(i >= 0, text); return i; };
     assert.ok(page.includes('<h1>Pending installments</h1>'));
-    assert.ok(page.includes('href="/api/cheques/pending-through.pdf?manager=trueFinance"'));
+    assert.ok(page.includes(`href="/api/cheques/pending-through.pdf?partner=${G}"`) && page.includes(`href="#/cheques/today?tab=pending&partner=${T}">Agent Two</a>`));
     assert.ok(page.includes('cheque-tab is-active" href="#/cheques/today?tab=pending"'));
     assert.ok(at('<h2>AB Traders</h2>') < at('<h2>Selvi</h2>'));
     assert.ok(at('<th class="pending-sno">S.No</th>') < at('<th>Due date</th>'));
@@ -410,25 +414,25 @@ test('dashboard cards navigate to cheque views and today has no result actions',
     assert.ok(page.includes('Total · 2 pending') && page.includes('₹80,000'));
     assert.ok(page.includes('href="#/loans/acc-t"'));
   }
-  context.location.hash = '#/cheques/today?tab=pending&manager=ganesh';
+  context.location.hash = `#/cheques/today?tab=pending&partner=${T}`;
   await runInNewContext('route()', context);
-  assert.equal(requests.at(-1), '/api/cheques/pending-through?manager=ganesh');
+  assert.equal(requests.at(-1), `/api/cheques/pending-through?partner=${T}`);
   assert.ok(app.innerHTML.includes('Nothing pending'));
-  assert.ok(app.innerHTML.includes('/api/cheques/pending-through.pdf?manager=ganesh'));
+  assert.ok(app.innerHTML.includes(`/api/cheques/pending-through.pdf?partner=${T}`));
   context.location.hash = '#/cheques/today?tab=collections&date=2026-11-05&to=2026-11-11';
   await runInNewContext('route()', context);
 
-  // 7c. Loan-type filter: all three on by default; choosing some filters the page request and the PDF
-  assert.ok(app.innerHTML.includes('class="collection-filter-option is-active" data-section="trueFinance"'), 'all on by default');
-  context.location.hash = '#/cheques/today?tab=collections&date=2026-11-05&to=2026-11-11&only=self,ganesh';
+  // 7c. Filter: Solo / Joint plus each Through partner, all on by default; choosing some filters the page request and the PDF
+  assert.ok(app.innerHTML.includes(`class="collection-filter-option is-active" data-section="${T}"`), 'all on by default');
+  context.location.hash = `#/cheques/today?tab=collections&date=2026-11-05&to=2026-11-11&only=self,${G}`;
   await runInNewContext('route()', context);
-  assert.ok(requests.includes('/api/cheques/expected?date=2026-11-05&to=2026-11-11&only=self%2Cganesh'));
-  assert.ok(app.innerHTML.includes('/api/cheques/expected.pdf?date=2026-11-05&amp;to=2026-11-11&amp;only=self%2Cganesh') || app.innerHTML.includes('/api/cheques/expected.pdf?date=2026-11-05&to=2026-11-11&only=self%2Cganesh'), 'PDF follows the filter');
-  assert.ok(app.innerHTML.includes('class="collection-filter-option" data-section="trueFinance"'), 'True Finance off');
-  assert.ok(app.innerHTML.includes('only=self%2Cganesh%2CtrueFinance') === false, 'turning True Finance back on means all → no only param');
-  context.location.hash = '#/cheques/today?tab=collections&date=2026-11-05&to=2026-11-11&only=ganesh';
+  assert.ok(requests.includes(`/api/cheques/expected?date=2026-11-05&to=2026-11-11&only=self%2C${G}`));
+  assert.ok(app.innerHTML.includes(`/api/cheques/expected.pdf?date=2026-11-05&amp;to=2026-11-11&amp;only=self%2C${G}`) || app.innerHTML.includes(`/api/cheques/expected.pdf?date=2026-11-05&to=2026-11-11&only=self%2C${G}`), 'PDF follows the filter');
+  assert.ok(app.innerHTML.includes(`class="collection-filter-option" data-section="${T}"`), 'Agent Two off');
+  assert.ok(app.innerHTML.includes(`only=self%2C${G}%2C${T}`) === false, 'turning Agent Two back on means all → no only param');
+  context.location.hash = `#/cheques/today?tab=collections&date=2026-11-05&to=2026-11-11&only=${G}`;
   await runInNewContext('route()', context);
-  assert.ok(app.innerHTML.includes('data-section="ganesh" aria-pressed="true" aria-disabled="true"'), 'last chosen type cannot be switched off');
+  assert.ok(app.innerHTML.includes(`data-section="${G}" aria-pressed="true" aria-disabled="true"`), 'last chosen type cannot be switched off');
 
   // 8. Yesterday's cheques has Passed and Late buttons
   context.location.hash = '#/cheques/yesterday';
@@ -464,18 +468,18 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   assert.ok(!app.innerHTML.includes('Invested This Period'));
   assert.ok(app.innerHTML.includes('id="outstandingCard"') && app.innerHTML.includes('Outstanding Amount') && app.innerHTML.includes('₹14L'), 'card shows the overall total');
   assert.ok(app.innerHTML.includes('class="personal-panel outstanding-panel hide" id="outstandingPanel"'), 'details stay closed until the card is clicked');
-  for (const piece of ['data-section="solo"', 'data-section="ganesh"', 'Party name', 'Own Borrower', 'Ganesh Borrower', '2 loans', 'Solo total', 'Total outstanding', '₹14,00,000.00', 'Defaulted', 'No collections recorded', 'data-view="detailed" aria-pressed="true"', 'data-view="short"', 'href="/api/dashboard/personal/outstanding.pdf"', 'data-key="trueFinance"', 'Loans started in…'])
+  for (const piece of ['data-section="solo"', `data-section="${G}"`, 'Party name', 'Own Borrower', 'Agent One Borrower', '2 loans', 'Solo total', 'Total outstanding', '₹14,00,000.00', 'Defaulted', 'No collections recorded', 'data-view="detailed" aria-pressed="true"', 'data-view="short"', 'href="/api/dashboard/personal/outstanding.pdf"', `data-key="${T}"`, 'Loans started in…'])
     assert.ok(app.innerHTML.includes(piece), piece);
-  assert.equal(runInNewContext(`outstandingQuery({only:['solo','joint','ganesh','trueFinance'],range:'all',from:'2026-01',to:'2026-03'})`, context), '', 'everything = no filter');
-  assert.equal(runInNewContext(`outstandingQuery({only:['ganesh'],range:'months',from:'2026-01',to:'2026-03'})`, context), 'only=ganesh&from=2026-01&to=2026-03');
+  assert.equal(runInNewContext(`outstandingQuery({only:['solo','joint','${G}','${T}'],range:'all',from:'2026-01',to:'2026-03'})`, context), '', 'everything = no filter');
+  assert.equal(runInNewContext(`outstandingQuery({only:['${G}'],range:'months',from:'2026-01',to:'2026-03'})`, context), `only=${G}&from=2026-01&to=2026-03`);
   // Short: totals per type only, no party lines
   const short = runInNewContext(`outstandingHtml({sections:[{key:'solo',label:'Solo',count:1,owed:100,parties:[{key:'x',name:'Hidden Party',loans:1,owed:100}]}],owed:100,count:1},'short')`, context);
   assert.ok(short.includes('Outstanding by type') && short.includes('Total outstanding') && !short.includes('Hidden Party'));
-  // True Finance with Ganesh's half: Total · Your share · Ganesh's share; other sections keep one column
-  const tf = runInNewContext(`outstandingHtml({sections:[{key:'solo',label:'Solo',count:1,owed:100,loanOwed:100,parties:[{key:'s',name:'Solo Party',loans:1,owed:100,loanOwed:100}]},{key:'trueFinance',label:'Through · True Finance',count:1,owed:25000000,loanOwed:50000000,parties:[{key:'t',name:'Pool Party',loans:1,owed:25000000,loanOwed:50000000}]}],owed:25000100,count:2})`, context);
-  for (const piece of ['outstanding-split', '<span>Total</span><span>Your share</span><span>Ganesh&#39;s share</span>', '₹5,00,000.00', '₹2,50,000.00', "Ganesh's share ₹2,50,000.00"])
+  // a Through pool with a partner's half: Total · Your share · Partners' share; other sections keep one column
+  const tf = runInNewContext(`outstandingHtml({sections:[{key:'solo',label:'Solo',count:1,owed:100,loanOwed:100,parties:[{key:'s',name:'Solo Party',loans:1,owed:100,loanOwed:100}]},{key:'${T}',through:true,label:'Through · Agent Two',count:1,owed:25000000,loanOwed:50000000,parties:[{key:'t',name:'Pool Party',loans:1,owed:25000000,loanOwed:50000000}]}],owed:25000100,count:2})`, context);
+  for (const piece of ['outstanding-split', '<span>Total</span><span>Your share</span><span>Partners&#39; share</span>', '₹5,00,000.00', '₹2,50,000.00', "Partners' share ₹2,50,000.00"])
     assert.ok(tf.includes(piece), piece);
-  assert.equal(tf.split('outstanding-split"').length, 2, 'only the True Finance section is split');
+  assert.equal(tf.split('outstanding-split"').length, 2, 'only the Through section is split');
 
   // 10. All Loans and Directory navigation
   context.location.hash = '#/loans';

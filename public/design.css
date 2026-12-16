@@ -1884,3 +1884,6 @@ button.received-on:hover span{opacity:1}
 .bulk-received{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#4b5b4e}
 .bulk-received input{min-height:32px}
 @media(max-width:760px){.bulk-received input{font-size:16px}}
+
+/* My share / Whole loan switch on a Through loan with partners: a full-width row under the terms */
+.loan-detail-terms .share-switch{grid-column:1/-1;display:flex;gap:6px;align-items:center;padding:8px 12px;border-top:1px solid #b5c4be}
