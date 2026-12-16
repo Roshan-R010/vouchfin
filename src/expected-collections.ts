@@ -1,6 +1,5 @@
 import { db, all } from './prisma-db.ts';
-import { today, shiftDate, date, fail } from './service.prisma.ts';
-import { externalManagerRules } from './external-managers.ts';
+import { today, shiftDate, date, fail, listThroughPartners } from './service.prisma.ts';
 import { parseCollectionSections, filterCollectionSections } from './domain/collections-filter.ts';
 
 const PAID = `COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0)`;
@@ -18,7 +17,7 @@ export type ExpectedRow = {
   sequence_no: number; installment_count: number; part_paid_paise?: number;
   borrower_name?: string | null; borrower_person_name?: string | null; organization_name?: string | null; borrower_phone?: string | null;
 };
-export type ExpectedSection = { key: 'self' | 'ganesh' | 'trueFinance'; label: string; rows: ExpectedRow[]; count: number; amount: number };
+export type ExpectedSection = { key: string /* 'self' or a Through partner's id */; label: string; rows: ExpectedRow[]; count: number; amount: number };
 export type LeftoverRow = ExpectedRow & { section: ExpectedSection['key'] };
 /** Part-paid installments due before the selected dates that are still short. Shown apart, never in the totals. */
 export type YetToCollect = { rows: LeftoverRow[]; count: number; amount: number };
@@ -50,12 +49,11 @@ export async function expectedCollections(from?: string, to?: string, only?: str
     WHERE a.type='EXTERNAL' AND a.status='ACTIVE' AND i.due_date>=? AND i.due_date<=? AND NOT ${CANCELLED}
   ) t WHERE amount_paise>0 ORDER BY due_date,borrower_name,sequence_no`, start, end);
 
-  const [ganesh, trueFinance] = externalManagerRules();
-  const names = new Map((await all(db, 'SELECT id,name FROM parties WHERE id IN (?,?)', ganesh.id, trueFinance.id)).map(p => [p.id, p.name]));
+  // one section per Through partner, by name (id breaks ties); partners with no Through loans are left out
+  const partners = await listThroughPartners();
   const sections = [
     section('self', 'Solo / Joint', self),
-    section('ganesh', names.get(ganesh.id) || 'Ganesh', through.filter(row => row.manager_id === ganesh.id)),
-    section('trueFinance', names.get(trueFinance.id) || 'True Finance', through.filter(row => row.manager_id === trueFinance.id))
+    ...partners.map(partner => section(partner.id, partner.name, through.filter(row => row.manager_id === partner.id)))
   ];
   // part-paid before these dates and still short: any loan type, remaining amount
   const leftover = await all(db, `SELECT * FROM (
@@ -64,7 +62,7 @@ export async function expectedCollections(from?: string, to?: string, only?: str
     LEFT JOIN parties p ON p.id=a.borrower_id LEFT JOIN parties org ON org.id=p.organization_id
     WHERE a.status='ACTIVE' AND i.due_date<? AND ${PART_PAID} AND NOT ${CANCELLED}
   ) t WHERE amount_paise>0 ORDER BY due_date,borrower_name,sequence_no`, start);
-  const sectionOf = (row: any): ExpectedSection['key'] | null => row.type !== 'EXTERNAL' ? 'self' : row.manager_id === ganesh.id ? 'ganesh' : row.manager_id === trueFinance.id ? 'trueFinance' : null;
+  const sectionOf = (row: any): string | null => row.type !== 'EXTERNAL' ? 'self' : row.manager_id || null;
   const leftoverRows = leftover.map(row => ({ ...row, section: sectionOf(row) })).filter(row => row.section) as LeftoverRow[];
   const yetToCollect = { rows: leftoverRows, count: leftoverRows.length, amount: leftoverRows.reduce((n, r) => n + r.amount_paise, 0) };
   return filterCollectionSections({ date: start, endDate: end, sections, count: 0, amount: 0, yetToCollect }, parseCollectionSections(only));

@@ -1,17 +1,13 @@
-// "Outstanding Amount": what borrowers still owe Ayyappan, his share only. Pure, no I/O.
+// "Outstanding Amount": what borrowers still owe you, your share only. Pure, no I/O.
 import { allocate } from './money.ts';
 
-export const OUTSTANDING_SECTIONS = ['solo', 'joint', 'ganesh', 'trueFinance'] as const;
-export type OutstandingSectionKey = typeof OUTSTANDING_SECTIONS[number];
-export const OUTSTANDING_LABELS: Record<OutstandingSectionKey, string> = {
-  solo: 'Solo', joint: 'Joint', ganesh: 'Through · Ganesh', trueFinance: 'Through · True Finance',
-};
+/** Section keys: 'solo', 'joint', or a Through partner's party id (one section per partner a loan goes through). */
+export type OutstandingSectionKey = string;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** `only` query value → chosen sections in page order. Empty or nothing recognised means all. */
+/** `only` query value → the keys asked for. Unknown keys are dropped; an empty result means all sections. */
 export function parseOutstandingSections(only: string | null | undefined): OutstandingSectionKey[] {
-  const asked = new Set(String(only || '').split(','));
-  const chosen = OUTSTANDING_SECTIONS.filter(key => asked.has(key));
-  return chosen.length ? chosen : [...OUTSTANDING_SECTIONS];
+  return [...new Set(String(only || '').split(',').map(key => key.trim()).filter(key => key === 'solo' || key === 'joint' || UUID.test(key)))];
 }
 
 export type MonthRange = { from: string; to: string; start: string; end: string } | null;
@@ -37,7 +33,7 @@ export type OutstandingLoan = {
 export type OwnShare = { loanDue: number; loanOwed: number; ownShare: number; ownReceived: number; ownOwed: number };
 
 /**
- * Ayyappan's piece of one loan. Due = loan amount − cancelled installments; it and the money received are split
+ * Your piece of one loan. Due = loan amount − cancelled installments; it and the money received are split
  * by loan share (largest remainder, as everywhere else), so share = received + owed to the paisa.
  */
 export function ownShareOf(loan: OutstandingLoan, ownerPartyId: string): OwnShare | null {
@@ -57,28 +53,34 @@ export function ownShareOf(loan: OutstandingLoan, ownerPartyId: string): OwnShar
   };
 }
 
-export function sectionOf(loan: { type: string; manager_id: string | null }, ganeshId: string, trueFinanceId: string): OutstandingSectionKey | null {
+export function sectionOf(loan: { type: string; manager_id: string | null }): OutstandingSectionKey | null {
   if (loan.type === 'SOLO_SELF_MANAGED') return 'solo';
   if (loan.type === 'JOINT_SELF_MANAGED') return 'joint';
-  if (loan.type === 'EXTERNAL' && loan.manager_id === ganeshId) return 'ganesh';
-  if (loan.type === 'EXTERNAL' && loan.manager_id === trueFinanceId) return 'trueFinance';
+  if (loan.type === 'EXTERNAL') return loan.manager_id || null;
   return null;
 }
 
 export type OutstandingRow = Omit<OutstandingLoan, 'contributions'> & OwnShare & { section: OutstandingSectionKey; untracked: boolean };
-/** One line per borrower in a section (Detailed view): their loans' outstanding added together. `owed` is Ayyappan's share,
- * `loanOwed` what the whole loan still owes (True Finance shows both: the rest is the partner's share). */
+/** One line per borrower in a section (Detailed view): their loans' outstanding added together. `owed` is your share,
+ * `loanOwed` what the whole loan still owes (Through sections show both: the rest is the partners' share). */
 export type OutstandingParty = { key: string; name: string; loans: number; owed: number; loanOwed: number; defaulted: boolean; untracked: boolean };
-export type OutstandingSection = { key: OutstandingSectionKey; label: string; rows: OutstandingRow[]; parties: OutstandingParty[]; count: number; owed: number; loanOwed: number; share: number; received: number };
-export type OutstandingReport = { sections: OutstandingSection[]; count: number; owed: number; share: number; received: number; only: OutstandingSectionKey[]; range: MonthRange };
+export type OutstandingSection = { key: OutstandingSectionKey; label: string; through: boolean; rows: OutstandingRow[]; parties: OutstandingParty[]; count: number; owed: number; loanOwed: number; share: number; received: number };
+export type OutstandingReport = { sections: OutstandingSection[]; count: number; owed: number; share: number; received: number; only: OutstandingSectionKey[]; asked: OutstandingSectionKey[]; range: MonthRange };
 
-/** Group loans that still owe Ayyappan something, by section; totals per section and overall. Largest owed first. */
-export function buildOutstanding(loans: OutstandingLoan[], ownerPartyId: string, ids: { ganesh: string; trueFinance: string }, only: OutstandingSectionKey[], range: MonthRange): OutstandingReport {
+/** Group loans that still owe you something, by section; totals per section and overall. Largest owed first.
+ * Sections: Solo, Joint, then one per Through partner (by name, id breaks ties). `asked` empty = all of them. */
+export function buildOutstanding(loans: OutstandingLoan[], ownerPartyId: string, asked: OutstandingSectionKey[], range: MonthRange): OutstandingReport {
+  const partners = new Map<string, string>();
+  for (const loan of loans) if (loan.type === 'EXTERNAL' && loan.manager_id) partners.set(loan.manager_id, loan.manager_name || 'Through partner');
+  const throughKeys = [...partners.entries()].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0])).map(([id]) => id);
+  const all = ['solo', 'joint', ...throughKeys];
+  const only = asked.length ? all.filter(key => asked.includes(key)) : all;
+  const labelOf = (key: string) => key === 'solo' ? 'Solo' : key === 'joint' ? 'Joint' : `Through · ${partners.get(key)}`;
   const rows: OutstandingRow[] = [];
   for (const loan of loans) {
     if (!['ACTIVE', 'DEFAULTED', 'STOPPED_PAYING'].includes(loan.status)) continue;
     if (range && (loan.agreement_date < range.start || loan.agreement_date > range.end)) continue;
-    const section = sectionOf(loan, ids.ganesh, ids.trueFinance);
+    const section = sectionOf(loan);
     if (!section || !only.includes(section)) continue;
     const share = ownShareOf(loan, ownerPartyId);
     if (!share || share.ownOwed <= 0) continue;
@@ -95,10 +97,10 @@ export function buildOutstanding(loans: OutstandingLoan[], ownerPartyId: string,
       parties.set(id, p);
     }
     const byParty = [...parties.values()].sort((a, b) => b.owed - a.owed || a.name.localeCompare(b.name));
-    return { key, label: OUTSTANDING_LABELS[key], rows: list, parties: byParty, count: list.length, owed: sum(list, 'ownOwed'), loanOwed: sum(list, 'loanOwed'), share: sum(list, 'ownShare'), received: sum(list, 'ownReceived') };
+    return { key, label: labelOf(key), through: key !== 'solo' && key !== 'joint', rows: list, parties: byParty, count: list.length, owed: sum(list, 'ownOwed'), loanOwed: sum(list, 'loanOwed'), share: sum(list, 'ownShare'), received: sum(list, 'ownReceived') };
   });
   return {
     sections, count: rows.length, owed: sum(rows, 'ownOwed'), share: sum(rows, 'ownShare'), received: sum(rows, 'ownReceived'),
-    only, range,
+    only, asked, range,
   };
 }

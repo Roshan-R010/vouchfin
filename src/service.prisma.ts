@@ -2,9 +2,8 @@ import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './prisma-db.ts';
 import { loanTermChanges, hasActivePayments } from './domain/loan-edit.ts';
 import { calculateLoan, contributions, allocate, applyMediatorCommission } from './domain/money.ts';
-import { classifyAccount } from './domain/accounts.ts';
+import { classifyAccount, throughArrangement } from './domain/accounts.ts';
 import { scheduleByAmount, scheduleByCount, manualSchedule, scheduleDates } from './domain/schedule.ts';
-import { externalManagerRule } from './external-managers.ts';
 import { postLoanCash, postReceiptCash, reverseCashSource, loanCashChoices } from './cash.prisma.ts';
 import { getOwnerPartyId } from './owner-party.ts';
 import { lateChequeHistory } from './loan-list.ts';
@@ -59,14 +58,25 @@ export function scheduleInput(data: any, face: bigint, required: boolean) {
   return amounts.map((amount,i)=>({date:dates[i],amount:num(amount),overridden:changed.has(i)}));
 }
 
-// Joint partners come from the Partners directory: Investor or Manager role (e.g. Ganesh). Other loan types keep the Investor-only rule.
+/** Partners that at least one Through loan goes through, by name (id breaks ties). Inactive ones stay for their old loans. */
+export async function listThroughPartners():Promise<{id:string;name:string;active:boolean}[]>{
+  return all(db,"SELECT p.id,p.name,p.active FROM parties p WHERE EXISTS(SELECT 1 FROM accounts a WHERE a.type='EXTERNAL' AND a.manager_id=p.id) ORDER BY p.name,p.id");
+}
+
+// Partners come from the Partners directory: Investor or Manager role. The owner's own row keeps the Investor rule.
+const PARTNER_SQL="SELECT id FROM parties WHERE id=? AND active=true AND (roles ILIKE '%INVESTOR%' OR roles ILIKE '%MANAGER%')";
 function jointPartnerRoleSql(type:string,isOwner:boolean){
-  return type==='JOINT_SELF_MANAGED'&&!isOwner?"SELECT id FROM parties WHERE id=? AND active=true AND (roles ILIKE '%INVESTOR%' OR roles ILIKE '%MANAGER%')":"SELECT id FROM parties WHERE id=? AND active=true AND roles ILIKE '%INVESTOR%'";
+  return type!=='SOLO_SELF_MANAGED'&&!isOwner?"SELECT id FROM parties WHERE id=? AND active=true AND (roles ILIKE '%INVESTOR%' OR roles ILIKE '%MANAGER%')":"SELECT id FROM parties WHERE id=? AND active=true AND roles ILIKE '%INVESTOR%'";
+}
+/** The partner a Through loan goes through collects only: never the owner, never a money partner on that loan. */
+function assertThroughPartner(managerId:string,partnerEntries:{id:string}[],ownerPartyId:string){
+  if(managerId===ownerPartyId)fail('Choose a partner this loan goes through, not yourself.');
+  if(partnerEntries.some(entry=>entry.id===managerId))fail('The partner it goes through cannot put money in.');
 }
 function assertJointPartners(partnerEntries:{id:string}[],ownerPartyId:string){
   const seen=new Set<string>();
   for(const entry of partnerEntries){
-    if(entry.id===ownerPartyId)fail('Ayyappan is already the default contributor; choose a different partner.');
+    if(entry.id===ownerPartyId)fail('You are already a contributor; choose a different partner.');
     if(seen.has(entry.id))fail('Each partner can only be added once.');
     seen.add(entry.id);
   }
@@ -89,27 +99,25 @@ export async function createAccount(data:any,actor:string) {
   if(mediatorName&&!hasCommission)fail('Enter the mediator commission to save a mediator name.');
   const commissionResult=(()=>{try{return applyMediatorCommission(rawLoan,cNumerator,cDenominator,'half-up');}catch(e:any){return fail(e.message);}})();
   const loan=commissionResult.effectiveLoan,commissionPaise=commissionResult.commission;
-  const managerRule=type==='EXTERNAL'?externalManagerRule(data.managerId):undefined;
-  if(type==='EXTERNAL'&&!managerRule)fail('Select Ganesh or True Finance in Through.');
-  const arrangement=managerRule?.arrangement||data.arrangement;
-  // Through: the arrangement comes from the manager; a client may omit it but never contradict it
-  if((data.arrangement||(managerRule?arrangement:undefined))!==arrangement)fail('Loan type and Through selection do not match.');
+  if(type==='EXTERNAL'&&!data.managerId)fail('Choose the partner this loan goes through.');
+  // Through: the arrangement follows from the money partners; anything a client sends is ignored
+  const arrangement=type==='EXTERNAL'?throughArrangement(partners.length):data.arrangement;
   const basis=data.basis==='NET_CASH'?'NET_CASH':'FACE_SHARE';
   const expected=basis==='NET_CASH'?loan.netCash:loan.face;
   const partnerEntries=partners.map((p:any)=>({id:str(p.partyId,'an investor'),amount:money(p.amount)}));
-  if((type==='SOLO_SELF_MANAGED'||arrangement==='OWN_STAKE_EXTERNALLY_MANAGED')&&partners.length)fail('This account cannot have other investors.');
+  if(type==='SOLO_SELF_MANAGED'&&partners.length)fail('This account cannot have other investors.');
   if(type==='JOINT_SELF_MANAGED'&&!partners.length)fail('Add at least one investor.');
-  if(type==='JOINT_SELF_MANAGED')assertJointPartners(partnerEntries,ownerPartyId);
-  if(managerRule&&partnerEntries.some((entry:any)=>!managerRule.allowedContributorIds.includes(entry.id)))fail('This Through manager does not allow that contributor.');
+  if(type!=='SOLO_SELF_MANAGED')assertJointPartners(partnerEntries,ownerPartyId);
+  if(type==='EXTERNAL')assertThroughPartner(data.managerId,partnerEntries,ownerPartyId);
   const remainder=expected-partnerEntries.reduce((n:bigint,p:any)=>n+p.amount,0n);
-  if(remainder<=0n)fail('Ayyappan must have a positive contribution until zero-capital management is approved.');
+  if(remainder<=0n)fail('You must keep a positive share of the loan.');
   const entries=[{id:ownerPartyId,amount:remainder},...partnerEntries];
   const scope=classifyAccount({type,arrangement,borrowerId:data.borrowerId||undefined,externalManagerId:data.managerId||undefined,ownerId:ownerPartyId,contributorIds:entries.map(x=>x.id),hasSchedule:!!data.schedule});
   if(scope.scheduleRequired&&!data.schedule)fail('A schedule is required.');
   for(const entry of entries)if(!await one(db,jointPartnerRoleSql(type,entry.id===ownerPartyId),entry.id))fail('Select an active registered investor.');
   if(data.borrowerId&&!await one(db,"SELECT id FROM parties WHERE id=? AND active=true AND (roles ILIKE '%BORROWER%' OR kind='ORGANIZATION')",data.borrowerId))fail('Select an active registered borrower or organisation.');
   if(type!=='EXTERNAL'&&!data.borrowerId)fail('Choose the borrower for this loan.');
-  if(data.managerId&&!await one(db,"SELECT id FROM parties WHERE id=? AND active=true AND roles ILIKE '%MANAGER%'",data.managerId))fail('Select an active registered manager.');
+  if(data.managerId&&!await one(db,PARTNER_SQL,data.managerId))fail('Select an active partner this loan goes through.');
   const splits=contributions(loan,basis,entries),installments=scheduleInput(data,face,scope.scheduleRequired);
   const agreementDate=date(data.agreementDate);
   const dayNumber=Number(agreementDate.slice(8,10));
@@ -170,12 +178,9 @@ export async function updateAccount(id:string,data:any,actor:string) {
 
   let managerId=existing.manager_id;
   if(data.managerId!==undefined&&existing.type==='EXTERNAL'){
-    if(!data.managerId)fail('An external manager is required.');
-    const m=await one(db,"SELECT id FROM parties WHERE id=? AND active=true AND roles ILIKE '%MANAGER%'",data.managerId);
-    if(!m)fail('Select an active registered manager.');
-    const rule=externalManagerRule(data.managerId);
-    if(!rule)return fail('Select Ganesh or True Finance in Through.');
-    if(data.managerId!==existing.manager_id&&rule.arrangement!==existing.arrangement)fail('Changing Through would change this investment arrangement. Create a separate loan instead.');
+    if(!data.managerId)fail('Choose the partner this loan goes through.');
+    if(data.managerId!==existing.manager_id&&!await one(db,PARTNER_SQL,data.managerId))fail('Select an active partner this loan goes through.');
+    if(data.managerId===ownerPartyId)fail('Choose a partner this loan goes through, not yourself.');
     managerId=data.managerId;
   }
 
@@ -223,7 +228,7 @@ export async function updateAccount(id:string,data:any,actor:string) {
     const face=data.face!==undefined?money(data.face):BigInt(existing.face_paise);
     const [whole,fraction='']=rate.split('.');
     const rawLoan=calculateLoan(face,BigInt(whole+fraction),10n**BigInt(fraction.length),'half-up');
-    const type=existing.type,arrangement=existing.arrangement;
+    const type=existing.type;
     const [cWhole,cFraction='']=(commissionRaw||'0').split('.');
     const cNumerator=BigInt(cWhole+cFraction),cDenominator=10n**BigInt(cFraction.length);
     const hasCommission=cNumerator>0n;
@@ -238,26 +243,22 @@ export async function updateAccount(id:string,data:any,actor:string) {
 
     const partners=newPartners&&Array.isArray(data.partners)?data.partners:[];
     let partnerEntries=partners.map((p:any)=>({id:str(p.partyId,'an investor'),amount:money(p.amount)}));
-    if(!newPartners&&(type==='JOINT_SELF_MANAGED'||arrangement==='MANAGED_POOL')){
+    if(!newPartners&&(type==='JOINT_SELF_MANAGED'||existing.arrangement==='MANAGED_POOL')){
       const partnerOld=oldContribs.filter(c=>c.party_id!==ownerPartyId);
       if(partnerOld.length)partnerEntries=partnerOld.map(c=>({id:c.party_id,amount:BigInt(c.entered_paise)}));
     }
 
-    if((type==='SOLO_SELF_MANAGED'||arrangement==='OWN_STAKE_EXTERNALLY_MANAGED')&&partnerEntries.length)fail('This account cannot have other investors.');
+    const arrangement=type==='EXTERNAL'?throughArrangement(partnerEntries.length):existing.arrangement;
+    if(type==='SOLO_SELF_MANAGED'&&partnerEntries.length)fail('This account cannot have other investors.');
     if(type==='JOINT_SELF_MANAGED'&&!partnerEntries.length)fail('Add at least one investor.');
-    if(type==='JOINT_SELF_MANAGED'){
+    if(type!=='SOLO_SELF_MANAGED'){
       assertJointPartners(partnerEntries,ownerPartyId);
       if(newPartners)for(const entry of partnerEntries)if(!await one(db,jointPartnerRoleSql(type,false),entry.id))fail('Select an active registered partner.');
     }
-    if(type==='EXTERNAL'){
-      const rule=externalManagerRule(managerId);
-      if(!rule)return fail('Select Ganesh or True Finance in Through.');
-      const allowed=rule.allowedContributorIds;
-      if(partnerEntries.some((entry:any)=>!allowed.includes(entry.id)))fail('This Through manager does not allow that contributor.');
-    }
+    if(type==='EXTERNAL')assertThroughPartner(managerId,partnerEntries,ownerPartyId);
 
     const remainder=expected-partnerEntries.reduce((n:bigint,p:any)=>n+p.amount,0n);
-    if(remainder<=0n)fail('Ayyappan must have a positive contribution.');
+    if(remainder<=0n)fail('You must keep a positive share of the loan.');
     const entries=[{id:ownerPartyId,amount:remainder},...partnerEntries];
 
     const scope=classifyAccount({
@@ -285,8 +286,8 @@ export async function updateAccount(id:string,data:any,actor:string) {
 
     await reverseCashSource(id,actor);
 
-    await run(db,'UPDATE accounts SET borrower_id=?,manager_id=?,face_paise=?,interest_paise=?,net_paise=?,rate_text=?,commission_percent=?,commission_paise=?,agreement_date=?,status=?,notes=?,updated_at=?,contact_name=? WHERE id=?',
-      borrowerId,managerId,num(face),num(loan.interest),num(loan.netCash),rate,commissionText||null,num(commissionPaise),agreementDate,status,notes,stamp,contactName,id);
+    await run(db,'UPDATE accounts SET borrower_id=?,manager_id=?,arrangement=?,face_paise=?,interest_paise=?,net_paise=?,rate_text=?,commission_percent=?,commission_paise=?,agreement_date=?,status=?,notes=?,updated_at=?,contact_name=? WHERE id=?',
+      borrowerId,managerId,arrangement,num(face),num(loan.interest),num(loan.netCash),rate,commissionText||null,num(commissionPaise),agreementDate,status,notes,stamp,contactName,id);
 
     await run(db,'DELETE FROM contributions WHERE account_id=?',id);
     for(const s of splits){

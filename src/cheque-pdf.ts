@@ -97,7 +97,7 @@ export function buildPdf(pages:string[][]):Buffer{
 
 type ExpectedPdfRow={due_date:string;amount_paise:number;sequence_no:number;installment_count:number;part_paid_paise?:number|null;borrower_name?:string|null;borrower_person_name?:string|null;organization_name?:string|null};
 type ExpectedPdfReport={date:string;endDate:string;count:number;amount:number;sections:{key?:string;label:string;rows:ExpectedPdfRow[];count:number;amount:number}[];yetToCollect?:{rows:ExpectedPdfRow[];count:number;amount:number}};
-/** Expected collections by date: each day lists Solo/Joint, Ganesh, True Finance and a day total; then an overall block. */
+/** Expected collections by date: each day lists Solo/Joint, then each Through partner, and a day total; then an overall block. */
 export function expectedCollectionsPdf(report:ExpectedPdfReport):Buffer{
   const pages:string[][]=[],add=(page:string[],font:'F1'|'F2',size:number,x:number,y:number,value:string)=>{
     page.push('BT',`/${font} ${size} Tf`,`${x} ${y} Td`,`(${safe(value)}) Tj`,'ET');

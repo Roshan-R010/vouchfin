@@ -25,7 +25,7 @@ const AUTHENTICATED=[{method:'POST',path:'/api/logout'},{method:'GET',path:'/api
 const OWNER_ADMIN=[{method:'PUT',path:'/api/settings'}];
 
 const ROUTES:{methods:string[];pattern:RegExp;page:PageKey;action?:ActionKey}[]=[
-  {methods:['GET'],pattern:/^\/api\/external-managers$/,page:'loans'},
+  {methods:['GET'],pattern:/^\/api\/through-partners$/,page:'loans'},
   {methods:['POST'],pattern:/^\/api\/schedule\/preview$/,page:'loans'},
   {methods:['GET'],pattern:/^\/api\/parties\/[a-f0-9-]+\/profile$/,page:'parties'},
   {methods:['GET'],pattern:/^\/api\/parties\/[a-f0-9-]+\/loans$/,page:'parties'},

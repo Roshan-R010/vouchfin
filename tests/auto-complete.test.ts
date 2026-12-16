@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, one, all, transaction } from '../src/prisma-db.ts';
 import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, confirmChequeResults, resetChequeResult, setInstallmentDecision, undoInstallmentPassed, savePartPayments, completeIfSettled, markChequeLate } from '../src/service.prisma.ts';
-import { externalManagerRules } from '../src/external-managers.ts';
 
 // A loan completes by itself once nothing is left to collect, whichever way the last money came in; undo reopens it.
 test('loans complete when the last installment is paid, and reopen when that is undone', async () => {
   const actor = uuid(), borrower = uuid(), day = today(), start = shiftDate(day, -7);
-  const [ganesh] = externalManagerRules().map(rule => rule.id);
+  const ganesh = uuid(); // a Through partner
   try {
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', actor, 'auto-complete-' + actor, 'test-only', now());
@@ -15,7 +14,7 @@ test('loans complete when the last installment is paid, and reopen when that is 
         await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', uuid(), 'Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Auto Borrower', 'PERSON', 'BORROWER', '', '', now());
       if (!await one(db, 'SELECT id FROM parties WHERE id=?', ganesh))
-        await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', ganesh, 'Ganesh', 'PERSON', 'MANAGER,INVESTOR', '', '', now());
+        await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', ganesh, 'Agent One', 'PERSON', 'MANAGER,INVESTOR', '', '', now());
       const status = async (id: string) => (await one(db, 'SELECT status FROM accounts WHERE id=?', id)).status;
       const solo = () => createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '3000', rate: '10', agreementDate: start, basis: 'FACE_SHARE', partners: [], ownerCashSource: 'OUTSIDE', schedule: { mode: 'COUNT', count: 3, firstDate: start, intervalDays: 7 } }, actor);
       const chequesOf = (id: string) => all(db, 'SELECT c.id,c.installment_id FROM cheques c JOIN installments i ON i.id=c.installment_id WHERE c.account_id=? ORDER BY i.sequence_no', id);

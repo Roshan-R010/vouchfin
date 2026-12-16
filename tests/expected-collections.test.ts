@@ -7,17 +7,14 @@ import { expectedCollections } from '../src/expected-collections.ts';
 // Everything below rolls back. Uses far-future dates and filters by the loans it creates.
 test('expected collections: own cheques, Ganesh and True Finance sections with full amounts', async () => {
   const actor = uuid(), ganesh = uuid(), trueFinance = uuid(), borrower = uuid(), first = '2031-03-03';
-  const previous = { g: process.env.FINFAM_GANESH_MANAGER_ID, t: process.env.FINFAM_TRUE_FINANCE_MANAGER_ID };
-  process.env.FINFAM_GANESH_MANAGER_ID = ganesh;
-  process.env.FINFAM_TRUE_FINANCE_MANAGER_ID = trueFinance;
   try {
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', actor, 'expected-collections-' + actor, 'test-only', now());
       // reuse the real owner when there is one (parties_single_owner allows only one)
       if (!await one(db, 'SELECT id FROM parties WHERE is_owner=true'))
         await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', actor, 'Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', ganesh, 'Ganesh Test', 'PERSON', 'MANAGER', '', '', now());
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', trueFinance, 'True Finance Test', 'ORGANIZATION', 'MANAGER', '', '', now());
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', ganesh, 'Agent One Test', 'PERSON', 'MANAGER', '', '', now());
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', trueFinance, 'Agent Two Test', 'ORGANIZATION', 'MANAGER', '', '', now());
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Collections Borrower', 'PERSON', 'BORROWER', '9000000000', '', now());
 
       const schedule = { mode: 'COUNT', count: 4, firstDate: first, intervalDays: 1 };
@@ -34,14 +31,14 @@ test('expected collections: own cheques, Ganesh and True Finance sections with f
       const report = await expectedCollections(first, '2031-03-05');       // installments 1–3 of 4
       assert.equal(report.date, first);
       assert.equal(report.endDate, '2031-03-05');
-      assert.deepEqual(report.sections.map(s => s.key), ['self', 'ganesh', 'trueFinance']);
+      assert.deepEqual(report.sections.filter(s => s.key === 'self' || s.key === ganesh || s.key === trueFinance).map(s => s.key), ['self', ganesh, trueFinance], 'Solo / Joint, then one section per Through partner by name');
       const mine = (key: string, id: string) => report.sections.find(s => s.key === key)!.rows.filter(r => r.account_id === id);
 
       const own = mine('self', solo.id);
       assert.deepEqual(own.map(r => r.sequence_no), [1, 2, 3]);
       assert.ok(own.every(r => r.installment_count === 4 && r.amount_paise === 10000000 && r.borrower_name === 'Collections Borrower'));
 
-      const g = mine('ganesh', viaGanesh.id);
+      const g = mine(ganesh, viaGanesh.id);
       assert.deepEqual(g.map(r => [r.sequence_no, r.amount_paise]), [[3, 9000000]], 'cancelled and paid skipped, partial shows remaining');
       assert.equal(report.sections[1].label, 'Ganesh Test');
 
@@ -76,9 +73,6 @@ test('expected collections: own cheques, Ganesh and True Finance sections with f
     }, 60000);
   } catch (error: any) {
     if (error.message !== 'ROLLBACK_CHECK') throw error;
-  } finally {
-    if (previous.g === undefined) delete process.env.FINFAM_GANESH_MANAGER_ID; else process.env.FINFAM_GANESH_MANAGER_ID = previous.g;
-    if (previous.t === undefined) delete process.env.FINFAM_TRUE_FINANCE_MANAGER_ID; else process.env.FINFAM_TRUE_FINANCE_MANAGER_ID = previous.t;
   }
   assert.equal(await one(db, 'SELECT id FROM users WHERE id=?', actor), undefined);
   await db.$disconnect();

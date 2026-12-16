@@ -15,7 +15,7 @@ export async function personalAnalytics(actor:string,mode:string,start?:string,e
   const months:string[]=[];
   for(let c=period.chartStart;c.slice(0,7)<=period.chartEnd.slice(0,7);c=shiftMonth(c,1)){months.push(c.slice(0,7));if(months.length>=240)break;}
 
-  // Monthly investment rows for Ayyappan
+  // Monthly investment rows for you (the owner)
   const investRows=await all(db,`SELECT a.agreement_date,a.type,c.net_paise FROM accounts a JOIN contributions c ON c.account_id=a.id AND c.party_id=? WHERE a.agreement_date>=? AND a.agreement_date<=? ORDER BY a.agreement_date`,ownerPartyId,period.chartStart,period.chartEnd) as Array<{agreement_date:string;type:string;net_paise:number}>;
 
   type Bucket={month:string;solo_net:number;joint_net:number;external_net:number;solo_count:number;joint_count:number;external_count:number};

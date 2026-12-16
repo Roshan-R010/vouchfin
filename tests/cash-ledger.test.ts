@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { db, one, run, transaction } from '../src/prisma-db.ts';
 import { uuid, now, today, createAccount, recordReceipt, reverseReceipt, confirmChequeResult, markChequeLate, deleteAccount } from '../src/service.prisma.ts';
 import { addCashFund, cashStarted, cashSummary, openCash, postDistributionCash } from '../src/cash.prisma.ts';
-import { externalManagerRules } from '../src/external-managers.ts';
 
 test('cash movements reconcile ownership, custody, collections, and reversals',async()=>{
   const owner=(await one(db,"SELECT id FROM parties WHERE roles ILIKE '%OWNER%' LIMIT 1"))?.id;
@@ -72,8 +71,9 @@ test('cash movements reconcile ownership, custody, collections, and reversals',a
       assert.equal(cash.personal-baseline.personal,46000000);
       await deleteAccount(outside.id,owner);
 
-      const managerId=externalManagerRules()[0].id;
-      if(await one(db,'SELECT id FROM parties WHERE id=?',managerId)){
+      const managerId=uuid();
+      await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)',managerId,'Cash Agent','PERSON','INVESTOR','','',now());
+      {
         const external=await createAccount({type:'EXTERNAL',arrangement:'OWN_STAKE_EXTERNALLY_MANAGED',borrowerId:borrower,managerId,face:'100000',rate:'10',agreementDate:date,basis:'FACE_SHARE',partners:[],ownerCashSource:'MANAGED'},owner);
         cash=await cashSummary(owner);
         assert.equal(cash.managed-baseline.managed,46000000);

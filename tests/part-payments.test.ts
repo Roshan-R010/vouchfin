@@ -7,15 +7,13 @@ import { uuid, now, today, shiftDate, createAccount, accountView, recordReceipt,
 // Reuses the real owner party when one exists (parties_single_owner).
 test('part payments: set aside the cheque, edit, limits, leave part mode', async () => {
   const actor = uuid(), borrower = uuid(), manager = uuid(), day = today(), tomorrow = shiftDate(day, 1);
-  const previousGanesh = process.env.FINFAM_GANESH_MANAGER_ID;
-  process.env.FINFAM_GANESH_MANAGER_ID = manager;
   try {
     await transaction(db, async () => {
       await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', actor, 'part-pay-' + actor, 'test-only', now());
       if (!await one(db, 'SELECT id FROM parties WHERE is_owner=true'))
         await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', uuid(), 'Ayyappan', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Part Borrower', 'PERSON', 'BORROWER', '', '', now());
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', manager, 'Ganesh', 'PERSON', 'MANAGER', '', '', now());
+      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', manager, 'Agent One', 'PERSON', 'MANAGER', '', '', now());
 
       const loan = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '100000', rate: '10', agreementDate: day, basis: 'FACE_SHARE', partners: [], ownerCashSource: 'OUTSIDE', schedule: { mode: 'COUNT', count: 2, firstDate: day, intervalDays: 7 } }, actor);
       const [c1, c2] = await all(db, 'SELECT c.id,c.installment_id FROM cheques c JOIN installments i ON i.id=c.installment_id WHERE c.account_id=? ORDER BY i.sequence_no', loan.id);
@@ -112,7 +110,6 @@ test('part payments: set aside the cheque, edit, limits, leave part mode', async
   } catch (error: any) {
     if (error.message !== 'ROLLBACK_CHECK') throw error;
   } finally {
-    if (previousGanesh === undefined) delete process.env.FINFAM_GANESH_MANAGER_ID; else process.env.FINFAM_GANESH_MANAGER_ID = previousGanesh;
   }
   assert.equal(await one(db, 'SELECT id FROM users WHERE id=?', actor), undefined, 'rolled back');
   await db.$disconnect();
