@@ -28,7 +28,6 @@ function boot(hash: string, responses: Record<string, unknown>) {
     fetch: async (path: string) => {
       const key = path.replace(/^\/api/, '');
       const data = key === '/me' ? { username: 'ayyappan', role: 'OWNER', csrf: 'c', ownerPartyId: 'owner' }
-        : key === '/notifications' ? { unread_count: 0, items: [] }
         : responses[key.replace(/\?month=\d{4}-\d{2}$/, '')];
       if (data === undefined) throw new Error('Unhandled fetch: ' + path);
       return { ok: true, json: async () => data };
@@ -125,7 +124,7 @@ test('party page shows standing, full-amount totals, late payments and loans wit
     loan({ id: 'done', reference: 'LN-DONE', face_paise: 100000000, collected_paise: 100000000, agreement_date: '2026-11-20' }),
     loan({}),
     loan({ id: 'ext', reference: 'LN-EXT', type: 'EXTERNAL', face_paise: 200000000, collected_paise: 0, receipt_count: 0 }),
-  ], [{ account_id: 'l1', reference: 'LN-RUN', due_date: '2026-11-12', due_paise: 5000000, bounced: true }]));
+  ], [{ account_id: 'l1', reference: 'LN-RUN', due_date: '2026-11-12', due_paise: 5000000, late_cheque: true }]));
   await page.init();
   await settle();
   const html = page.app.innerHTML;
@@ -137,7 +136,7 @@ test('party page shows standing, full-amount totals, late payments and loans wit
   assert.ok(stats.includes('₹20,00,000.00'), 'still to collect excludes finished and untracked loans');
   assert.ok(stats.includes('not tracked') && stats.includes('Late payments'));
   assert.ok(!html.includes('id="filterJoint"'), 'borrower pages have no type filter');
-  assert.ok(html.includes('12 NOV 26') && html.includes('Cheque bounced'));
+  assert.ok(html.includes('12 NOV 26') && html.includes('Cheque late'));
   assert.ok(html.includes('loans-page loan-list-view'));
   const rows = page.elements.get('#partyLoanRows').innerHTML;
   assert.ok(rows.indexOf('LN-RUN') < rows.indexOf('LN-DONE'), 'running loans come first');
@@ -162,7 +161,7 @@ test('partner page has no late payments and filters by Joint or Through', async 
     loan({ reference: 'LN-SOLO', face_paise: 100000000, collected_paise: 0, party_net_paise: 8000000, party_profit_paise: 900000 }),
     loan({ id: 'j', reference: 'LN-JOINT', type: 'JOINT_SELF_MANAGED', face_paise: 200000000, collected_paise: 0, party_net_paise: 41500000, party_profit_paise: 8500000 }),
     loan({ id: 't', reference: 'LN-THROUGH', type: 'EXTERNAL', face_paise: 400000000, collected_paise: 0, party_net_paise: 0, party_profit_paise: 0 }),
-  ], [{ account_id: 'j', reference: 'LN-JOINT', due_date: '2026-11-12', due_paise: 5000000, bounced: true }], 'INVESTOR'));
+  ], [{ account_id: 'j', reference: 'LN-JOINT', due_date: '2026-11-12', due_paise: 5000000, late_cheque: true }], 'INVESTOR'));
   await page.init();
   await settle();
   const rows = () => page.elements.get('#partyLoanRows').innerHTML;

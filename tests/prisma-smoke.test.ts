@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/prisma-db.ts';
-import { uuid, now, today, shiftDate, createAccount, updateAccount, accountView, businessDashboard, personalDashboard, chequeList, confirmChequeResult, reverseReceipt } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, updateAccount, accountView, businessDashboard, personalDashboard, chequeList, confirmChequeResult, markChequeLate, reverseReceipt } from '../src/service.prisma.ts';
 import { chequeDepositPdf, formatAmount } from '../src/cheque-pdf.ts';
 
 test('scheduled cheque metrics and bank results use full managed scope',async()=>{
@@ -47,7 +47,7 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
         await run(db,'INSERT INTO installments VALUES (?,?,?,?,?,?)',installmentId,accountId,1,day,100000,0);
         await run(db,'INSERT INTO cheques (id,account_id,installment_id,scheduled_date,amount_paise,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',uuid(),accountId,installmentId,day,100000,'PENDING',stamp,stamp);
       }
-      await confirmChequeResult(soloRows[6].id,'BOUNCED',owner);
+      await markChequeLate(soloRows[6].id,owner);
       const oldPass=await confirmChequeResult(soloRows[7].id,'PASSED',owner);
       assert.ok(oldPass.receiptId);
       let summary=await businessDashboard();
@@ -55,7 +55,7 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
       assert.deepEqual(delta('today'),{count:2,amount:200000});
       assert.deepEqual(delta('yesterday'),{count:2,amount:200000});
       assert.deepEqual(delta('olderPending'),{count:1,amount:100000});
-      assert.deepEqual(delta('bounced'),{count:1,amount:100000});
+      assert.deepEqual(delta('late'),{count:1,amount:100000});
       assert.deepEqual(delta('followup'),{count:2,amount:200000});
       assert.deepEqual(delta('upcoming'),{count:3,amount:300000});
       const ours=(rows:any[])=>rows.filter(r=>r.account_id===solo.id||r.account_id===joint.id);
@@ -72,10 +72,14 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
       // Cheque Schedule PDF default lists every cheque in the dates, marked or not
       const everything=ours((await chequeList('schedule',older,yesterday)).rows);
       assert.equal(everything.length,5);
-      assert.deepEqual(everything.filter(r=>r.status!=='PENDING').map(r=>r.status).sort(),['BOUNCED','PASSED']);
-      assert.equal(ours((await chequeList('today',older,yesterday)).rows).length,3);
+      assert.deepEqual(everything.filter(r=>r.status!=='PENDING').map(r=>r.status).sort(),['LATE','PASSED']);
+      // the worklist keeps the Late cheque on its old date for reference, but never counts it
+      const worklist=ours((await chequeList('today',older,yesterday)).rows);
+      assert.equal(worklist.length,4);
+      assert.deepEqual(worklist.filter(r=>r.status==='LATE').map(r=>[r.id,r.late_new_date]),[[soloRows[6].id,null]]);
       const everythingPdf=chequeDepositPdf(await chequeList('schedule',older,yesterday)).toString('ascii');
       assert.match(everythingPdf,/CHEQUE SCHEDULE/);
+      assert.match(everythingPdf,/Late - no date yet/);
       assert.equal(ours((await chequeList('today',shiftDate(day,1))).rows).length,1);
       assert.equal(ours((await chequeList('older')).rows).length,3); // every unresolved cheque before today, yesterday included
       assert.equal(ours((await chequeList('followup')).rows).length,2);
@@ -96,7 +100,7 @@ test('scheduled cheque metrics and bank results use full managed scope',async()=
       await assert.rejects(reverseReceipt(passed.receiptId!,{reason:'Test'},owner),/confirmed cheque result/);
       assert.ok(await one(db,"SELECT id FROM audit_events WHERE entity='cheque' AND entity_id=? AND action='passed_confirmed'",jointRows[1].id));
       const soloBefore=(await accountView(solo.id)).collected_paise;
-      await confirmChequeResult(soloRows[1].id,'BOUNCED',owner);
+      await markChequeLate(soloRows[1].id,owner);
       assert.equal((await accountView(solo.id)).collected_paise,soloBefore);
       summary=await businessDashboard();
       assert.equal(summary.metrics.yesterday.count,baseline.metrics.yesterday.count);

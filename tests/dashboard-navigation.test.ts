@@ -45,6 +45,22 @@ test('cheque schedule PDF: S.No and installment n|N rows, headings once, a note 
   assert.match(long, /\(80\)/, 'S.No runs across the whole report');
 });
 
+test('cheque schedule PDF lists a Late cheque on its old date, marked, without counting it', () => {
+  const rows = [
+    { scheduled_date: '2026-11-05', borrower_name: 'Late Moved', amount_paise: 7000000, sequence_no: 2, installment_count: 6, status: 'LATE', late_new_date: '2026-11-12' },
+    { scheduled_date: '2026-11-05', borrower_name: 'Late Waiting', amount_paise: 3000000, sequence_no: 1, installment_count: 4, status: 'LATE', late_new_date: null },
+    { scheduled_date: '2026-11-05', borrower_name: 'On Time', amount_paise: 10000000, sequence_no: 3, installment_count: 10, status: 'PENDING' }
+  ];
+  const pdf = chequeDepositPdf({ view: 'schedule', date: '2026-11-05', endDate: '2026-11-05', rows, count: 1, amount: 10000000 }).toString('ascii');
+  assert.match(pdf, /\(Late Moved\)/);
+  assert.match(pdf, /\(Late -> 12 NOV\)/);
+  assert.match(pdf, /\(Late - no date yet\)/);
+  assert.match(pdf, /\(Total no of cheques: 1\)/);
+  assert.match(pdf, /\(5 NOV 26  \|  1 cheque\)/, 'day count leaves Late rows out');
+  assert.equal(pdf.split('(1,00,000.00)').length - 1, 3, 'row, day total and TOTAL: only the on-time cheque');
+  assert.ok(pdf.includes('(1) Tj') && !pdf.includes('(2) Tj') && !pdf.includes('(3) Tj'), 'Late rows take no S.No');
+});
+
 test('expected collections PDF groups by date, then Solo/Joint, Ganesh, True Finance, with day totals', () => {
   const ganeshRow = { due_date: '2026-12-03', borrower_name: 'Through Borrower', amount_paise: 5000000, sequence_no: 4, installment_count: 10 };
   const ownRow = { due_date: '2026-12-03', borrower_name: 'Own Borrower', amount_paise: 2000000, sequence_no: 3, installment_count: 5 };
@@ -90,7 +106,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
     today: { count: 1, amount: 10000000 },       // ₹1,00,000 -> ₹1L
     yesterday: { count: 1, amount: 100000000 },   // ₹10,00,000 -> ₹10L
     olderPending: { count: 2, amount: 20000000 }, // ₹2,00,000 -> ₹2L
-    bounced: { count: 1, amount: 5000000 },       // ₹50,000 -> ₹0.5L
+    late: { count: 1, amount: 5000000 },       // ₹50,000 -> ₹0.5L
     followup: { count: 3, amount: 25000000 },     // ₹2,50,000 -> ₹2.5L
     upcoming: { count: 4, amount: 1000000000 }    // ₹1,00,00,000 -> ₹1Cr
   };
@@ -106,7 +122,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   };
   const laterCheque = { ...cheque, id: 'later-cheque', borrower_name: 'Later Borrower', scheduled_date: '2026-11-07', amount_paise: 50000000 };
   const passedCheque = { ...cheque, id: 'passed-cheque', borrower_name: 'Passed Borrower', status: 'PASSED' };
-  const bouncedCheque = { ...cheque, id: 'bounced-cheque', borrower_name: 'Bounced Borrower', status: 'BOUNCED' };
+  const lateCheque = { ...cheque, id: 'late-cheque', borrower_name: 'Late Borrower', status: 'LATE', late_new_date: '2026-11-09' };
 
   const classListState = new Set<string>();
   const elementMap = new Map<string, any>();
@@ -230,14 +246,12 @@ test('dashboard cards navigate to cheque views and today has no result actions',
     else if (path.startsWith('/api/cheques?')) {
       const params = new URL(path, 'http://localhost').searchParams;
       const view = params.get('view');
-      const rows = view === 'today' && params.get('to') ? [laterCheque, cheque] : view === 'yesterday' ? [cheque, passedCheque, bouncedCheque] : view === 'today' ? [cheque] : [];
+      const rows = view === 'today' && params.get('to') ? [laterCheque, cheque] : view === 'yesterday' ? [cheque, passedCheque, lateCheque] : view === 'today' ? [cheque] : [];
       const date = params.get('date') || (view === 'yesterday' ? '2026-11-04' : today);
       data = { view, date, endDate: params.get('to') || date, today, yesterday: '2026-11-04', weekEnd: '2026-11-12', rows, count: rows.length, amount: rows.reduce((n, r) => n + r.amount_paise, 0) };
     } else if (path === '/api/accounts') data = [];
     else if (path === '/api/parties') data = [];
     else if (path === '/api/external-managers') data = [];
-    else if (path === '/api/notifications') data = { unread_count: 0, items: [] };
-    else if (path === '/api/bounce-reminders') data = { pending: [], pending_count: 0 };
     else throw Error('Unexpected request ' + path);
     return { ok: true, json: async () => data };
   };
@@ -311,7 +325,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   const cards = [
     ['#/cheques/today?date=', "Today's Cheques"],
     ['#/cheques/yesterday', "Yesterday's Cheques"],
-    ['#/cheques/followup', 'Bounced / Unresolved Cheques'],
+    ['#/cheques/followup', 'Late / Unresolved Cheques'],
     ['#/cheques/upcoming', 'Upcoming Cheques']
   ];
   for (const [href, title] of cards) {
@@ -416,7 +430,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   await runInNewContext('route()', context);
   assert.ok(app.innerHTML.includes('data-section="ganesh" aria-pressed="true" aria-disabled="true"'), 'last chosen type cannot be switched off');
 
-  // 8. Yesterday's cheques has Passed and Bounced buttons
+  // 8. Yesterday's cheques has Passed and Late buttons
   context.location.hash = '#/cheques/yesterday';
   await runInNewContext('route()', context);
   assert.ok(app.innerHTML.includes('<h1>Yesterday\'s Cheques</h1>'));
@@ -432,10 +446,10 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   assert.ok(!app.innerHTML.includes('Loan reference'));
   assert.ok(!app.innerHTML.includes('LN-TEST'));
   assert.ok(app.innerHTML.includes('class="yesterday-status yesterday-status-passed"'));
-  assert.ok(app.innerHTML.includes('class="yesterday-status yesterday-status-bounced"'));
+  assert.ok(app.innerHTML.includes('class="yesterday-status yesterday-status-late">Late → 9 NOV<'));
   assert.ok(app.innerHTML.includes('Showing 3 cheques'));
   assert.ok(app.innerHTML.includes('data-status="PASSED"'));
-  assert.ok(app.innerHTML.includes('data-status="BOUNCED"'));
+  assert.ok(app.innerHTML.includes('data-status="LATE"') && app.innerHTML.includes('class="late-form hide" data-id="test-cheque"'));
   assert.ok(!app.innerHTML.includes('class="result-card'));
 
   // 9. Personal Finance Dashboard renders under same Dashboard navigation section with compact amounts

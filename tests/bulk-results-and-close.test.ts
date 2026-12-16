@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/prisma-db.ts';
-import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, confirmChequeResults, closeLoan, resetChequeResult, savePartPayments, getBounceReminders } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, confirmChequeResults, closeLoan, resetChequeResult, savePartPayments } from '../src/service.prisma.ts';
 
 // Everything below rolls back. Reuses the real owner party when one exists (parties_single_owner).
 test('mark several cheques at once, and close a loan paid early', async () => {
@@ -18,10 +18,12 @@ test('mark several cheques at once, and close a loan paid early', async () => {
       const status = async (id: string) => (await one(db, 'SELECT status FROM cheques WHERE id=?', id)).status;
       const paid = async () => Number((await one(db, 'SELECT COALESCE(SUM(CASE WHEN reversal_of IS NULL THEN amount_paise ELSE -amount_paise END),0) total FROM receipts WHERE account_id=?', loan.id)).total);
 
-      // Bulk Bounced refuses a cheque not due yet; nothing is changed
-      await assert.rejects(confirmChequeResults([cheques[1].id, cheques[4].id], 'BOUNCED', actor), /not due yet/);
+      // Bulk Late with a new date that is not after every cheque date is refused; nothing is changed
+      await assert.rejects(confirmChequeResults([cheques[1].id, cheques[4].id], 'LATE', actor, undefined, shiftDate(day, 10)), /must be after/);
+      assert.deepEqual([await status(cheques[1].id), await status(cheques[4].id)], ['PENDING', 'PENDING']);
       await assert.rejects(confirmChequeResults([], 'PASSED', actor), /at least one/);
-      await assert.rejects(confirmChequeResult(cheques[4].id, 'BOUNCED', actor), /not due yet/, 'single route has the same rule');
+      await assert.rejects(confirmChequeResults([cheques[1].id], 'BOUNCED', actor), /Passed or Late/);
+      await assert.rejects(confirmChequeResult(cheques[4].id, 'LATE', actor), /mark the cheque Late/, 'single result route is Passed only');
 
       // Bulk Passed: one due + one future installment
       const passed = await confirmChequeResults([cheques[0].id, cheques[3].id], 'PASSED', actor);
@@ -29,9 +31,10 @@ test('mark several cheques at once, and close a loan paid early', async () => {
       assert.deepEqual([await status(cheques[0].id), await status(cheques[3].id)], ['PASSED', 'PASSED']);
       assert.equal(await paid(), 2000000);
 
-      // Bulk Bounced on a due one; a cheque that already has a result is refused
-      await confirmChequeResults([cheques[1].id], 'BOUNCED', actor);
-      assert.equal(await status(cheques[1].id), 'BOUNCED');
+      // Bulk Late with no date on a due one; a cheque that already has a result is refused
+      await confirmChequeResults([cheques[1].id], 'LATE', actor);
+      assert.equal(await status(cheques[1].id), 'LATE');
+      assert.equal(await one(db, 'SELECT id FROM cheques WHERE replaces_cheque_id=?', cheques[1].id), undefined, 'no date yet: no new cheque');
       await assert.rejects(confirmChequeResults([cheques[0].id, cheques[2].id], 'PASSED', actor), /already has a confirmed result/);
 
       // Part-pay installment 5 (₹2,000 of ₹10,000)
@@ -47,10 +50,9 @@ test('mark several cheques at once, and close a loan paid early', async () => {
       assert.equal((await one(db, 'SELECT status FROM accounts WHERE id=?', loan.id)).status, 'COMPLETED');
       assert.deepEqual([await status(cheques[2].id), await status(cheques[5].id)], ['PASSED', 'PASSED'], 'pending cheques passed');
       assert.equal(await status(cheques[4].id), 'SET_ASIDE', 'part-paid installment finished in parts');
-      assert.equal(await status(cheques[1].id), 'BOUNCED', 'bounced cheque stays as the reference');
+      assert.equal(await status(cheques[1].id), 'LATE', 'late cheque stays as the reference');
       const closeDeposit = await one(db, 'SELECT status,scheduled_date,receipt_id FROM cheques WHERE replaces_cheque_id=?', cheques[1].id);
       assert.deepEqual([closeDeposit.status, closeDeposit.scheduled_date, !!closeDeposit.receipt_id], ['PASSED', day, true], 'its payment is a new date, already passed');
-      assert.ok((await getBounceReminders()).pending.find((r: any) => r.cheque_id === cheques[1].id), 'reminder stays until Seen');
       const closeReceipt = await one(db, "SELECT method,received_date FROM receipts WHERE installment_id=? AND reversal_of IS NULL", cheques[5].installment_id);
       assert.deepEqual([closeReceipt.method, closeReceipt.received_date], ['EARLY_CLOSE', day]);
       await assert.rejects(closeLoan(loan.id, { receivedDate: day }, actor), /active loan/);

@@ -44,16 +44,16 @@ html,body{overflow-x:clip}
 .yesterday-table tbody tr td:first-child{box-shadow:inset 6px 0 var(--cheque-marker,#aeb4b0)}
 .yesterday-table tbody tr.yesterday-cheque-pending{--cheque-marker:#aeb4b0}
 .yesterday-table tbody tr.yesterday-cheque-passed{--cheque-marker:#27a66a}
-.yesterday-table tbody tr.yesterday-cheque-bounced{--cheque-marker:#d84c45}
+.yesterday-table tbody tr.yesterday-cheque-bounced,.yesterday-table tbody tr.yesterday-cheque-late{--cheque-marker:#d84c45}
 .yesterday-status{display:inline-flex;align-items:center;min-height:26px;padding:4px 8px;border-radius:5px;background:var(--tc-bg);color:var(--tc-secondary);font-size:11px;font-weight:650;white-space:nowrap}
 .yesterday-status-passed{background:var(--tc-green-soft);color:var(--tc-green-hover)}
-.yesterday-status-bounced{background:var(--tc-red-soft);color:var(--tc-red-hover)}
+.yesterday-status-bounced,.yesterday-status-late{background:var(--tc-red-soft);color:var(--tc-red-hover)}
 .yesterday-table .result-actions{display:flex;justify-content:flex-end;gap:8px}
 .yesterday-table .cheque-result{min-width:72px;min-height:36px;padding:8px 12px;border:1px solid transparent;border-radius:6px;color:var(--tc-surface);font-family:var(--tc-font);font-size:12px;font-weight:700;cursor:pointer;transition:background .15s ease,transform .15s ease}
 .yesterday-table .cheque-result[data-status="PASSED"]{background:var(--tc-green);border-color:var(--tc-green)}
 .yesterday-table .cheque-result[data-status="PASSED"]:hover{background:var(--tc-green-hover);border-color:var(--tc-green-hover);transform:translateY(-1px)}
-.yesterday-table .cheque-result[data-status="BOUNCED"]{background:var(--tc-red);border-color:var(--tc-red)}
-.yesterday-table .cheque-result[data-status="BOUNCED"]:hover{background:var(--tc-red-hover);border-color:var(--tc-red-hover);transform:translateY(-1px)}
+.yesterday-table .cheque-result[data-status="LATE"]{background:var(--tc-red);border-color:var(--tc-red)}
+.yesterday-table .cheque-result[data-status="LATE"]:hover{background:var(--tc-red-hover);border-color:var(--tc-red-hover);transform:translateY(-1px)}
 .yesterday-table .cheque-result:disabled{background:var(--tc-line);border-color:var(--tc-line);color:var(--tc-ink);cursor:wait;transform:none}
 .yesterday-table .cheque-result:disabled:hover{background:var(--tc-line);border-color:var(--tc-line);color:var(--tc-ink)}
 .result-done{color:var(--tc-secondary);font-size:12px}

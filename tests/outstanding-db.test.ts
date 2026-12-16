@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, one, all, transaction } from '../src/prisma-db.ts';
-import { uuid, now, today, shiftDate, createAccount, updateAccount, confirmChequeResult, addRedeposit, setInstallmentDecision, resetChequeResult } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, updateAccount, confirmChequeResult, addRedeposit, setInstallmentDecision, resetChequeResult, markChequeLate } from '../src/service.prisma.ts';
 import { externalManagerRules } from '../src/external-managers.ts';
 import { outstandingReport } from '../src/outstanding.ts';
 
-// Outstanding Amount against real rows: one loan of each type, with a bounce, a new date, a cancel and a reversal.
+// Outstanding Amount against real rows: one loan of each type, with a Late cheque, a new date, a cancel and a reversal.
 test('outstanding amount: my share of what is still owed, per type, from the database', async () => {
   const actor = uuid(), borrower = uuid(), partner = uuid(), day = today(), week = shiftDate(day, -7);
   const [ganesh, trueFinance] = externalManagerRules().map(rule => rule.id);
@@ -20,7 +20,7 @@ test('outstanding amount: my share of what is still owed, per type, from the dat
       const schedule = (count: number) => ({ mode: 'COUNT', count, firstDate: week, intervalDays: 7 });
       const base = { borrowerId: borrower, rate: '10', agreementDate: week, basis: 'FACE_SHARE', ownerCashSource: 'OUTSIDE' };
 
-      // Solo ₹10,000 in 2 cheques; the first bounces, gets a new date, then passes
+      // Solo ₹10,000 in 2 cheques; the first is late, gets a new date, then passes
       const solo = await createAccount({ ...base, type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', face: '10000', partners: [], schedule: schedule(2) }, actor);
       // Joint ₹30,000: Ayyappan ₹20,000 + partner ₹10,000, 3 cheques; the first passes
       const joint = await createAccount({ ...base, type: 'JOINT_SELF_MANAGED', arrangement: 'NONE', face: '30000', partners: [{ partyId: partner, amount: '10000' }], partnerCustody: [{ partyId: partner, custody: 'DIRECT' }], schedule: schedule(3) }, actor);
@@ -33,10 +33,10 @@ test('outstanding amount: my share of what is still owed, per type, from the dat
       const owed = async (id: string) => (await rowOf(id))?.ownOwed ?? 0;
       assert.deepEqual([await owed(solo.id), await owed(joint.id), await owed(viaGanesh.id), await owed(viaPool.id)], [1000000, 2000000, 5000000, 4000000], 'nothing paid yet: my full share');
 
-      // A bounce is not a payment: still owed. Its new date passing is.
+      // Late is not a payment: still owed. Its new date passing is.
       const soloCheques = await all(db, 'SELECT c.id FROM cheques c JOIN installments i ON i.id=c.installment_id WHERE c.account_id=? ORDER BY i.sequence_no', solo.id);
-      await confirmChequeResult(soloCheques[0].id, 'BOUNCED', actor);
-      assert.equal(await owed(solo.id), 1000000, 'bounced: still owed in full');
+      await markChequeLate(soloCheques[0].id, actor);
+      assert.equal(await owed(solo.id), 1000000, 'late: still owed in full');
       const newDate = await addRedeposit(soloCheques[0].id, day, actor);
       assert.equal(await owed(solo.id), 1000000, 'a new date alone changes nothing');
       await confirmChequeResult(newDate.id, 'PASSED', actor);

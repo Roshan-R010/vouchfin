@@ -49,8 +49,7 @@ function makeContext() {
   const calls: Array<{ path: string; method?: string; body?: string }> = [];
   const requests: string[] = [];
   const fetchHandlers: Record<string, () => any> = {
-    '/api/me': () => ({ login: true }),
-    '/api/notifications': () => ({ unread_count: 0, items: [] })
+    '/api/me': () => ({ login: true })
   };
   const fetch = async (path: string, options: any = {}) => {
     requests.push(path);

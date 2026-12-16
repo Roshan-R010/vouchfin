@@ -91,8 +91,6 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
       else if (path === '/api/parties') data = parties;
       else if (path === '/api/external-managers') data = [];
       else if (path === '/api/accounts/loan-1') data = { account, installments, contributions: [], receipts: [], distributions: [], collected_paise: 0 };
-      else if (path === '/api/notifications') data = { unread_count: 0, items: [] };
-      else if (path === '/api/bounce-reminders') data = { pending: [], pending_count: 0 };
       else if (/^\/api\/accounts\/[\w-]+\/documents$/.test(path)) data = [];
       else if (/^\/api\/dashboard\//.test(path)) data = {};
       else throw new Error('Unhandled fetch: ' + path);
@@ -126,6 +124,7 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
   // Solo: a Passed cheque shows its received date, which can be changed; the bulk bar asks for the date too
   assert.ok(rowOf(html, 1).includes('class="received-on received-edit" data-id="inst-1"') && rowOf(html, 1).includes('data-current="2026-10-06"'));
   assert.ok(html.includes('id="bulkReceivedDate"') && html.includes('min="2026-11-01"'), 'bulk Passed takes a received date');
+  assert.ok(html.includes('id="bulkLateBtn"') && html.includes('id="bulkLateDate"') && !html.includes('bulkBouncedBtn'), 'bulk Late with one optional new date');
   // ⋯ Close loan: everything still open (₹10,000 left on #2 + ₹20,000 on #3)
   assert.ok(html.includes('id="closeLoanBtn"'), '⋯ menu offers Close loan');
   assert.ok(html.includes('Close loan · ₹30,000'));
@@ -135,7 +134,14 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
   await runInNewContext('route()', context);
   const due = rowOf(app.innerHTML, 4);
   assert.ok(due.includes('data-status="PASSED"') && due.includes('class="passed-form hide" data-id="inst-4" data-cheque="cheque-4"'), 'cheque Passed asks for the date');
+  // Late sits beside Passed and asks for an optional new date after the cheque date
+  assert.ok(due.includes('class="cheque-result-detail late" data-id="cheque-4" data-status="LATE"'), 'Late button');
+  assert.ok(due.includes('class="late-form hide" data-id="cheque-4"') && due.includes('min="2026-11-26"') && !due.includes('late-date" name="newDate" required'), 'optional new date, after the cheque date');
+  assert.ok(!due.includes('BOUNCED') && !due.includes('Bounce'));
   installments.pop();
+  // a cheque not due yet can be marked Late (no Passed yet)
+  const future = rowOf(html, 3);
+  assert.ok(future.includes('data-id="cheque-3" data-status="LATE"') && !future.includes('data-id="cheque-3" data-status="PASSED"'), 'future cheque: Late only');
 
   // #2 complete → green bar, icon moves to #3
   installments[1].paid_paise = 2000000;
@@ -147,29 +153,31 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
   assert.equal((html.match(/class="part-pay-icon"/g) || []).length, 1);
   assert.ok(rowOf(html, 3).includes('class="part-pay-icon"'), 'icon on #3');
 
-  // #3 bounced → locked: only "＋ New date" (no Passed, no part payments, no date edit, not selectable)
-  Object.assign(installments[2], { cheque_status: 'BOUNCED', cheque_date: '2099-01-05', bounced_on: '2026-12-01' });
+  // #3 late with no date yet → locked: only "＋ New date" (no Passed, no part payments, no date edit, not selectable)
+  Object.assign(installments[2], { cheque_status: 'LATE', cheque_date: '2099-01-05', late_on: '2026-12-01' });
   await runInNewContext('route()', context);
   html = app.innerHTML;
   let row3 = rowOf(html, 3);
-  assert.ok(row3.includes('redeposit-open') && row3.includes('＋ New date'), 'bounced row offers a new date');
-  assert.ok(!row3.includes('data-status="PASSED"') && !row3.includes('cheque-result-detail bounced'), 'no Passed / Bounce on a bounced row');
+  assert.ok(row3.includes('Late · no date yet') && row3.includes('marked 1 DEC 26'), 'late row says so and when it was marked');
+  assert.ok(row3.includes('redeposit-open') && row3.includes('＋ New date') && row3.includes('min="2099-01-06"'), 'late row offers a new date after its own');
+  assert.ok(!row3.includes('data-status="PASSED"') && !row3.includes('data-status="LATE"'), 'no Passed / Late on a late row');
   assert.ok(!row3.includes('part-pay-icon') && !row3.includes('bulk-pick') && !row3.includes('installment-date'), 'locked');
 
-  // #3 given a new date → the bounced cheque becomes a reference row above, the new one (↳) acts as a normal installment
-  Object.assign(installments[2], { cheque_id: 'cheque-3b', cheque_status: 'PENDING', cheque_date: '2099-02-01', replaces_cheque_id: 'cheque-3', bounced_on: null,
-    earlier_cheques: [{ id: 'cheque-3', scheduled_date: '2099-01-05', amount_paise: 2000000, status: 'BOUNCED' }] });
+  // #3 given a new date → the late cheque becomes a reference row above, the new one (↳) acts as a normal installment
+  Object.assign(installments[2], { cheque_id: 'cheque-3b', cheque_status: 'PENDING', cheque_date: '2099-02-01', replaces_cheque_id: 'cheque-3', late_on: null,
+    earlier_cheques: [{ id: 'cheque-3', scheduled_date: '2099-01-05', amount_paise: 2000000, status: 'LATE', late_marked_on: '2026-12-01' }] });
   await runInNewContext('route()', context);
   html = app.innerHTML;
   const ref = html.split('<tr').find(r => r.includes('data-ref-seq="3"')) || '';
-  assert.ok(ref.includes('Bounced') && ref.includes('Reference'), 'bounced cheque kept as a reference row');
+  assert.ok(ref.includes('Late · marked 1 DEC') && ref.includes('Reference'), 'late cheque kept as a reference row');
   assert.ok(!ref.includes('<button') && !ref.includes('<input'), 'reference row cannot be edited');
   assert.ok(html.indexOf('data-ref-seq="3"') < html.indexOf('data-seq="3"'), 'reference row sits above the new one');
   row3 = rowOf(html, 3);
   assert.ok(row3.includes('redeposit-mark') && row3.includes('value="2099-02-01"'), 'new row shows ↳ and its own date');
   assert.ok(row3.includes('class="bulk-pick" data-id="cheque-3b"') && row3.includes('part-pay-icon'), 'new row works like any installment');
   assert.ok(row3.includes('redeposit-remove'), 'a new date with nothing recorded can be removed');
-  assert.ok(html.includes('data-id="cheque-3" data-status="BOUNCED" data-bounced="" data-new-date="1"'), 'Undo Bounced is offered for the cheque behind the new date');
+  assert.ok(html.includes('data-id="cheque-3" data-status="LATE" data-late="" data-new-date="1"'), 'Undo Late is offered for the cheque behind the new date');
+  assert.ok(html.includes('Undo Passed / Late') && row3.includes('data-id="cheque-3b" data-status="LATE"'), 'the new date can be late again');
   Object.assign(installments[2], { cheque_id: 'cheque-3', cheque_status: 'PENDING', cheque_date: null, replaces_cheque_id: null, earlier_cheques: [] });
 
   // Pure helpers used by the panel
@@ -186,7 +194,7 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
   const can = (me: string, page: string, action?: string) => runInNewContext(`(()=>{const keep=state.me;state.me=${me};try{return canDo(${JSON.stringify(page)}${action ? ',' + JSON.stringify(action) : ''});}finally{state.me=keep;}})()`, context);
   const clerk = `{role:'EMPLOYEE',allowedPages:['loans','receipts'],allowedActions:['confirm_cheque_result']}`;
   assert.equal(can(clerk, 'receipts', 'confirm_cheque_result'), true, 'close loan allowed');
-  assert.equal(can(clerk, 'cheques', 'confirm_cheque_result'), false, 'no Cheques page → no bulk Passed / Bounced');
+  assert.equal(can(clerk, 'cheques', 'confirm_cheque_result'), false, 'no Cheques page → no bulk Passed / Late');
   assert.equal(can(clerk, 'cheques', 'edit_finalized_records'), false);
   assert.equal(can(`{role:'ADMIN'}`, 'cheques', 'edit_finalized_records'), true);
 
@@ -197,8 +205,8 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
     { id: 'tinst-2', sequence_no: 2, due_date: '2026-11-05', amount_paise: 3000000, paid_paise: 0, passed_receipts: 0, decision: 'CANCELLED', part_payments: [] });
   await runInNewContext('route()', context);
   const through = app.innerHTML;
-  assert.ok(through.includes('>Undo Passed</button>'), 'Through loans offer Undo Passed (no Bounced)');
-  assert.ok(through.includes('data-id="tinst-1" data-status="PASSED" data-bounced="" data-new-date="" data-through="1"'), 'the passed installment is listed, even on a completed loan');
+  assert.ok(through.includes('>Undo Passed</button>'), 'Through loans offer Undo Passed (no Late)');
+  assert.ok(through.includes('data-id="tinst-1" data-status="PASSED" data-late="" data-new-date="" data-through="1"'), 'the passed installment is listed, even on a completed loan');
   assert.ok(!through.includes('data-id="tinst-2"'), 'a cancelled installment is not');
   // the received date sits next to Paid and can be changed on a Passed installment
   assert.ok(rowOf(through, 1).includes('class="received-on received-edit" data-id="tinst-1"'), 'received date is editable');

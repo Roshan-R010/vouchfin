@@ -77,6 +77,11 @@ html,body{overflow-x:clip}
 .today-search input{width:100%;min-height:36px;padding:8px 12px;border:1px solid var(--tc-line);border-radius:6px;background:var(--tc-surface);color:var(--tc-ink);font-family:var(--tc-font);font-size:12px}
 .today-search input::placeholder{color:var(--tc-muted)}
 .today-table-wrap{overflow-x:auto}
+/* a Late cheque stays on its old date for reference: muted, never in the count or total */
+.today-table tr.today-late-row td{color:var(--tc-secondary);opacity:.75}
+.today-table tr.today-late-row td strong{font-weight:500}
+.today-table tr.today-late-row td.money{text-decoration:line-through}
+.late-note{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:var(--tc-red-soft);color:var(--tc-red-hover);font-size:11px;font-weight:700;white-space:nowrap}
 .today-table{width:100%;border-collapse:collapse;table-layout:fixed}
 .today-table th{padding:12px 24px;background:var(--tc-bg);color:var(--tc-secondary);font-family:var(--tc-font);font-size:11px;font-weight:650;letter-spacing:0;text-transform:none;text-align:left}
 .today-table th:first-child{width:72%}.today-table th:last-child{width:28%;text-align:right}

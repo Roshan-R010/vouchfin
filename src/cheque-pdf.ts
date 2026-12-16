@@ -1,4 +1,5 @@
-type DepositRow={scheduled_date?:string|null;borrower_name?:string|null;borrower_person_name?:string|null;organization_name?:string|null;borrower_phone?:string|null;amount_paise:number;sequence_no?:number|null;installment_count?:number|null};
+import { countedCheques, lateLabel } from './domain/late-cheques.ts';
+type DepositRow={status?:string|null;late_new_date?:string|null;scheduled_date?:string|null;borrower_name?:string|null;borrower_person_name?:string|null;organization_name?:string|null;borrower_phone?:string|null;amount_paise:number;sequence_no?:number|null;installment_count?:number|null};
 type DepositReport={view?:string;date:string;endDate?:string;rows:DepositRow[];count:number;amount:number};
 export const formatInr=(paise:number)=>'INR '+formatAmount(paise);
 /** Indian-grouped rupees with paise, no currency prefix: 1,87,500.00 */
@@ -12,10 +13,11 @@ const titleDate=(value:string)=>{const [,month,day]=value.split('-');return `${M
 const HELVETICA:Record<string,number>={' ':278,',':278,'.':278,'|':260,'-':333,'&':667,'0':556,'1':556,'2':556,'3':556,'4':556,'5':556,'6':556,'7':556,'8':556,'9':556};
 export const textWidth=(value:string,size:number)=>[...value].reduce((total,char)=>total+(HELVETICA[char]??(char===char.toLowerCase()?556:667)),0)*size/1000;
 
-/** Cheque Schedule: title and column headings on page 1 only, one bar per date, S.No / party (n|N) / amount rows, total at the end. */
+/** Cheque Schedule: title and column headings on page 1 only, one bar per date, S.No / party (n|N) / amount rows, total at the end.
+ *  A Late cheque stays on its old date, muted with "Late -> 5 DEC" / "Late - no date yet", with no S.No and outside every count and total. */
 export function chequeDepositPdf(report:DepositReport):Buffer{
   const skipMarked=report.view!=='schedule';
-  const INK='0.10 0.13 0.11',MUTED='0.45 0.48 0.46',GRID='0.82 0.84 0.81',SNO_FILL='0.95 0.96 0.94',HEAD_FILL='0.92 0.93 0.91',DATE_FILL='0.93 0.96 0.99';
+  const INK='0.10 0.13 0.11',MUTED='0.45 0.48 0.46',LATE_INK='0.72 0.40 0.05',GRID='0.82 0.84 0.81',SNO_FILL='0.95 0.96 0.94',HEAD_FILL='0.92 0.93 0.91',DATE_FILL='0.93 0.96 0.99';
   const LEFT=42,RIGHT=553,SNO_W=40,NAME_X=LEFT+SNO_W+10,AMOUNT_RIGHT=RIGHT-10,ROW_H=20,TOP=800,BOTTOM=60;
   const pages:string[][]=[];let page:string[]=[],y=TOP;
   const text=(font:'F1'|'F2',size:number,x:number,at:number,value:string,color=INK)=>{page.push(`${color} rg`,'BT',`/${font} ${size} Tf`,`${x.toFixed(2)} ${at} Td`,`(${safe(value)}) Tj`,'ET');};
@@ -44,19 +46,22 @@ export function chequeDepositPdf(report:DepositReport):Buffer{
   for(const [day,rows] of [...groups.entries()].sort(([a],[b])=>a.localeCompare(b))){
     need(24+ROW_H*2);
     band(y,24,DATE_FILL);sides(y,24,false);
-    text('F2',10,LEFT+8,y-16,`${shortDate(day)}  |  ${rows.length} cheque${rows.length===1?'':'s'}`);
-    right('F2',10,AMOUNT_RIGHT,y-16,formatAmount(rows.reduce((total,row)=>total+row.amount_paise,0)));
+    const counted=countedCheques(rows.map(row=>({status:row.status||'',amount_paise:row.amount_paise})));
+    text('F2',10,LEFT+8,y-16,`${shortDate(day)}  |  ${counted.count} cheque${counted.count===1?'':'s'}`);
+    right('F2',10,AMOUNT_RIGHT,y-16,formatAmount(counted.amount));
     y-=24;rule(y);
     for(const row of rows){
       need(ROW_H);
-      sno++;
+      const late=row.status==='LATE';
       page.push(`${SNO_FILL} rg`,`${LEFT} ${y-ROW_H} ${SNO_W} ${ROW_H} re f`);
       sides(y,ROW_H);
-      right('F1',9.5,LEFT+SNO_W-8,y-14,String(sno),MUTED);
+      if(!late){sno++;right('F1',9.5,LEFT+SNO_W-8,y-14,String(sno),MUTED);}
       const name=String(row.borrower_name||row.organization_name||row.borrower_person_name||'Borrower').slice(0,46);
-      text('F2',10,NAME_X,y-14,name);
-      if(row.sequence_no&&row.installment_count)text('F1',9,NAME_X+textWidth(name,10)+7,y-14,`${row.sequence_no}|${row.installment_count}`,MUTED);
-      right('F1',10,AMOUNT_RIGHT,y-14,formatAmount(row.amount_paise));
+      text(late?'F1':'F2',10,NAME_X,y-14,name,late?MUTED:INK);
+      let after=NAME_X+textWidth(name,10)+7;
+      if(row.sequence_no&&row.installment_count){const no=`${row.sequence_no}|${row.installment_count}`;text('F1',9,after,y-14,no,MUTED);after+=textWidth(no,9)+8;}
+      if(late)text('F2',9,after,y-14,lateLabel(row.late_new_date,true),LATE_INK);
+      right('F1',10,AMOUNT_RIGHT,y-14,formatAmount(row.amount_paise),late?MUTED:INK);
       y-=ROW_H;rule(y);
     }
   }

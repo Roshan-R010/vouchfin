@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, one, all, transaction } from '../src/prisma-db.ts';
-import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, confirmChequeResults, resetChequeResult, setInstallmentDecision, undoInstallmentPassed, savePartPayments, completeIfSettled } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, confirmChequeResults, resetChequeResult, setInstallmentDecision, undoInstallmentPassed, savePartPayments, completeIfSettled, markChequeLate } from '../src/service.prisma.ts';
 import { externalManagerRules } from '../src/external-managers.ts';
 
 // A loan completes by itself once nothing is left to collect, whichever way the last money came in; undo reopens it.
@@ -39,11 +39,11 @@ test('loans complete when the last installment is paid, and reopen when that is 
       await savePartPayments(cb[2].installment_id, [{ receivedDate: day, amount: '400' }, { receivedDate: day, amount: '600' }], actor);
       assert.equal(await status(b.id), 'COMPLETED', 'paid in parts');
 
-      // Bounced is not paid; its new date passing is
+      // Late is not paid
       const c = await solo(); const cc = await chequesOf(c.id);
       await confirmChequeResults([cc[1].id, cc[2].id], 'PASSED', actor);
-      await confirmChequeResult(cc[0].id, 'BOUNCED', actor);
-      assert.equal(await status(c.id), 'ACTIVE', 'bounced: still owed');
+      await markChequeLate(cc[0].id, actor);
+      assert.equal(await status(c.id), 'ACTIVE', 'late: still owed');
 
       // Through: Passed + Cancelled covers everything → Completed; undoing the Cancel reopens
       const t = await createAccount({ type: 'EXTERNAL', managerId: ganesh, face: '2000', rate: '10', agreementDate: start, basis: 'FACE_SHARE', partners: [], schedule: { mode: 'COUNT', count: 2, firstDate: start, intervalDays: 7 } }, actor);

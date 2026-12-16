@@ -146,7 +146,7 @@ const call = (base: string, s: { cookie: string; csrf: string }, method: string,
   fetch(base + path, { method, headers: { cookie: s.cookie, 'x-csrf-token': s.csrf, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
 
 test('HTTP: Employees without the page get 403; Admin works; client-side privilege escalation is refused; changes apply on the next request', async () => {
-  const allPages = ['business_dashboard', 'personal_dashboard', 'loans', 'receipts', 'cheques', 'distributions', 'parties', 'documents', 'cash', 'notifications', 'audit'];
+  const allPages = ['business_dashboard', 'personal_dashboard', 'loans', 'receipts', 'cheques', 'distributions', 'parties', 'documents', 'cash', 'audit'];
   const plain = await mk('EMPLOYEE', allPages), admin = await mk('ADMIN'), owner = await mk('OWNER'), target = await mk('EMPLOYEE', ['loans']);
   const sPlain = await seedSession(plain), sAdmin = await seedSession(admin), sTarget = await seedSession(target);
   try {

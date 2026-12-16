@@ -10,8 +10,8 @@ const TITLES: Record<string, string> = {
   'account.funded': 'Loan funding confirmed', 'account.status_changed': 'Loan status changed', 'account.closed_early': 'Loan closed (paid early)',
   'party.created': 'Borrower or partner added', 'party.updated': 'Borrower or partner edited', 'party.deleted': 'Borrower or partner deleted',
   'receipt.recorded': 'Payment received', 'receipt.reversed': 'Payment reversed',
-  'cheque.passed_confirmed': 'Cheque passed', 'cheque.bounced_confirmed': 'Cheque bounced', 'cheque.result_undone': 'Cheque result undone',
-  'cheque.redeposit_added': 'Bounced cheque given a new date', 'cheque.redeposit_removed': 'New date removed', 'cheque.redeposit_date_changed': 'New date moved',
+  'cheque.passed_confirmed': 'Cheque passed', 'cheque.late_marked': 'Cheque late', 'cheque.bounced_confirmed': 'Cheque late', 'cheque.result_undone': 'Cheque result undone',
+  'cheque.redeposit_added': 'Late cheque given a new date', 'cheque.redeposit_removed': 'New date removed', 'cheque.redeposit_date_changed': 'New date moved',
   'installment.date_changed': 'Installment date moved', 'installment.cancelled': 'Installment cancelled', 'installment.cancel_undone': 'Installment cancel undone',
   'installment.part_payments_saved': 'Part payments updated',
   'document.created': 'Document uploaded', 'document.deleted': 'Document deleted',
@@ -54,6 +54,7 @@ export function activityEvents(rows: any[]): ActivityEvent[] {
       else if (key === 'account.closed_early') note = detail.replace(/; \d+ paise/, '');
       else if (key === 'installment.date_changed' || key === 'installment.part_payments_saved' || key === 'cheque.redeposit_date_changed') note = detail;
       else if (key === 'cheque.redeposit_added') note = detail.replace(/; amount \d+ paise$/, '');
+      else if (key === 'cheque.late_marked') note = detail.replace(/; amount \d+ paise$/, '').replace(/^(\S+) -> (no date yet|\S+)$/, (_, due, next) => `Due ${due}, ${next === 'no date yet' ? next : 'new date ' + next}`);
       else if (r.entity === 'user') note = emailIn(detail);
       const loanEvent = !['party', 'user'].includes(r.entity);
       return {

@@ -1694,6 +1694,8 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .cheque-result-detail.passed{border:1px solid #277b52;background:#277b52;color:#fff}
 .cheque-result-detail.bounced{border:1px solid #a94237;background:#fff;color:#a94237}
 .cheque-result-detail.passed:hover{background:#145e38}.cheque-result-detail.bounced:hover{background:#fff0ed}
+.cheque-result-detail.late{border:1px solid #b5651d;background:#fff;color:#a2541a}
+.cheque-result-detail.late:hover{background:#fff5ec}
 .loan-detail-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:0 22px 24px}
 .loan-detail-chart{border:1px solid #e2e7e0;border-radius:9px;padding:20px;min-width:0}
 .loan-detail-chart h3{font-size:15px;margin:0 0 20px}
@@ -1842,9 +1844,9 @@ body,.metric-card .value,.card h2,.login-card h2{font-family:'DM Sans',system-ui
 .close-loan-summary{margin:0 0 12px;font-size:15px}
 .close-loan-panel .part-panel-actions{grid-column:1/-1}
 @media(max-width:760px){.bulk-result-actions{margin-left:0;width:100%}.bulk-result-actions .cheque-result-detail{flex:1;min-height:40px;font-size:13px}.loan-detail-installments .bulk-pick{width:22px;height:22px}}
-/* Loan page: a cheque that bounced before it was passed keeps a note */
+/* Loan page: a cheque marked Late (was Bounced) before it was paid keeps a note */
 .bounced-earlier{display:inline-block;margin-left:6px;padding:2px 7px;border:1px solid #e8aca3;border-radius:999px;background:#fff4f2;color:#a94237;font-size:11px;font-weight:700;white-space:nowrap}
-/* Loan page: a bounced cheque stays as a locked reference row; its new date sits under it (↳) */
+/* Loan page: a late cheque stays as a locked reference row; its new date sits under it (↳) */
 .loan-detail-installments tr.installment-reference td{background:#fbf7f6;color:#7a6f6c}
 .loan-detail-installments tr.installment-reference + tr td{border-top:0}
 .reference-note{margin-left:6px;font-size:11px;font-weight:700;color:#8b817e;text-transform:uppercase;letter-spacing:.04em}
@@ -1864,6 +1866,15 @@ button.received-on:hover span{opacity:1}
 .passed-form{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px;padding:6px 8px;border:1px solid #cfe3d3;border-radius:8px;background:#f6fbf7}
 .loan-detail-result>.passed-form.received-form{margin-top:0;margin-left:8px}
 .passed-form.hide{display:none}
+/* Late: optional new date, inline like the Received on form */
+.late-form{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px;padding:6px 8px;border:1px solid #efd2b8;border-radius:8px;background:#fffaf5}
+.late-form.hide{display:none}
+.late-form .late-date{min-height:32px}
+.late-optional{font-weight:500;color:#7a6f6c}
+.late-cancel{border:0;background:transparent;color:#7a6f6c;cursor:pointer;font-size:14px}
+.late-marked{margin-left:6px;font-size:11px;font-weight:600;color:#8b817e;white-space:nowrap}
+.bulk-late-date input{min-height:32px}
+@media(max-width:760px){.late-form .late-date{font-size:16px}}
 .passed-form-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#4b5b4e}
 .passed-form .passed-date{min-height:32px}
 .passed-form-amount{font-size:12px;font-weight:700;color:#2f6b3a}

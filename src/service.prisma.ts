@@ -7,6 +7,8 @@ import { scheduleByAmount, scheduleByCount, manualSchedule, scheduleDates } from
 import { externalManagerRule } from './external-managers.ts';
 import { postLoanCash, postReceiptCash, reverseCashSource, loanCashChoices } from './cash.prisma.ts';
 import { getOwnerPartyId } from './owner-party.ts';
+import { lateChequeHistory } from './loan-list.ts';
+import { checkLateDate, countedCheques } from './domain/late-cheques.ts';
 import type { GoogleIdentity } from './auth/google.ts';
 import { ALL_PAGE_KEYS, ALL_ACTION_KEYS } from './auth/permissions.ts';
 
@@ -137,8 +139,8 @@ export async function accountView(id:string) {
     WHERE a.id=?`,id);
   if(!account)fail('Loan not found.',404);
   const contributions=await all(db,'SELECT c.*,p.name party_name FROM contributions c JOIN parties p ON p.id=c.party_id WHERE account_id=? ORDER BY (CASE WHEN p.roles ILIKE \'%OWNER%\' THEN 0 ELSE 1 END),p.name',id);
-  const installments=await all(db,`SELECT i.*,c.id cheque_id,c.status cheque_status,c.scheduled_date cheque_date,c.replaces_cheque_id,(SELECT br.bounce_date FROM bounce_reminders br WHERE br.cheque_id=c.id AND br.status<>'CANCELLED') bounced_on,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise,(SELECT COUNT(*) FROM receipts r WHERE r.installment_id=i.id AND r.reversal_of IS NULL AND r.method<>'PART' AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=r.id)) passed_receipts,(SELECT MAX(r.received_date) FROM receipts r WHERE r.installment_id=i.id AND r.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=r.id)) received_on FROM installments i LEFT JOIN cheques c ON c.installment_id=i.id AND ${CURRENT_CHEQUE('c')} WHERE i.account_id=? ORDER BY i.sequence_no`,id);
-  const earlier=await all(db,`SELECT c.id,c.installment_id,c.scheduled_date,c.amount_paise,c.status,c.result_confirmed_on FROM cheques c WHERE c.account_id=? AND NOT ${CURRENT_CHEQUE('c')} ORDER BY c.created_at`,id);
+  const installments=await all(db,`SELECT i.*,c.id cheque_id,c.status cheque_status,c.scheduled_date cheque_date,c.replaces_cheque_id,c.late_marked_on late_on,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise,(SELECT COUNT(*) FROM receipts r WHERE r.installment_id=i.id AND r.reversal_of IS NULL AND r.method<>'PART' AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=r.id)) passed_receipts,(SELECT MAX(r.received_date) FROM receipts r WHERE r.installment_id=i.id AND r.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=r.id)) received_on FROM installments i LEFT JOIN cheques c ON c.installment_id=i.id AND ${CURRENT_CHEQUE('c')} WHERE i.account_id=? ORDER BY i.sequence_no`,id);
+  const earlier=await all(db,`SELECT c.id,c.installment_id,c.scheduled_date,c.amount_paise,c.status,c.result_confirmed_on,c.late_marked_on FROM cheques c WHERE c.account_id=? AND NOT ${CURRENT_CHEQUE('c')} ORDER BY c.created_at`,id);
   for(const i of installments)i.earlier_cheques=earlier.filter(c=>c.installment_id===i.id).map(({installment_id,...c})=>c);
   const parts=await all(db,`SELECT id,installment_id,received_date,amount_paise FROM receipts WHERE account_id=? AND ${ACTIVE_PART} ORDER BY received_date,created_at`,id);
   for(const i of installments)i.part_payments=parts.filter(p=>p.installment_id===i.id).map(({id,received_date,amount_paise})=>({id,received_date,amount_paise}));
@@ -385,10 +387,10 @@ export async function borrowerProfile(id:string) {
   const loans=await all(db,`SELECT a.id,a.reference,a.type,a.agreement_date,a.face_paise,a.status,a.manager_id,m.name manager_name,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.account_id=a.id),0) collected_paise FROM accounts a LEFT JOIN parties m ON m.id=a.manager_id WHERE ${scope} ORDER BY a.created_at DESC`,id,id);
   const outstandingPaise=loans.filter(l=>l.type==='SOLO_SELF_MANAGED'||l.type==='JOINT_SELF_MANAGED').reduce((sum,l)=>sum+(l.face_paise-l.collected_paise),0);
   const totalLoans=loans.length,activeLoans=loans.filter(l=>l.status==='ACTIVE').length;
-  const bounced=await one(db,`SELECT COUNT(*) count FROM cheques c JOIN accounts a ON a.id=c.account_id WHERE c.status='BOUNCED' AND (${scope})`,id,id);
-  const bounceHistory=await all(db,`SELECT a.id account_id,a.reference,c.amount_paise,c.result_confirmed_on bounce_date,br.status resolved_status FROM cheques c JOIN accounts a ON a.id=c.account_id LEFT JOIN bounce_reminders br ON br.cheque_id=c.id WHERE c.status='BOUNCED' AND (${scope}) ORDER BY c.result_confirmed_on DESC`,id,id);
+  // every cheque ever marked Late, kept as history even when its new date was later paid
+  const lateCheques=await lateChequeHistory(`(${scope})`,[id,id]);
   const documents=await all(db,`SELECT d.id,d.account_id,a.reference account_reference,d.original_filename,d.category,d.mime_type,d.created_at FROM loan_documents d JOIN accounts a ON a.id=d.account_id WHERE ${scope} ORDER BY d.created_at DESC`,id,id);
-  return {record,contacts,overview:{totalLoans,activeLoans,outstandingPaise,bouncedChequeCount:bounced.count},loans,bounceHistory,documents};
+  return {record,contacts,overview:{totalLoans,activeLoans,outstandingPaise,lateChequeCount:lateCheques.length},loans,lateCheques,documents};
 }
 
 export async function recordReceipt(data:any,accountId:string,actor:string) {
@@ -452,13 +454,12 @@ async function partPayments(installmentId:string):Promise<PartPayment[]> {
 }
 
 /** Cheque follows part mode: SET_ASIDE while part payments exist; when none are left it goes back to
- *  BOUNCED if it had bounced (the bounce is only a mark), otherwise PENDING. */
+ *  LATE if it was marked Late (the mark stays), otherwise PENDING. */
 export async function syncPartMode(installmentId:string):Promise<void> {
   const count=(await partPayments(installmentId)).length;
-  if(count>0){await run(db,`UPDATE cheques c SET status='SET_ASIDE',updated_at=? WHERE c.installment_id=? AND c.status IN ('PENDING','BOUNCED') AND ${CURRENT_CHEQUE('c')}`,now(),installmentId);return;}
-  // older data: a bounced cheque that was part-paid goes back to Bounced
-  const bounced=await one(db,`SELECT 1 FROM cheques c JOIN bounce_reminders br ON br.cheque_id=c.id AND br.status<>'CANCELLED' WHERE c.installment_id=? AND ${CURRENT_CHEQUE('c')}`,installmentId);
-  await run(db,`UPDATE cheques c SET status=?,updated_at=? WHERE c.installment_id=? AND c.status='SET_ASIDE' AND ${CURRENT_CHEQUE('c')}`,bounced?'BOUNCED':'PENDING',now(),installmentId);
+  if(count>0){await run(db,`UPDATE cheques c SET status='SET_ASIDE',updated_at=? WHERE c.installment_id=? AND c.status IN ('PENDING','LATE') AND ${CURRENT_CHEQUE('c')}`,now(),installmentId);return;}
+  // older data: a bounced (now Late) cheque that was part-paid goes back to Late
+  await run(db,`UPDATE cheques c SET status=CASE WHEN c.late_marked_on IS NULL THEN 'PENDING' ELSE 'LATE' END,updated_at=? WHERE c.installment_id=? AND c.status='SET_ASIDE' AND ${CURRENT_CHEQUE('c')}`,now(),installmentId);
 }
 
 /** Replace an installment's part payments with `rows` (the whole panel). Unchanged rows are kept; changed/removed ones are reversed. */
@@ -471,7 +472,7 @@ export async function savePartPayments(installmentId:string,rows:PartPaymentRow[
     if(i.account_status!=='ACTIVE')fail('Part payments can only be recorded on an active loan.');
     if(i.decision==='CANCELLED')fail('This installment is cancelled.');
     if(i.cheque_status==='PASSED')fail('Undo the cheque result first.',409);
-    if(i.cheque_status==='BOUNCED')fail('This cheque bounced. Add a new date for it, then record part payments on the new one.',409);
+    if(i.cheque_status==='LATE')fail('This cheque is late. Add a new date for it, then record part payments on the new one.',409);
     if(await one(db,`SELECT id FROM receipts WHERE installment_id=? AND method<>'PART' AND reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=receipts.id) LIMIT 1`,installmentId))
       fail('This installment already has a payment recorded another way.');
     const existing=await partPayments(installmentId),current=today();
@@ -516,15 +517,15 @@ export async function businessDashboard() {
     COALESCE(SUM(amount_paise) FILTER (WHERE status='PENDING' AND scheduled_date=yesterday_date),0) yesterday_amount,
     COUNT(*) FILTER (WHERE status='PENDING' AND scheduled_date<yesterday_date) older_count,
     COALESCE(SUM(amount_paise) FILTER (WHERE status='PENDING' AND scheduled_date<yesterday_date),0) older_amount,
-    COUNT(*) FILTER (WHERE status='BOUNCED') bounced_count,
-    COALESCE(SUM(amount_paise) FILTER (WHERE status='BOUNCED'),0) bounced_amount,
-    COUNT(*) FILTER (WHERE status='BOUNCED' OR (status='PENDING' AND scheduled_date<yesterday_date)) followup_count,
-    COALESCE(SUM(amount_paise) FILTER (WHERE status='BOUNCED' OR (status='PENDING' AND scheduled_date<yesterday_date)),0) followup_amount,
+    COUNT(*) FILTER (WHERE status='LATE') late_count,
+    COALESCE(SUM(amount_paise) FILTER (WHERE status='LATE'),0) late_amount,
+    COUNT(*) FILTER (WHERE status='LATE' OR (status='PENDING' AND scheduled_date<yesterday_date)) followup_count,
+    COALESCE(SUM(amount_paise) FILTER (WHERE status='LATE' OR (status='PENDING' AND scheduled_date<yesterday_date)),0) followup_amount,
     COUNT(*) FILTER (WHERE status='PENDING' AND scheduled_date>today_date AND scheduled_date<=week_end_date) upcoming_count,
     COALESCE(SUM(amount_paise) FILTER (WHERE status='PENDING' AND scheduled_date>today_date AND scheduled_date<=week_end_date),0) upcoming_amount
   FROM eligible CROSS JOIN dates`,current,yesterday,weekEnd);
   const group=(prefix:string)=>({count:metrics[prefix+'_count'],amount:metrics[prefix+'_amount']});
-  return {today:current,yesterday,weekEnd,metrics:{today:group('today'),yesterday:group('yesterday'),olderPending:group('older'),bounced:group('bounced'),followup:group('followup'),upcoming:group('upcoming')}};
+  return {today:current,yesterday,weekEnd,metrics:{today:group('today'),yesterday:group('yesterday'),olderPending:group('older'),late:group('late'),followup:group('followup'),upcoming:group('upcoming')}};
 }
 
 export async function collectionsForecast() {
@@ -593,17 +594,18 @@ export async function chequeList(view:string,selectedDate?:string,endDate?:strin
   const selectedEnd=date(endDate||selected);
   if((view==='today'||view==='schedule')&&selectedEnd<selected)fail('End date must be on or after start date.');
   const filters:Record<string,{where:string;params:string[]}>={
-    today:{where:"scheduled_date>=? AND scheduled_date<=? AND status='PENDING' AND paid_paise<installment_amount",params:[selected,selectedEnd]},
+    // pending cheques to deposit, plus Late ones shown on their old date (listed, never counted)
+    today:{where:"scheduled_date>=? AND scheduled_date<=? AND ((status='PENDING' AND paid_paise<installment_amount) OR status='LATE')",params:[selected,selectedEnd]},
     // every cheque in the range whatever its result (Cheque Schedule PDF default); completed loans included
     schedule:{where:"scheduled_date>=? AND scheduled_date<=?",params:[selected,selectedEnd]},
     yesterday:{where:"scheduled_date=? AND status<>'SET_ASIDE' AND (status='PASSED' OR paid_paise<installment_amount)",params:[selected]},
     older:{where:"scheduled_date<? AND status='PENDING' AND paid_paise<installment_amount",params:[selected]},
-    followup:{where:"(status='BOUNCED' OR (status='PENDING' AND scheduled_date<?)) AND paid_paise<installment_amount AND NOT superseded",params:[yesterday]},
+    followup:{where:"(status='LATE' OR (status='PENDING' AND scheduled_date<?)) AND paid_paise<installment_amount AND NOT superseded",params:[yesterday]},
     upcoming:{where:"scheduled_date>? AND scheduled_date<=? AND status='PENDING' AND paid_paise<installment_amount",params:[current,weekEnd]}
   };
   const filter=filters[view];if(!filter)fail('Unknown cheque list.');
   const rows=await all(db,`WITH operational AS (
-    SELECT c.*,NOT ${CURRENT_CHEQUE('c')} superseded,i.sequence_no,(SELECT COUNT(*) FROM installments x WHERE x.account_id=i.account_id) installment_count,i.amount_paise installment_amount,a.reference,
+    SELECT c.*,NOT ${CURRENT_CHEQUE('c')} superseded,(SELECT nx.scheduled_date FROM cheques nx WHERE nx.replaces_cheque_id=c.id) late_new_date,i.sequence_no,(SELECT COUNT(*) FROM installments x WHERE x.account_id=i.account_id) installment_count,i.amount_paise installment_amount,a.reference,
       CASE WHEN p.kind = 'PERSON' THEN p.name ELSE '' END AS borrower_person_name,
       CASE WHEN p.kind = 'ORGANIZATION' THEN p.name ELSE org.name END AS organization_name,
       COALESCE(org.name,p.name) borrower_name,
@@ -613,24 +615,26 @@ export async function chequeList(view:string,selectedDate?:string,endDate?:strin
     JOIN accounts a ON a.id=c.account_id LEFT JOIN parties p ON p.id=a.borrower_id LEFT JOIN parties org ON org.id=p.organization_id
     WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED') AND ${view==='schedule'?"a.status IN ('ACTIVE','COMPLETED')":"a.status='ACTIVE'"}
   ) SELECT * FROM operational WHERE ${filter.where} ORDER BY scheduled_date,borrower_name,sequence_no`,...filter.params);
-  return {view,date:selected,endDate:selectedEnd,today:current,yesterday,weekEnd,rows,count:rows.length,amount:rows.reduce((n,r)=>n+r.amount_paise,0)};
+  // Cheque Schedule: a Late cheque stays on its old date for reference but is not counted there (it moved)
+  const totals=view==='today'||view==='schedule'?countedCheques(rows):{count:rows.length,amount:rows.reduce((n,r)=>n+r.amount_paise,0)};
+  return {view,date:selected,endDate:selectedEnd,today:current,yesterday,weekEnd,rows,...totals};
 }
 
 export async function setInstallmentDate(id:string,dueDate:string,actor:string) {
   const due=date(dueDate);
   // checks and the write in one transaction, so a result saved at the same moment cannot slip between them
   return transaction(db,async()=>{
-  const row=await one(db,`SELECT i.due_date,i.amount_paise,a.status account_status,c.id cheque_id,c.status cheque_status,c.scheduled_date cheque_date,c.replaces_cheque_id,(SELECT p.scheduled_date FROM cheques p WHERE p.id=c.replaces_cheque_id) bounced_date,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,
+  const row=await one(db,`SELECT i.due_date,i.amount_paise,a.status account_status,c.id cheque_id,c.status cheque_status,c.scheduled_date cheque_date,c.replaces_cheque_id,(SELECT p.scheduled_date FROM cheques p WHERE p.id=c.replaces_cheque_id) late_date,(SELECT d.decision FROM installment_decisions d WHERE d.installment_id=i.id) decision,
     COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise
     FROM installments i JOIN accounts a ON a.id=i.account_id LEFT JOIN cheques c ON c.installment_id=i.id AND ${CURRENT_CHEQUE('c')} WHERE i.id=?`,id);
   if(!row)fail('Installment not found.',404);
   if(row.account_status!=='ACTIVE')fail('This loan is not active. Set it back to Active first.',409);
   if(row.decision==='CANCELLED')fail('This installment is cancelled.',409);
   if(Number(row.paid_paise)>=Number(row.amount_paise))fail('This installment is already paid, so its date cannot change.',409);
-  if(row.cheque_status==='BOUNCED')fail('This cheque bounced. Add a new date for it instead.',409);
+  if(row.cheque_status==='LATE')fail('This cheque is late. Add a new date for it instead.',409);
   if(row.cheque_status&&!['PENDING','SET_ASIDE'].includes(row.cheque_status))fail('This cheque already has a bank result, so its date cannot change.',409);
   if(row.replaces_cheque_id){
-    if(due<row.bounced_date)fail('The new date cannot be before the bounced cheque date.'); // same rule as adding it
+    checkLateDate(row.late_date,due); // same rule as adding it
     if(row.cheque_date===due)return {id,dueDate:due};
     await run(db,'UPDATE cheques SET scheduled_date=?,updated_at=? WHERE id=?',due,now(),row.cheque_id);
     await audit(actor,'cheque',row.cheque_id,'redeposit_date_changed',`${row.cheque_date} -> ${due}`);
@@ -757,63 +761,81 @@ export async function setInstallmentDecision(id:string,decision:string,actor:str
   return {id,decision};
 }
 
-/** Passed (money received on receivedDate, default today) or Bounced (dated today). */
+/** Passed: money received on receivedDate (default today). A late cheque is marked with markChequeLate instead. */
 export async function confirmChequeResult(id:string,result:string,actor:string,receivedDate?:string) {
-  if(!['PASSED','BOUNCED'].includes(result))fail('Choose Passed or Bounced.');
+  if(result!=='PASSED')fail('Choose Passed, or mark the cheque Late.');
   const cheque=await one(db,`SELECT c.*,a.type,a.status account_status,a.agreement_date,i.amount_paise installment_amount,
     COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise
     FROM cheques c JOIN accounts a ON a.id=c.account_id JOIN installments i ON i.id=c.installment_id WHERE c.id=?`,id);
   if(!cheque||!['SOLO_SELF_MANAGED','JOINT_SELF_MANAGED'].includes(cheque.type))fail('Cheque not found.',404);
   if(cheque.account_status!=='ACTIVE')fail('This loan is not active. Set it back to Active first.',409);
   if(cheque.status==='SET_ASIDE')fail('This installment is being paid in parts. Use its part payments panel.',409);
-  if(result==='BOUNCED'&&cheque.scheduled_date>today())fail('A cheque that is not due yet cannot be marked Bounced.');
-  if(cheque.status==='BOUNCED')fail('This cheque bounced. Add a new date for it and mark that one instead.',409);
+  if(cheque.status==='LATE')fail('This cheque is late. Add a new date for it and mark that one instead.',409);
   if(cheque.status!=='PENDING')fail('This cheque already has a confirmed result.',409);
   const remaining=cheque.installment_amount-cheque.paid_paise;
-  const received=result==='PASSED'?receivedOn(receivedDate,cheque.agreement_date):today();
-  let receiptId:string|null=null;
-  if(result==='PASSED'){
-    if(remaining<cheque.amount_paise)fail('Cheque amount exceeds the open installment. Reconcile earlier payments before confirming it.');
-    const receipt=await recordReceipt({amount:(cheque.amount_paise/100).toFixed(2),method:'CHEQUE',installmentId:cheque.installment_id,receivedDate:received,reference:''},cheque.account_id,actor);
-    receiptId=receipt.id;
-  }
-  let confirmedOn=received;
+  const received=receivedOn(receivedDate,cheque.agreement_date);
+  if(remaining<cheque.amount_paise)fail('Cheque amount exceeds the open installment. Reconcile earlier payments before confirming it.');
+  const receipt=await recordReceipt({amount:(cheque.amount_paise/100).toFixed(2),method:'CHEQUE',installmentId:cheque.installment_id,receivedDate:received,reference:''},cheque.account_id,actor);
+  const receiptId:string=receipt.id;
   await transaction(db,async()=>{
     const stamp=now();
-    confirmedOn=result==='PASSED'?received:today();
-    await run(db,'UPDATE cheques SET status=?,result_confirmed_on=?,result_confirmed_at=?,result_actor_id=?,receipt_id=?,updated_at=? WHERE id=?',result,confirmedOn,stamp,actor,receiptId,stamp,id);
-    await audit(actor,'cheque',id,result==='PASSED'?'passed_confirmed':'bounced_confirmed',`${cheque.replaces_cheque_id?'New date; ':''}Scheduled ${cheque.scheduled_date}; amount ${cheque.amount_paise} paise`);
-    if(result==='PASSED')await completeIfSettled(cheque.account_id,actor);
-    if(result==='BOUNCED'){
-      const account=await one(db,'SELECT borrower_id FROM accounts WHERE id=?',cheque.account_id);
-      const reminderId=uuid();
-      await run(db,`INSERT INTO bounce_reminders (id,cheque_id,account_id,borrower_id,amount_paise,bounce_date,status,created_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (cheque_id) DO UPDATE SET status='PENDING',bounce_date=EXCLUDED.bounce_date,amount_paise=EXCLUDED.amount_paise,resolved_at=NULL,resolved_by=NULL`,reminderId,id,cheque.account_id,account.borrower_id,cheque.amount_paise,confirmedOn,'PENDING',stamp);
-      const inserted=await one(db,'SELECT id FROM bounce_reminders WHERE cheque_id=?',id);
-      if(inserted){
-        await run(db,`INSERT INTO notifications (id,kind,bounce_reminder_id,read_at,created_at) VALUES (?,?,?,NULL,?) ON CONFLICT (bounce_reminder_id) DO UPDATE SET read_at=NULL,created_at=EXCLUDED.created_at`,uuid(),'CHEQUE_BOUNCED',inserted.id,stamp);
-      }
-    }
+    await run(db,'UPDATE cheques SET status=?,result_confirmed_on=?,result_confirmed_at=?,result_actor_id=?,receipt_id=?,updated_at=? WHERE id=?',result,received,stamp,actor,receiptId,stamp,id);
+    await audit(actor,'cheque',id,'passed_confirmed',`${cheque.replaces_cheque_id?'New date; ':''}Scheduled ${cheque.scheduled_date}; amount ${cheque.amount_paise} paise`);
+    await completeIfSettled(cheque.account_id,actor);
   });
-  return {id,status:result,confirmedOn,receiptId};
+  return {id,status:result,confirmedOn:received,receiptId};
 }
 
-/** Passed / Bounced for several cheques of one loan at once; all or nothing. A cheque not yet due cannot bounce. */
-export async function confirmChequeResults(ids:unknown,result:string,actor:string,receivedDate?:string) {
-  if(!['PASSED','BOUNCED'].includes(result))fail('Choose Passed or Bounced.');
+/** The cheque did not come in on its date (or the borrower said it will not): mark it Late, dated today.
+ *  A cheque not due yet can be marked too. With `newDate` the open amount moves to a new cheque on that date
+ *  (same chain as addRedeposit); without one it waits as "no date yet". The late cheque stays as a locked reference. */
+export async function markChequeLate(id:string,actor:string,newDate?:string|null) {
+  const due=newDate?date(newDate):null;
+  return transaction(db,async()=>{
+    const c=await one(db,`SELECT c.*,a.type,a.status account_status,i.amount_paise installment_amount,${CURRENT_CHEQUE('c')} is_current,
+      COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0) paid_paise
+      FROM cheques c JOIN accounts a ON a.id=c.account_id JOIN installments i ON i.id=c.installment_id WHERE c.id=?`,id);
+    if(!c||!['SOLO_SELF_MANAGED','JOINT_SELF_MANAGED'].includes(c.type))fail('Cheque not found.',404);
+    if(c.account_status!=='ACTIVE')fail('This loan is not active. Set it back to Active first.',409);
+    if(c.status==='SET_ASIDE')fail('This installment is being paid in parts. Use its part payments panel.',409);
+    if(c.status==='LATE')fail('This cheque is already marked Late. Add a new date for it instead.',409);
+    if(c.status!=='PENDING'||!c.is_current)fail('This cheque already has a confirmed result.',409);
+    const remaining=Number(c.installment_amount)-Number(c.paid_paise);
+    if(remaining<=0)fail('This installment is already paid.',409);
+    if(due)checkLateDate(c.scheduled_date,due);
+    const stamp=now(),marked=today();
+    const changed=await run(db,"UPDATE cheques SET status='LATE',late_marked_on=?,result_confirmed_on=?,result_confirmed_at=?,result_actor_id=?,updated_at=? WHERE id=? AND status='PENDING'",marked,marked,stamp,actor,stamp,id);
+    if(changed.changes===0)fail('This cheque just changed. Refresh and try again.',409);
+    await audit(actor,'cheque',id,'late_marked',`${c.scheduled_date} -> ${due||'no date yet'}; amount ${c.amount_paise} paise`);
+    let newChequeId:string|null=null;
+    if(due){
+      newChequeId=uuid();
+      await run(db,'INSERT INTO cheques (id,account_id,installment_id,replaces_cheque_id,scheduled_date,amount_paise,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)',newChequeId,c.account_id,c.installment_id,id,due,remaining,'PENDING',stamp,stamp);
+      await audit(actor,'cheque',newChequeId,'redeposit_added',`New date ${due} for the cheque late on ${c.scheduled_date}; amount ${remaining} paise`);
+    }
+    return {id,status:'LATE',lateMarkedOn:marked,newChequeId,newDate:due};
+  });
+}
+
+/** Passed / Late for several cheques of one loan at once; all or nothing. Late takes one optional new date for all. */
+export async function confirmChequeResults(ids:unknown,result:string,actor:string,receivedDate?:string,newDate?:string|null) {
+  if(!['PASSED','LATE'].includes(result))fail('Choose Passed or Late.');
   if(!Array.isArray(ids)||ids.length===0)fail('Select at least one installment.');
   const unique=[...new Set((ids as unknown[]).map(String))];
   if(unique.length>500)fail('Too many installments selected.');
+  const due=result==='LATE'&&newDate?date(newDate):null;
   return transaction(db,async()=>{
     const rows=await all(db,`SELECT id,account_id,scheduled_date,status FROM cheques WHERE id IN (${unique.map(()=>'?').join(',')})`,...unique);
     if(rows.length!==unique.length)fail('Cheque not found.',404);
     if(new Set(rows.map((r:any)=>r.account_id)).size>1)fail('Select installments from one loan only.');
     // Check every cheque before writing any, so a refusal leaves nothing half-done even inside a caller's transaction
-    if(result==='BOUNCED'&&rows.some((r:any)=>r.scheduled_date>today()))fail('A cheque that is not due yet cannot be marked Bounced.');
-    if(rows.some((r:any)=>r.status==='BOUNCED'))fail('This cheque bounced. Add a new date for it and mark that one instead.',409);
+    if(rows.some((r:any)=>r.status==='LATE'))fail('This cheque is late. Add a new date for it and mark that one instead.',409);
     if(rows.some((r:any)=>r.status==='SET_ASIDE'))fail('This installment is being paid in parts. Use its part payments panel.',409);
     if(rows.some((r:any)=>r.status!=='PENDING'))fail('This cheque already has a confirmed result.',409);
+    if(due)for(const r of rows)checkLateDate(r.scheduled_date,due);
     const done=[];
-    for(const r of [...rows].sort((x:any,y:any)=>x.scheduled_date.localeCompare(y.scheduled_date)))done.push(await confirmChequeResult(r.id,result,actor,receivedDate));
+    for(const r of [...rows].sort((x:any,y:any)=>x.scheduled_date.localeCompare(y.scheduled_date)))
+      done.push(result==='LATE'?await markChequeLate(r.id,actor,due):await confirmChequeResult(r.id,result,actor,receivedDate));
     return {status:result,count:done.length,results:done};
   },60000);
 }
@@ -844,8 +866,8 @@ export async function closeLoan(accountId:string,data:any,actor:string) {
         if(i.cheque_status==='PENDING'&&Number(i.paid_paise)===0){
           await run(db,"UPDATE cheques SET status='PASSED',result_confirmed_on=?,result_confirmed_at=?,result_actor_id=?,receipt_id=?,updated_at=? WHERE id=? AND status='PENDING'",receivedDate,stamp,actor,receipt.id,stamp,i.cheque_id);
           await audit(actor,'cheque',i.cheque_id,'passed_confirmed',`Loan closed early; amount ${remaining} paise`);
-        }else if(i.cheque_status==='BOUNCED'&&Number(i.paid_paise)===0){
-          // the bounced cheque stays as the reference; the payment is its new deposit, already passed
+        }else if(i.cheque_status==='LATE'&&Number(i.paid_paise)===0){
+          // the late cheque stays as the reference; the payment is its new date, already passed
           const next=uuid();
           await run(db,`INSERT INTO cheques (id,account_id,installment_id,replaces_cheque_id,scheduled_date,amount_paise,status,result_confirmed_on,result_confirmed_at,result_actor_id,receipt_id,created_at,updated_at)
             VALUES (?,?,?,?,?,?,'PASSED',?,?,?,?,?,?)`,next,accountId,i.id,i.cheque_id,receivedDate,remaining,receivedDate,stamp,actor,receipt.id,stamp,stamp);
@@ -860,7 +882,7 @@ export async function closeLoan(accountId:string,data:any,actor:string) {
   },60000);
 }
 
-/** A bounced cheque gets a new deposit of the same installment on `dueDate` (any cheque). The bounced one stays as a locked reference. */
+/** A late cheque with no date yet gets a new date for the same installment on `dueDate` (after its own date). The late one stays as a locked reference. */
 export async function addRedeposit(chequeId:string,dueDate:string,actor:string) {
   const due=date(dueDate);
   return transaction(db,async()=>{
@@ -869,19 +891,19 @@ export async function addRedeposit(chequeId:string,dueDate:string,actor:string) 
       FROM cheques c JOIN accounts a ON a.id=c.account_id JOIN installments i ON i.id=c.installment_id WHERE c.id=?`,chequeId);
     if(!c||!['SOLO_SELF_MANAGED','JOINT_SELF_MANAGED'].includes(c.type))fail('Cheque not found.',404);
     if(c.account_status!=='ACTIVE')fail('This loan is not active. Set it back to Active first.',409);
-    if(c.status!=='BOUNCED')fail('Only a bounced cheque gets a new date.',409);
+    if(c.status!=='LATE')fail('Only a late cheque gets a new date.',409);
     if(await one(db,'SELECT id FROM cheques WHERE replaces_cheque_id=?',chequeId))fail('This cheque already has a new date.',409);
-    if(due<c.scheduled_date)fail('The new date cannot be before the bounced cheque date.');
+    checkLateDate(c.scheduled_date,due);
     const remaining=Number(c.installment_amount)-Number(c.paid_paise);
     if(remaining<=0)fail('This installment is already paid.',409);
     const id=uuid(),stamp=now();
     await run(db,'INSERT INTO cheques (id,account_id,installment_id,replaces_cheque_id,scheduled_date,amount_paise,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)',id,c.account_id,c.installment_id,chequeId,due,remaining,'PENDING',stamp,stamp);
-    await audit(actor,'cheque',id,'redeposit_added',`New date ${due} for the cheque bounced on ${c.result_confirmed_on||c.scheduled_date}; amount ${remaining} paise`);
+    await audit(actor,'cheque',id,'redeposit_added',`New date ${due} for the cheque late on ${c.scheduled_date}; amount ${remaining} paise`);
     return {id,scheduledDate:due,amount_paise:remaining};
   });
 }
 
-/** Take back a new date added by mistake (only while it has nothing recorded): the bounced cheque is current again. */
+/** Take back a new date added by mistake (only while it has nothing recorded): the late cheque is current again, with no date yet. */
 export async function removeRedeposit(chequeId:string,actor:string) {
   return transaction(db,async()=>{
     const c=await one(db,'SELECT id,status,replaces_cheque_id FROM cheques WHERE id=?',chequeId);
@@ -894,81 +916,38 @@ export async function removeRedeposit(chequeId:string,actor:string) {
   });
 }
 
-/** Undo a Passed/Bounced click made by mistake: cheque back to PENDING; Passed also reverses its receipt and cash. */
+/** Undo a Passed/Late click made by mistake. Passed reverses its receipt and cash and goes back to PENDING (or to LATE
+ *  if the cheque had been marked Late before it passed, older data). Late goes back to PENDING and its empty new date is removed. */
 export async function resetChequeResult(id:string,actor:string) {
   const cheque=await one(db,'SELECT c.*,a.type FROM cheques c JOIN accounts a ON a.id=c.account_id WHERE c.id=?',id);
   if(!cheque||!['SOLO_SELF_MANAGED','JOINT_SELF_MANAGED'].includes(cheque.type))fail('Cheque not found.',404);
   if(cheque.status==='SET_ASIDE')fail('This installment has part payments. Change them from the installment.',409);
   if(cheque.status==='PENDING')fail('This cheque has no result to undo.',409);
   const next=await one(db,'SELECT id,status FROM cheques WHERE replaces_cheque_id=?',id);
-  if(next&&next.status!=='PENDING')fail('Its new deposit already has a result or part payments. Undo those first.',409);
+  if(next&&next.status!=='PENDING')fail('Its new date already has a result or part payments. Undo those first.',409);
   let status='PENDING';
   await transaction(db,async()=>{
     const stamp=now();
-    if(next){await run(db,"DELETE FROM cheques WHERE id=? AND status='PENDING'",next.id);await audit(actor,'cheque',next.id,'redeposit_removed','Bounce undone');}
+    if(next){
+      if(await one(db,'SELECT id FROM cheques WHERE replaces_cheque_id=?',next.id))fail('Its new date has its own new date. Remove that first.',409);
+      await run(db,"DELETE FROM cheques WHERE id=? AND status='PENDING'",next.id);await audit(actor,'cheque',next.id,'redeposit_removed','Late undone');
+    }
     if(cheque.status==='PASSED'&&cheque.receipt_id&&!await one(db,'SELECT id FROM receipts WHERE reversal_of=?',cheque.receipt_id)){
       const r=await one(db,'SELECT * FROM receipts WHERE id=?',cheque.receipt_id);
       await run(db,'INSERT INTO receipts VALUES (?,?,?,?,?,?,?,?,?,?,?)',uuid(),r.account_id,r.installment_id,r.source,r.method,r.amount_paise,today(),'Cheque result undone','REVERSAL',r.id,stamp);
       await reverseCashSource(r.id,actor);
       await reopenIfCompleted(r.account_id,actor);
     }
-    if(cheque.status==='BOUNCED'){
-      await run(db,"UPDATE bounce_reminders SET status='CANCELLED',resolved_at=?,resolved_by=? WHERE cheque_id=? AND status='PENDING'",stamp,actor,id);
-      await run(db,'UPDATE notifications SET read_at=? WHERE bounce_reminder_id IN (SELECT id FROM bounce_reminders WHERE cheque_id=?) AND read_at IS NULL',stamp,id);
-    }
-    const bounce=cheque.status==='PASSED'?await one(db,"SELECT bounce_date FROM bounce_reminders WHERE cheque_id=? AND status<>'CANCELLED'",id):null;
-    const back=bounce?'BOUNCED':'PENDING';
-    const changed=await run(db,"UPDATE cheques SET status=?,result_confirmed_on=?,result_confirmed_at=?,result_actor_id=?,receipt_id=NULL,updated_at=? WHERE id=? AND status=?",
-      back,bounce?bounce.bounce_date:null,bounce?stamp:null,bounce?actor:null,stamp,id,cheque.status);
+    // a Passed cheque that had been marked Late first goes back to Late; undoing Late itself clears the mark
+    const backToLate=cheque.status==='PASSED'&&!!cheque.late_marked_on;
+    const back=backToLate?'LATE':'PENDING';
+    const changed=await run(db,"UPDATE cheques SET status=?,late_marked_on=?,result_confirmed_on=?,result_confirmed_at=?,result_actor_id=?,receipt_id=NULL,updated_at=? WHERE id=? AND status=?",
+      back,backToLate?cheque.late_marked_on:null,backToLate?cheque.late_marked_on:null,backToLate?stamp:null,backToLate?actor:null,stamp,id,cheque.status);
     if(changed.changes===0)fail('This cheque result just changed. Refresh and try again.',409);
     await audit(actor,'cheque',id,'result_undone',`Was ${cheque.status}; now ${back}; scheduled ${cheque.scheduled_date}; amount ${cheque.amount_paise} paise`);
     status=back;
   });
   return {id,status};
-}
-
-export async function getBounceReminders() {
-  const pending=await all(db,`SELECT br.id,br.cheque_id,br.account_id,br.borrower_id,br.amount_paise,br.bounce_date,br.status,
-    COALESCE(o.name,p.name) borrower_name
-    FROM bounce_reminders br
-    LEFT JOIN parties p ON p.id=br.borrower_id
-    LEFT JOIN parties o ON o.id=p.organization_id
-    WHERE br.status='PENDING' ORDER BY br.created_at DESC`);
-  return {pending,pending_count:pending.length};
-}
-
-/** A bounce reminder is only a follow-up nudge; Seen dismisses it (and its bell item). No money is involved. */
-export async function markBounceReminderSeen(id:string,actor:string) {
-  const existing=await one(db,'SELECT status FROM bounce_reminders WHERE id=?',id);
-  if(!existing)fail('Bounce reminder not found.',404);
-  if(existing.status==='RESOLVED')return {id,ok:true};
-  if(existing.status==='CANCELLED')fail('This bounce was undone, so there is no reminder.',409);
-  await transaction(db,async()=>{
-    const stamp=now();
-    await run(db,'UPDATE bounce_reminders SET status=?,resolved_at=?,resolved_by=? WHERE id=? AND status=?','RESOLVED',stamp,actor,id,'PENDING');
-    await run(db,'UPDATE notifications SET read_at=? WHERE bounce_reminder_id=? AND read_at IS NULL',stamp,id);
-    await audit(actor,'bounce_reminder',id,'seen');
-  });
-  return {id,ok:true};
-}
-
-export async function getNotifications() {
-  const items=await all(db,`SELECT n.id,n.kind,n.bounce_reminder_id,n.read_at,n.created_at,
-    br.amount_paise,br.bounce_date,
-    COALESCE(o.name,p.name) borrower_name
-    FROM notifications n
-    JOIN bounce_reminders br ON br.id=n.bounce_reminder_id
-    LEFT JOIN parties p ON p.id=br.borrower_id
-    LEFT JOIN parties o ON o.id=p.organization_id
-    WHERE br.status<>'CANCELLED'
-    ORDER BY n.created_at DESC`);
-  const unread_count=items.filter((x:any)=>!x.read_at).length;
-  return {unread_count,items};
-}
-
-export async function markNotificationRead(id:string) {
-  await run(db,'UPDATE notifications SET read_at=? WHERE id=? AND read_at IS NULL',now(),id);
-  return {id,ok:true};
 }
 
 type TeamRow={id:string;email:string|null;username:string;role:string;allowed_pages:string[];allowed_actions:string[];revoked_at:string|null};

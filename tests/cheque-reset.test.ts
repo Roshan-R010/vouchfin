@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/prisma-db.ts';
-import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, resetChequeResult, getBounceReminders, getNotifications } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, markChequeLate, resetChequeResult } from '../src/service.prisma.ts';
 
 // Everything below rolls back. Reuses the real owner party when one exists (parties_single_owner).
-test('undo a Passed or Bounced cheque result', async () => {
+test('undo a Passed or Late cheque result', async () => {
   const actor = uuid(), borrower = uuid(), day = today();
   try {
     await transaction(db, async () => {
@@ -28,20 +28,14 @@ test('undo a Passed or Bounced cheque result', async () => {
       await confirmChequeResult(first.id, 'PASSED', actor);
       assert.ok(await paid(first.installment_id) > 0, 'can be passed again');
 
-      // Bounced by mistake → reminder and bell item gone; bouncing again reopens them
-      await confirmChequeResult(second.id, 'BOUNCED', actor);
-      const reminderFor = async () => (await getBounceReminders()).pending.find((r: any) => r.cheque_id === second.id);
-      const bellFor = async () => (await getNotifications()).items.find((n: any) => n.bounce_reminder_id === (r?.id));
-      let r: any = await reminderFor();
-      assert.ok(r, 'bounce creates a reminder');
+      // Late by mistake → back to pending with the mark cleared; marking Late again works
+      await markChequeLate(second.id, actor);
+      assert.equal((await one(db, 'SELECT status FROM cheques WHERE id=?', second.id)).status, 'LATE');
       await resetChequeResult(second.id, actor);
-      assert.equal(await reminderFor(), undefined, 'reminder removed from pending');
-      assert.equal(await bellFor(), undefined, 'bell item hidden');
-      assert.equal((await one(db, 'SELECT status FROM cheques WHERE id=?', second.id)).status, 'PENDING');
-      await confirmChequeResult(second.id, 'BOUNCED', actor);
-      r = await reminderFor();
-      assert.ok(r, 'bouncing again reopens the reminder');
-      assert.equal((await bellFor())?.read_at, null, 'bell item unread again');
+      const undone = await one(db, 'SELECT status,late_marked_on,result_confirmed_on FROM cheques WHERE id=?', second.id);
+      assert.deepEqual([undone.status, undone.late_marked_on, undone.result_confirmed_on], ['PENDING', null, null]);
+      await markChequeLate(second.id, actor);
+      assert.equal((await one(db, 'SELECT late_marked_on FROM cheques WHERE id=?', second.id)).late_marked_on, day, 'marked Late again');
 
       throw new Error('ROLLBACK_CHECK');
     }, 60000);

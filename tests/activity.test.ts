@@ -55,6 +55,7 @@ test('other actions read as plain sentences and are not money', () => {
   const events = activityEvents([
     row({ face_paise: 250000000 }),
     row({ entity: 'cheque', action: 'bounced_confirmed', detail: 'Scheduled 2026-11-26; amount 700 paise' }),
+    row({ entity: 'cheque', action: 'late_marked', detail: '2026-11-26 -> 2026-12-03; amount 700 paise' }),
     row({ entity: 'cheque', action: 'result_undone', detail: 'Was PASSED; scheduled 2026-11-26; amount 700 paise' }),
     row({ entity: 'bounce_reminder', action: 'collected', other_paise: 700 }),
     row({ entity: 'bounce_reminder', action: 'seen', other_paise: 700 }),
@@ -62,10 +63,11 @@ test('other actions read as plain sentences and are not money', () => {
     row({ entity: 'party', action: 'contacts_updated' }),
     row({ entity: 'something', action: 'brand_new' }),
   ]);
-  assert.deepEqual(events.map(e => e.title), ['Loan added', 'Cheque bounced', 'Cheque result undone', 'Bounced cheque marked collected', 'Bounce reminder seen', 'Borrower or partner added', 'something brand new']);
+  assert.deepEqual(events.map(e => e.title), ['Loan added', 'Cheque late', 'Cheque late', 'Cheque result undone', 'Bounced cheque marked collected', 'Bounce reminder seen', 'Borrower or partner added', 'something brand new']);
   assert.equal(events[0].amountPaise, 250000000);
   assert.ok(events.every(e => !e.isMoney));
-  assert.equal(events[5].who, 'Kumar');
+  assert.equal(events[2].note, 'Due 2026-11-26, new date 2026-12-03', 'Late shows where the cheque moved');
+  assert.equal(events[6].who, 'Kumar');
 });
 
 test('month bounds follow India time', () => {

@@ -209,6 +209,7 @@ model cheques {
   status String @default("PENDING")
   presentation_date String?
   result_confirmed_on String?
+  late_marked_on String?
   result_confirmed_at String?
   result_actor_id String? @db.Uuid
   receipt_id String? @unique @db.Uuid

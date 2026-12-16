@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { db, one, run, transaction } from '../src/prisma-db.ts';
-import { uuid, now, today, shiftDate, createAccount, confirmChequeResult } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, markChequeLate } from '../src/service.prisma.ts';
 import { externalManagerRules } from '../src/external-managers.ts';
 import { openCash, addCashFund, cashSummary } from '../src/cash.prisma.ts';
 
@@ -50,9 +50,10 @@ try{
     await createAccount({type:'EXTERNAL',arrangement:'OWN_STAKE_EXTERNALLY_MANAGED',borrowerId:sk,managerId:ganeshRule.id,face:'200000',rate:'15',agreementDate:shiftDate(date,-2),basis:'FACE_SHARE',partners:[],ownerCashSource:'MANAGED'},owner.id);
     await createAccount({type:'EXTERNAL',arrangement:'MANAGED_POOL',borrowerId:star,managerId:trueFinanceRule.id,face:'400000',rate:'15',agreementDate:shiftDate(date,-1),basis:'FACE_SHARE',partners:[{partyId:ganeshRule.id,amount:'200000'}],ownerCashSource:'MANAGED',partnerCustody:[{partyId:ganeshRule.id,custody:'DIRECT'}]},owner.id);
 
-    for(const [accountId,status] of [[passed.id,'PASSED'],[bounced.id,'BOUNCED']] as const){
+    for(const [accountId,status] of [[passed.id,'PASSED'],[bounced.id,'LATE']] as const){
       const cheque=await one(db,'SELECT id FROM cheques WHERE account_id=? ORDER BY scheduled_date LIMIT 1',accountId);
-      await confirmChequeResult(cheque.id,status,owner.id);
+      if(status==='LATE')await markChequeLate(cheque.id,owner.id);
+      else await confirmChequeResult(cheque.id,status,owner.id);
     }
     const cash=await cashSummary(owner.id);
     if(!cash.started||cash.managed<0||cash.personal<0)throw new Error('Seeded cash did not reconcile.');

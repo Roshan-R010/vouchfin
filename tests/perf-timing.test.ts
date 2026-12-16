@@ -10,7 +10,7 @@ test('performance optimization: page transitions and API caching operate under 3
     today: { count: 1, amount: 10000000 },
     yesterday: { count: 1, amount: 100000000 },
     olderPending: { count: 2, amount: 20000000 },
-    bounced: { count: 1, amount: 5000000 },
+    late: { count: 1, amount: 5000000 },
     followup: { count: 3, amount: 25000000 },
     upcoming: { count: 4, amount: 1000000000 }
   };
@@ -83,8 +83,6 @@ test('performance optimization: page transitions and API caching operate under 3
     } else if (path === '/api/accounts') data = [];
     else if (path === '/api/external-managers') data = [];
     else if (path === '/api/parties') data = [];
-    else if (path === '/api/notifications') data = { unread_count: 0, items: [] };
-    else if (path === '/api/bounce-reminders') data = { pending: [], pending_count: 0 };
     else throw Error('Unexpected request ' + path);
     return { ok: true, json: async () => data };
   };

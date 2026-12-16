@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/prisma-db.ts';
-import { uuid, now, today, shiftDate, createAccount, accountView, recordReceipt, chequeList, savePartPayments, confirmChequeResult, resetChequeResult, setInstallmentDate, setInstallmentDecision, reverseReceipt, addRedeposit } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, accountView, recordReceipt, chequeList, savePartPayments, confirmChequeResult, resetChequeResult, setInstallmentDate, setInstallmentDecision, reverseReceipt, addRedeposit, markChequeLate } from '../src/service.prisma.ts';
 
 // Requires migration 20261201_cheque_set_aside. Everything below rolls back.
 // Reuses the real owner party when one exists (parties_single_owner).
@@ -86,15 +86,15 @@ test('part payments: set aside the cheque, edit, limits, leave part mode', async
       await reverseReceipt(saved.part_payments[0].id, { reason: 'x' }, actor);
       assert.equal(await chequeStatus(c1.id), 'PENDING');
 
-      // A bounced cheque is locked: part payments go on its new date
-      await setInstallmentDate(inst2, day, actor); // due today, so it can bounce
-      await confirmChequeResult(c2.id, 'BOUNCED', actor);
+      // A late cheque is locked: part payments go on its new date
+      await setInstallmentDate(inst2, day, actor);
+      await markChequeLate(c2.id, actor);
       await assert.rejects(savePartPayments(inst2, [{ receivedDate: day, amount: '100' }], actor), /Add a new date/);
       const next = await addRedeposit(c2.id, tomorrow, actor);
       const nextPart = await savePartPayments(inst2, [{ receivedDate: day, amount: '100' }], actor);
-      assert.deepEqual([await chequeStatus(next.id), await chequeStatus(c2.id)], ['SET_ASIDE', 'BOUNCED']);
+      assert.deepEqual([await chequeStatus(next.id), await chequeStatus(c2.id)], ['SET_ASIDE', 'LATE']);
       await reverseReceipt(nextPart.part_payments[0].id, { reason: 'x' }, actor);
-      assert.deepEqual([await chequeStatus(next.id), await chequeStatus(c2.id)], ['PENDING', 'BOUNCED'], 'new date back to Pending; bounced one untouched');
+      assert.deepEqual([await chequeStatus(next.id), await chequeStatus(c2.id)], ['PENDING', 'LATE'], 'new date back to Pending; late one untouched');
       // a Passed cheque must still be undone first
       await confirmChequeResult(next.id, 'PASSED', actor);
       await assert.rejects(savePartPayments(inst2, [{ receivedDate: day, amount: '100' }], actor), /Undo the cheque result first/);

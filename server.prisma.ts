@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { one, all, run, transaction } from './src/prisma-db.ts';
-import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, completeIfSettled, reverseReceipt, savePartPayments, businessDashboard, personalDashboard, chequeList, confirmChequeResult, confirmChequeResults, closeLoan, resetChequeResult, addRedeposit, removeRedeposit, setInstallmentDate, setInstallmentDecision, undoInstallmentPassed, setInstallmentReceivedDate, getBounceReminders, markBounceReminderSeen, getNotifications, markNotificationRead, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployee } from './src/service.prisma.ts';
+import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, completeIfSettled, reverseReceipt, savePartPayments, businessDashboard, personalDashboard, chequeList, confirmChequeResult, confirmChequeResults, markChequeLate, closeLoan, resetChequeResult, addRedeposit, removeRedeposit, setInstallmentDate, setInstallmentDecision, undoInstallmentPassed, setInstallmentReceivedDate, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployee } from './src/service.prisma.ts';
 import { verifyGoogleIdToken } from './src/auth/google.ts';
 import { requiredPermission, isAuthorized } from './src/auth/permissions.ts';
 import { getOwnerPartyId } from './src/owner-party.ts';
@@ -215,7 +215,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     const registered=await all(db,"SELECT id,name FROM parties WHERE active=true AND roles ILIKE '%MANAGER%' AND id IN (?,?)",...rules.map(rule=>rule.id));
     return respond(res,200,rules.flatMap(rule=>{const party=registered.find(row=>row.id===rule.id);return party?[{...rule,name:party.name}]:[];}));
   }
-  if(req.method==='GET'&&path==='/api/parties')return respond(res,200,await cachedQuery('parties',()=>all(db,`SELECT p.*,o.name organization_name,(SELECT COUNT(*) FROM accounts a WHERE a.borrower_id=p.id OR a.manager_id=p.id OR EXISTS(SELECT 1 FROM contributions c WHERE c.account_id=a.id AND c.party_id=p.id) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=p.id)) loan_count,(SELECT COUNT(*) FROM cheques c2 JOIN accounts a2 ON a2.id=c2.account_id WHERE c2.status='BOUNCED' AND (a2.borrower_id=p.id OR EXISTS(SELECT 1 FROM parties m WHERE m.id=a2.borrower_id AND m.organization_id=p.id))) bounced_cheque_count,(SELECT phone_number FROM borrower_contacts bc WHERE bc.borrower_id=p.id AND bc.is_primary=true LIMIT 1) primary_phone FROM parties p LEFT JOIN parties o ON o.id=p.organization_id ORDER BY p.name`)));
+  if(req.method==='GET'&&path==='/api/parties')return respond(res,200,await cachedQuery('parties',()=>all(db,`SELECT p.*,o.name organization_name,(SELECT COUNT(*) FROM accounts a WHERE a.borrower_id=p.id OR a.manager_id=p.id OR EXISTS(SELECT 1 FROM contributions c WHERE c.account_id=a.id AND c.party_id=p.id) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=p.id)) loan_count,(SELECT COUNT(*) FROM cheques c2 JOIN accounts a2 ON a2.id=c2.account_id WHERE c2.late_marked_on IS NOT NULL AND (a2.borrower_id=p.id OR EXISTS(SELECT 1 FROM parties m WHERE m.id=a2.borrower_id AND m.organization_id=p.id))) late_cheque_count,(SELECT phone_number FROM borrower_contacts bc WHERE bc.borrower_id=p.id AND bc.is_primary=true LIMIT 1) primary_phone FROM parties p LEFT JOIN parties o ON o.id=p.organization_id ORDER BY p.name`)));
   if(req.method==='POST'&&path==='/api/schedule/preview'){const data=await readBody(req);return respond(res,200,scheduleInput(data,money(data.face),true));}
   const profileRoute=path.match(/^\/api\/parties\/([a-f0-9-]+)\/profile$/);
   if(req.method==='GET'&&profileRoute)return respond(res,200,await cachedQuery(`party-profile:${profileRoute[1]}`,()=>borrowerProfile(profileRoute[1])));
@@ -324,7 +324,9 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='GET'&&path==='/api/cheques/today.pdf'){
     // default: every cheque in the dates; pending=1 leaves out the ones already marked (worklist only)
     const pendingOnly=url.searchParams.get('pending')==='1';
-    const report=await chequeList(pendingOnly?'today':'schedule',url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined);
+    const listed=await chequeList(pendingOnly?'today':'schedule',url.searchParams.get('date')||undefined,url.searchParams.get('to')||undefined);
+    // Skip marked: Late cheques are marked too, so they are left out (they were never counted)
+    const report=pendingOnly?{...listed,rows:listed.rows.filter(r=>r.status!=='LATE')}:listed;
     res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="cheques-to-deposit-${report.date}${report.endDate!==report.date?'-to-'+report.endDate:''}.pdf"`,'cache-control':'no-store'});
     res.end(chequeDepositPdf(report));return;
   }
@@ -352,7 +354,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='POST'&&undoPassedRoute)return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await undoInstallmentPassed(undoPassedRoute[1],actor);invalidateCache();return result;}));
   const partPaymentsRoute=path.match(/^\/api\/installments\/([a-f0-9-]+)\/part-payments$/);
   if(req.method==='POST'&&partPaymentsRoute){const data=await readBody(req);const canReverse=isAdminOrOwner(user.role)||user.allowed_actions.includes('reverse_receipt');return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await savePartPayments(partPaymentsRoute[1],Array.isArray(data.rows)?data.rows:[],actor,canReverse);invalidateCache();return result;}));}
-  if(req.method==='POST'&&path==='/api/cheques/results'){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await confirmChequeResults(data.chequeIds,data.status,actor,data.receivedDate);invalidateCache();return result;}));}
+  if(req.method==='POST'&&path==='/api/cheques/results'){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await confirmChequeResults(data.chequeIds,data.status,actor,data.receivedDate,data.newDate);invalidateCache();return result;}));}
   const closeRoute=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/close$/);
   if(req.method==='POST'&&closeRoute){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await closeLoan(closeRoute[1],data,actor);invalidateCache();return result;}));}
   const redeposit=path.match(/^\/api\/cheques\/([a-f0-9-]+)\/redeposit$/);
@@ -361,6 +363,8 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='POST'&&redepositRemove)return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await removeRedeposit(redepositRemove[1],actor);invalidateCache();return result;}));
   const chequeReset=path.match(/^\/api\/cheques\/([a-f0-9-]+)\/reset$/);
   if(req.method==='POST'&&chequeReset)return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await resetChequeResult(chequeReset[1],actor);invalidateCache();return result;}));
+  const chequeLate=path.match(/^\/api\/cheques\/([a-f0-9-]+)\/late$/);
+  if(req.method==='POST'&&chequeLate){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await markChequeLate(chequeLate[1],actor,data.newDate||null);invalidateCache();return result;}));}
   const chequeResult=path.match(/^\/api\/cheques\/([a-f0-9-]+)\/result$/);
   if(req.method==='POST'&&chequeResult){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await confirmChequeResult(chequeResult[1],data.status,actor,data.receivedDate);invalidateCache();return result;}));}
   const receipt=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/receipts$/);
@@ -466,12 +470,6 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='GET'&&path==='/api/audit'){const month=url.searchParams.get('month')||today().slice(0,7);return respond(res,200,await cachedQuery(`audit:${month}`,()=>activityFeed(month)));}
   const schedulePdf=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/schedule.pdf$/);
   if(req.method==='GET'&&schedulePdf){const v=await accountView(schedulePdf[1]);if(!v.installments.length)fail('This loan has no repayment schedule yet.',409);let body:Buffer;try{body=await repaymentSchedulePdf({borrowerName:v.account.borrower_name||v.account.contact_name||'Borrower',agreementDate:v.account.agreement_date,facePaise:Number(v.account.face_paise),installments:v.installments.map(i=>({dueDate:i.due_date,amountPaise:Number(i.amount_paise)}))});}catch(e:any){return fail(e.message,409);}res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="${v.account.reference}-schedule.pdf"`,'cache-control':'no-store'});return res.end(body);}
-  if(req.method==='GET'&&path==='/api/bounce-reminders')return respond(res,200,await cachedQuery('bounce-reminders',()=>getBounceReminders()));
-  const seenReminder=path.match(/^\/api\/bounce-reminders\/([a-f0-9-]+)\/seen$/);
-  if(req.method==='PATCH'&&seenReminder){return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await markBounceReminderSeen(seenReminder[1],actor);invalidateCache();return result;}));}
-  if(req.method==='GET'&&path==='/api/notifications')return respond(res,200,await cachedQuery(`notifications:${actor}`,()=>getNotifications()));
-  const readNotif=path.match(/^\/api\/notifications\/([a-f0-9-]+)\/read$/);
-  if(req.method==='PATCH'&&readNotif){return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await markNotificationRead(readNotif[1]);invalidateCache();return result;}));}
   fail('Not found.',404);
 }
 export function startServer(port=Number(process.env.PORT||3000),host=process.env.HOST||'127.0.0.1'){

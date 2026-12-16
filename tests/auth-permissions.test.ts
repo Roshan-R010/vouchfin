@@ -22,7 +22,9 @@ test('requiredPermission returns gated with the right page/action for a represen
   assert.deepEqual(requiredPermission('GET','/api/dashboard/personal'),{kind:'gated',page:'personal_dashboard'});
   assert.deepEqual(requiredPermission('GET','/api/audit'),{kind:'gated',page:'audit'});
   assert.deepEqual(requiredPermission('GET','/api/parties/0a1b2c3d-0000-4000-8000-000000000000/loans'),{kind:'gated',page:'parties'});
-  assert.deepEqual(requiredPermission('GET','/api/notifications'),{kind:'gated',page:'notifications'});
+  assert.deepEqual(requiredPermission('GET','/api/notifications'),{kind:'unknown'},'bell removed');
+  assert.deepEqual(requiredPermission('GET','/api/bounce-reminders'),{kind:'unknown'},'bounce reminders removed');
+  assert.deepEqual(requiredPermission('POST','/api/cheques/0b6f/late'),{kind:'gated',page:'cheques',action:'confirm_cheque_result'});
   assert.deepEqual(requiredPermission('GET','/api/me'),{kind:'public'});
   assert.deepEqual(requiredPermission('POST','/api/login'),{kind:'public'});
   assert.deepEqual(requiredPermission('POST','/api/auth/google'),{kind:'public'});

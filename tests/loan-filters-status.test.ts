@@ -139,8 +139,6 @@ test('loan type multi-select categories and status filter with completed and def
       distributions: [],
       collected_paise: accounts[2].collected_paise
     };
-    else if (path === '/api/notifications') data = { unread_count: 0, items: [] };
-    else if (path === '/api/bounce-reminders') data = { pending: [], pending_count: 0 };
     else if (/^\/api\/accounts\/[\w-]+\/documents$/.test(path)) data = [];
     else throw Error('Unexpected request ' + path);
     return { ok: true, json: async () => data };

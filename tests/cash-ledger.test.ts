@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, one, run, transaction } from '../src/prisma-db.ts';
-import { uuid, now, today, createAccount, recordReceipt, reverseReceipt, confirmChequeResult, deleteAccount } from '../src/service.prisma.ts';
+import { uuid, now, today, createAccount, recordReceipt, reverseReceipt, confirmChequeResult, markChequeLate, deleteAccount } from '../src/service.prisma.ts';
 import { addCashFund, cashStarted, cashSummary, openCash, postDistributionCash } from '../src/cash.prisma.ts';
 import { externalManagerRules } from '../src/external-managers.ts';
 
@@ -28,7 +28,7 @@ test('cash movements reconcile ownership, custody, collections, and reversals',a
       assert.equal(cash.personal-baseline.personal,55000000);
       assert.equal(cash.managed-baseline.managed,55000000);
       const soloCheque=await one(db,'SELECT id FROM cheques WHERE account_id=? ORDER BY scheduled_date LIMIT 1',solo.id);
-      await confirmChequeResult(soloCheque.id,'BOUNCED',owner);
+      await markChequeLate(soloCheque.id,owner);
       cash=await cashSummary(owner);
       assert.equal(cash.managed-baseline.managed,55000000);
 

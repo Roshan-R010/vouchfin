@@ -162,8 +162,6 @@ test('company names are borrowers and loan contacts are optional display details
         distributions: [],
         collected_paise: 0
       };
-      else if (path === '/api/notifications') data = { unread_count: 0, items: [] };
-      else if (path === '/api/bounce-reminders') data = { pending: [], pending_count: 0 };
       else if (/^\/api\/accounts\/[\w-]+\/documents$/.test(path)) data = [];
       else throw new Error('Unhandled fetch: ' + path);
       return { ok: true, json: async () => data };

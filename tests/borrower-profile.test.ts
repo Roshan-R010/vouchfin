@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one } from '../src/prisma-db.ts';
-import { uuid, now, today, createAccount, createDocumentRecord, borrowerProfile } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, createDocumentRecord, borrowerProfile, markChequeLate, confirmChequeResult } from '../src/service.prisma.ts';
+import { partyLoans } from '../src/loan-list.ts';
 
 test('borrower profile aggregates Solo+Joint outstanding across an organisation and its members', async () => {
   const owner = uuid(), org = uuid(), member = uuid(), investor = uuid();
@@ -73,7 +74,7 @@ test('external loan with a borrower is listed with the manager name and excluded
   await db.$disconnect();
 });
 
-test('bounced cheques are counted historically and documents aggregate across loans', async () => {
+test('late cheques are counted historically and documents aggregate across loans', async () => {
   const owner = uuid(), borrower = uuid();
   const day = today();
   try {
@@ -86,15 +87,24 @@ test('bounced cheques are counted historically and documents aggregate across lo
       const loanA = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '100000', rate: '10', agreementDate: day, schedule: { mode: 'COUNT', count: 1, firstDate: day, intervalDays: 7 }, basis: 'FACE_SHARE', partners: [] }, owner);
       const loanB = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '100000', rate: '10', agreementDate: day, schedule: { mode: 'COUNT', count: 1, firstDate: day, intervalDays: 7 }, basis: 'FACE_SHARE', partners: [] }, owner);
 
-      // Simulate a cheque bounced before the bounce-reminder feature existed: no bounce_reminders row.
+      // Late with a new date that is later passed: still counted, as history
       const cheque = await one(db, 'SELECT id FROM cheques WHERE account_id=?', loanA.id);
-      await run(db, "UPDATE cheques SET status='BOUNCED',result_confirmed_on=?,updated_at=? WHERE id=?", day, now(), cheque.id);
+      const moved = await markChequeLate(cheque.id, owner, shiftDate(day, 3));
+      await confirmChequeResult(moved.newChequeId!, 'PASSED', owner);
+      // and one on the other loan with no date yet
+      const chequeB = await one(db, 'SELECT id FROM cheques WHERE account_id=?', loanB.id);
+      await markChequeLate(chequeB.id, owner);
 
       await createDocumentRecord(loanA.id, { category: 'AGREEMENT', originalFilename: 'a.pdf', storagePath: `${loanA.id}/a.pdf`, mimeType: 'application/pdf', originalSizeBytes: 100, storedSizeBytes: 90 }, owner);
       await createDocumentRecord(loanB.id, { category: 'OTHER', originalFilename: 'b.pdf', storagePath: `${loanB.id}/b.pdf`, mimeType: 'application/pdf', originalSizeBytes: 100, storedSizeBytes: 90 }, owner);
 
       const profile = await borrowerProfile(borrower);
-      assert.equal(profile.overview.bouncedChequeCount, 1);
+      assert.equal(profile.overview.lateChequeCount, 2);
+      const history = Object.fromEntries(profile.lateCheques.map((c: any) => [c.account_id, [c.cheque_date, c.late_marked_on, c.new_date, c.outcome]]));
+      assert.deepEqual(history[loanA.id], [day, day, shiftDate(day, 3), 'PAID']);
+      assert.deepEqual(history[loanB.id], [day, day, null, 'NO_DATE']);
+      const { lateCheques } = await partyLoans(borrower, day);
+      assert.equal(lateCheques.length, 2, 'borrower page gets the same history');
       assert.equal(profile.documents.length, 2);
       assert.ok(profile.documents.some((d: any) => d.account_id === loanA.id && d.original_filename === 'a.pdf'));
       assert.ok(profile.documents.some((d: any) => d.account_id === loanB.id && d.original_filename === 'b.pdf'));
