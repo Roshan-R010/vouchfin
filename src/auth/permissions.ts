@@ -4,7 +4,7 @@ import { isAdminOrOwner } from './roles.ts';
 export type PermissionGroup={id:string;label:string;description:string;sensitive?:boolean;pages:{key:PageKey;label:string}[];actions:{key:ActionKey;label:string}[]};
 export type PageKey='business_dashboard'|'personal_dashboard'|'loans'|'receipts'|'cheques'|'distributions'|'parties'|'documents'|'cash'|'audit'|'employees';
 export type ActionKey='delete_account'|'delete_party'|'reverse_receipt'|'confirm_cheque_result'|'record_distribution'|'delete_document'|'edit_finalized_records';
-export type Requirement={kind:'public'}|{kind:'authenticated'}|{kind:'gated';page:PageKey;action?:ActionKey}|{kind:'unknown'};
+export type Requirement={kind:'public'}|{kind:'authenticated'}|{kind:'gated';page:PageKey;action?:ActionKey}|{kind:'owner_admin'}|{kind:'unknown'};
 
 export const PERMISSION_GROUPS:PermissionGroup[]=[
   {id:'loans',label:'Loans',description:'View, add and edit loans and their documents',pages:[{key:'loans',label:'Loans'},{key:'documents',label:'Loan documents'}],actions:[{key:'delete_account',label:'Delete loans'},{key:'delete_document',label:'Delete documents'}]},
@@ -20,7 +20,9 @@ export const ALL_PAGE_KEYS:string[]=PERMISSION_GROUPS.flatMap(g=>g.pages.map(p=>
 export const ALL_ACTION_KEYS:string[]=PERMISSION_GROUPS.flatMap(g=>g.actions.map(a=>a.key));
 
 const PUBLIC=[{method:'GET',path:'/api/me'},{method:'POST',path:'/api/setup'},{method:'POST',path:'/api/login'},{method:'POST',path:'/api/auth/google'}];
-const AUTHENTICATED=[{method:'POST',path:'/api/logout'}];
+const AUTHENTICATED=[{method:'POST',path:'/api/logout'},{method:'GET',path:'/api/settings'}];
+// Owner and Admins only, whatever pages an Employee has.
+const OWNER_ADMIN=[{method:'PUT',path:'/api/settings'}];
 
 const ROUTES:{methods:string[];pattern:RegExp;page:PageKey;action?:ActionKey}[]=[
   {methods:['GET'],pattern:/^\/api\/external-managers$/,page:'loans'},
@@ -77,6 +79,7 @@ const ROUTES:{methods:string[];pattern:RegExp;page:PageKey;action?:ActionKey}[]=
 export function requiredPermission(method:string,path:string):Requirement{
   if(PUBLIC.some(r=>r.method===method&&r.path===path))return {kind:'public'};
   if(AUTHENTICATED.some(r=>r.method===method&&r.path===path))return {kind:'authenticated'};
+  if(OWNER_ADMIN.some(r=>r.method===method&&r.path===path))return {kind:'owner_admin'};
   for(const route of ROUTES)if(route.methods.includes(method)&&route.pattern.test(path))return route.action?{kind:'gated',page:route.page,action:route.action}:{kind:'gated',page:route.page};
   return {kind:'unknown'};
 }

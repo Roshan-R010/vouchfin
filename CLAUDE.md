@@ -14,8 +14,8 @@ Tracks loans, repayments, cheques, partner shares, cash balances, loan documents
 **Active server**: `server.prisma.ts`. Run with `npm run dev` (watch) or `npm start`.
 **Legacy, do NOT use**: `server.ts`, `src/db.ts`, `src/service.ts`, `data/finance.sqlite` (old SQLite version).
 
-**Frontend**: single-page app in `public/app.js` — vanilla JS, hash routing (`#/page`), no framework, no bundler.
-CSS: `styles.css` (global), `design.css` (cards/layout), `dashboard.css`, `today.css`, `yesterday.css`, `new-loan.css`, `responsive.css`.
+**Frontend**: single-page app in `public/app.js` served at `/app` (`public/index.html`) — vanilla JS, hash routing (`/app#/page`), no framework, no bundler. `/` is the static Vouch home page (`public/home.html` + `home.css`, no scripts).
+CSS: `styles.css` (global), `design.css` (cards/layout), `dashboard.css`, `today.css`, `yesterday.css`, `new-loan.css`, `responsive.css`, `settings.css` (setup / Business settings form).
 
 **Data layer**: `src/prisma-db.ts` — raw SQL helpers over Prisma (`one`, `all`, `run`, `transaction`). Write transactions use `Serializable` isolation.
 
@@ -66,6 +66,7 @@ All money is **integer paise** (`BIGINT`; ₹1 = 100 paise). Dates are `YYYY-MM-
 | `sessions` | Login sessions (7-day expiry, token hashed SHA-256). |
 | `audit_events` | Immutable log of every write. |
 | `request_keys` | Idempotency cache (one row per write key per actor). |
+| `business_settings` | One row (`id`=1, CHECK) once the business is set up: `business_name`, `solo_enabled` / `joint_enabled` / `through_enabled` (at least one on). No row = not set up. Migration `20261216_business_settings`. |
 
 Schema: `prisma/schema.prisma`. Migrations: `prisma/migrations/`. Generated client: `src/generated/prisma/` (rebuilt by `npm install`). See `docs/postgres-backup-and-migrations.md` for backups and the known migration-ordering quirk on fresh databases.
 
@@ -197,6 +198,15 @@ Saving a self-managed loan's schedule auto-creates one `PENDING` cheque per inst
 
 ---
 
+## Home page and business setup (Vouch)
+
+- `/` serves the public home page (what Vouch does, **Start** / **Open my account** → `/app`). `/app` (and `/app/`) serves the app; asset paths stay absolute. Login is unchanged.
+- `/api/me` adds `businessConfigured`, `businessName`, `loanTypes` (`src/business-settings.ts`, cached with the query cache). While `businessConfigured===false`, `route()` shows the **setup screen** (`setupPage`) instead of any page: Owner/Admin fill Business name (1–80 chars) and tick loan types (Solo / Joint / Through, all ticked by default, the last one cannot be unticked); **Next** saves and opens the Business dashboard. An Employee sees "Your business is not set up yet. Ask the owner." Only an explicit `false` shows setup, so a missing field (old server, UI test fakes) never does.
+- **Business settings** (`#/settings`, Management nav, Owner/Admin only): the same form (`settingsFormHtml` / `wireSettingsForm`). `PUT /api/settings` validates with `parseBusinessSettings` (`src/domain/business-settings.ts`), upserts row 1 in a transaction, audits `business_settings.updated` (fixed entity id `BUSINESS_SETTINGS_ENTITY_ID`).
+- The sidebar brand shows `businessName` (falls back to Priyam Finance). A switched-off type is only hidden in Add Loan (`applyLoanTypeSettings`, moves the selection to the first type still on); the server still accepts every type, and existing loans of that type keep working and stay in every list and report. Edit Loan never changes a loan's type.
+
+---
+
 ## Documents
 
 Uploaded per loan (`/api/accounts/:id/documents`, multipart via busboy, size limit `FINFAM_MAX_DOCUMENT_MB`). Images are compressed to WebP, PDFs compressed unless digitally signed. Files go to Supabase Storage bucket `FINFAM_DOCUMENTS_BUCKET` (default `loan-documents`); downloads use short-lived signed URLs.
@@ -209,7 +219,7 @@ Uploaded per loan (`/api/accounts/:id/documents`, multipart via busboy, size lim
 - **Password login** (`POST /api/login`) still works as a fallback — deliberately not removed yet.
 - `/api/setup` (fresh DB, loopback/setup token) creates the first user as `OWNER` with an `is_owner` party. Afterwards run `migrateOwnerAccount(email)` (`scripts/migrate-owner-to-google.ts`) once to bind Google.
 - **Roles** (`src/auth/roles.ts`): OWNER > ADMIN > EMPLOYEE. Owner and Admins can do everything. Employees only get the pages/actions ticked for them.
-- **Permission map** (`src/auth/permissions.ts`) is the single source of truth: every API route maps to a page key (and optionally an action key). Unknown routes are denied. Add new routes here.
+- **Permission map** (`src/auth/permissions.ts`) is the single source of truth: every API route maps to a page key (and optionally an action key), or to `authenticated` (any signed-in user) / `owner_admin` (Owner or Admin only). Unknown routes are denied. Add new routes here.
   - Pages: `business_dashboard, personal_dashboard, loans, receipts, cheques, distributions, parties, documents, cash, audit, employees` (`notifications` was removed with the bell)
   - Actions: `delete_account, delete_party, reverse_receipt, confirm_cheque_result, record_distribution, delete_document, edit_finalized_records`
   - Frontend buttons use `canDo(page, action)` in `public/app.js` with the same page + action as the route they call, so nobody sees a button that would be refused.
@@ -226,7 +236,8 @@ All writes need `x-csrf-token` and an `idempotency-key` UUID. Permission per rou
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/me` | Session check / setup + login detection (returns role, `allowedPages`, `allowedActions`, ownerPartyId) |
+| GET | `/api/me` | Session check / setup + login detection (returns role, `allowedPages`, `allowedActions`, ownerPartyId, `businessConfigured`, `businessName`, `loanTypes`) |
+| GET · PUT | `/api/settings` | Business settings: any signed-in user · Owner/Admin only (`owner_admin` in permissions.ts) `{businessName, loanTypes:{solo,joint,through}}` |
 | POST | `/api/setup` · `/api/login` · `/api/auth/google` · `/api/logout` | Setup and sign-in/out |
 | GET/POST · PATCH | `/api/admin/employees` · `/api/admin/employees/:id` | Team list/invite · role, permissions, revoke/restore |
 | GET | `/api/external-managers` | Ganesh / True Finance |
@@ -324,5 +335,7 @@ npm run db:generate         # after schema change
 | `src/pdf.ts`, `src/cheque-pdf.ts`, `src/schedule-pdf.ts` | PDFs |
 | `src/prisma-db.ts` | DB helpers |
 | `prisma/schema.prisma` | Authoritative schema |
-| `public/app.js`, `public/index.html` | Frontend |
+| `public/app.js`, `public/index.html` | Frontend (served at `/app`) |
+| `public/home.html`, `public/home.css` | Public Vouch home page at `/` |
+| `src/business-settings.ts`, `src/domain/business-settings.ts` | Business settings read/write · validation |
 | `docs/postgres-backup-and-migrations.md` | Backups and migration notes |

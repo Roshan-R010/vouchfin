@@ -21,6 +21,7 @@ import { activityFeed } from './src/activity.ts';
 import { loanListRows, partyLoans } from './src/loan-list.ts';
 import { cashSummary, openCash, addCashFund, postDistributionCash, cashStatement } from './src/cash.prisma.ts';
 import { businessAnalytics } from './src/business-analytics.ts';
+import { getBusinessSettings, saveBusinessSettings } from './src/business-settings.ts';
 import { personalAnalytics } from './src/personal-analytics.ts';
 import { processDocument } from './src/domain/document-processing.ts';
 import { uploadDocument, deleteDocument, signDocumentUrl } from './src/document-storage.ts';
@@ -72,8 +73,10 @@ async function cachedQuery<T>(key:string,fn:()=>Promise<T>):Promise<T>{
 }
 
 function invalidateCache(){queryCache.clear();}
+// /api/me carries the business setup so the app can route without a second call
+async function businessForMe(){const s=await cachedQuery('business-settings',getBusinessSettings);return {businessConfigured:s.configured,businessName:s.businessName,loanTypes:s.loanTypes};}
 
-const staticFiles:Record<string,string>={'/styles.css':'text/css','/responsive.css':'text/css','/design.css':'text/css','/yesterday.css':'text/css','/today.css':'text/css','/new-loan.css':'text/css','/dashboard.css':'text/css','/personal.css':'text/css','/team.css':'text/css','/app.js':'text/javascript'};
+const staticFiles:Record<string,string>={'/styles.css':'text/css','/responsive.css':'text/css','/design.css':'text/css','/yesterday.css':'text/css','/today.css':'text/css','/new-loan.css':'text/css','/dashboard.css':'text/css','/personal.css':'text/css','/team.css':'text/css','/home.css':'text/css','/settings.css':'text/css','/app.js':'text/javascript'};
 const assetCache=new Map<string,{content:Buffer|string;etag:string;mtimeMs:number}>();
 
 async function loadStaticAsset(name:string,isText=false){
@@ -122,7 +125,15 @@ function pdf(res:ServerResponse,lines:string[],filename:string){res.writeHead(20
 
 async function handle(req:IncomingMessage,res:ServerResponse){
   const url=new URL(req.url||'/',`http://${req.headers.host||'localhost'}`),path=url.pathname;
-  if(req.method==='GET'&&path==='/'){
+  if(req.method==='GET'&&path==='/'){ // public Vouch home page: static, no API calls
+    const item=await loadStaticAsset('home.html',true);
+    let html=item.content as string;
+    if(devMode)html=html.replace('</body>','<script src="/dev.js"></script></body>');
+    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-cache'});
+    res.end(html);
+    return;
+  }
+  if(req.method==='GET'&&(path==='/app'||path==='/app/')){ // the app itself; its asset paths are absolute
     const item=await loadStaticAsset('index.html',true);
     let html=item.content as string;
     html=html.replace('__GOOGLE_CLIENT_ID__',(process.env.GOOGLE_CLIENT_ID||'').replace(/"/g,'&quot;'));
@@ -132,7 +143,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     return;
   }
   if(devMode&&req.method==='GET'&&path==='/dev.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store'});res.end(`let revision;setInterval(async()=>{try{const r=await fetch('/__dev/revision',{cache:'no-store'});const v=await r.text();if(revision&&revision!==v)location.reload();revision=v;}catch{}},1000);`);return;}
-  if(devMode&&req.method==='GET'&&path==='/__dev/revision'){const files=['index.html','styles.css','responsive.css','design.css','yesterday.css','today.css','new-loan.css','personal.css','team.css','app.js'];const stamps=await Promise.all(files.map(f=>stat(asset(f)).then(x=>x.mtimeMs)));res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(String(Math.max(...stamps)));return;}
+  if(devMode&&req.method==='GET'&&path==='/__dev/revision'){const files=['home.html','home.css','index.html','styles.css','responsive.css','design.css','yesterday.css','today.css','new-loan.css','personal.css','team.css','settings.css','app.js'];const stamps=await Promise.all(files.map(f=>stat(asset(f)).then(x=>x.mtimeMs)));res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(String(Math.max(...stamps)));return;}
   if(req.method==='GET'&&staticFiles[path]){
     const item=await loadStaticAsset(path.slice(1));
     if(req.headers['if-none-match']===item.etag){res.writeHead(304,{'etag':item.etag,'cache-control':'no-cache'});res.end();return;} // repeat the rule, or a copy saved under the old max-age keeps it
@@ -145,7 +156,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='GET'&&path==='/api/me'){
     if(!isConfigured)isConfigured=!!await one(db,'SELECT id FROM users LIMIT 1'); // remember only "configured": a user added later must not leave the setup screen stuck
     if(!isConfigured)return respond(res,200,{setup:true});
-    try{const user=await auth(req);return respond(res,200,{username:user.username,ownerId:user.user_id,csrf:user.csrf_token,role:user.role,allowedPages:user.allowed_pages,allowedActions:user.allowed_actions,ownerPartyId:await getOwnerPartyId()});}
+    try{const user=await auth(req);return respond(res,200,{username:user.username,ownerId:user.user_id,csrf:user.csrf_token,role:user.role,allowedPages:user.allowed_pages,allowedActions:user.allowed_actions,ownerPartyId:await getOwnerPartyId(),...await businessForMe()});}
     catch(e:any){if(e?.status===401||e?.status===403)return respond(res,200,{login:true});throw e;} // only "not signed in" collapses to the login screen; a real misconfiguration (e.g. no owner party flagged) must surface as its own error, not a silent, undiagnosable login loop
   }
   if(req.method==='POST'&&path==='/api/setup'){
@@ -188,6 +199,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   const requirement=requiredPermission(req.method||'',path);
   if(requirement.kind==='unknown')fail('Not permitted.',403);
   if(requirement.kind==='gated'&&!isAuthorized(requirement,user))fail('Not permitted.',403);
+  if(requirement.kind==='owner_admin'&&!isAdminOrOwner(user.role))fail('Only the owner or an admin can do this.',403);
   if(req.method==='POST'&&path==='/api/logout'){
     const tokenHash=digest(cookie(req,'session'));
     sessionCache.delete(tokenHash);
@@ -209,6 +221,11 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     for(const [key,value] of sessionCache)if(value.user_id===employeeId[1])sessionCache.delete(key);
     queryCache.clear();
     return respond(res,200,{ok:true});
+  }
+  if(req.method==='GET'&&path==='/api/settings')return respond(res,200,await cachedQuery('business-settings',getBusinessSettings));
+  if(req.method==='PUT'&&path==='/api/settings'){ // Owner/Admin only (owner_admin in permissions.ts)
+    const data=await readBody(req);
+    return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await saveBusinessSettings(data,actor);invalidateCache();return result;}));
   }
   if(req.method==='GET'&&path==='/api/external-managers'){
     const rules=externalManagerRules();

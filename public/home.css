@@ -1,0 +1,23 @@
+/* Vouch public home page (served at /). Plain and static: no scripts, same palette as the app. */
+:root{font-family:'DM Sans',system-ui,sans-serif;color:#17342e;background:#f5f7f4;font-size:15px}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column}
+a{color:inherit;text-decoration:none}
+.home-top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px clamp(18px,5vw,64px);background:#142923;color:#fff}
+.home-brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:800;letter-spacing:-.02em}
+.home-mark{width:34px;height:34px;display:grid;place-items:center;border-radius:9px;background:#b8dbbf;color:#142923;font-weight:800}
+.home-button{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 26px;border-radius:10px;background:#277b52;border:1px solid #277b52;color:#fff;font-weight:700;transition:background .15s}
+.home-button:hover{background:#1f6443}
+.home-button:focus-visible{outline:3px solid #b8dbbf;outline-offset:2px}
+.home-button.ghost{min-height:40px;padding:0 16px;background:transparent;border-color:#b8dbbf88;color:#fff}
+.home-button.ghost:hover{background:#ffffff14}
+main{flex:1}
+.home-hero{max-width:820px;padding:clamp(48px,9vw,110px) clamp(18px,5vw,64px) 40px}
+.home-eyebrow{margin:0 0 12px;color:#277b52;font-size:12px;font-weight:700;letter-spacing:.12em}
+.home-hero h1{margin:0 0 18px;font-size:clamp(30px,5vw,48px);line-height:1.08;letter-spacing:-.035em}
+.home-lead{margin:0 0 28px;max-width:640px;color:#4a6158;font-size:17px;line-height:1.55}
+.home-points{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;padding:20px clamp(18px,5vw,64px) 64px}
+.home-points article{padding:22px;border:1px solid #dfe5df;border-radius:14px;background:#fff}
+.home-points h2{margin:0 0 8px;font-size:17px}
+.home-points p{margin:0;color:#4a6158;line-height:1.5}
+.home-foot{padding:18px clamp(18px,5vw,64px);color:#7d8b83;font-size:12px;border-top:1px solid #e3e8e3}
