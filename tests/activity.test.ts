@@ -4,7 +4,7 @@ import { activityEvents, monthBounds } from '../src/domain/activity.ts';
 
 const row = (extra: Record<string, unknown>) => ({
   id: 'e1', entity: 'account', entity_id: 'x', action: 'created', detail: '', created_at: '2026-11-26T05:12:00.000Z',
-  username: 'owner', account_id: 'acc-1', reference: 'LNNOV9-1', who: 'XXX Traders', party_name: null,
+  username: 'owner', loan_id: 'acc-1', reference: 'LNNOV9-1', who: 'XXX Traders', party_name: null,
   receipt_paise: null, received_date: null, face_paise: null, cheque_paise: null, other_paise: null, due_date: null,
   found: true, from_cheque: false, undone: false, ...extra,
 });
@@ -43,10 +43,10 @@ test('undone and reversed payments stay listed but are flagged', () => {
 });
 
 test('records of a deleted loan are flagged and keep the amount from the log', () => {
-  const [event] = activityEvents([passed({ found: false, account_id: null, reference: null, who: null })]);
+  const [event] = activityEvents([passed({ found: false, loan_id: null, reference: null, who: null })]);
   assert.equal(event.deleted, true);
   assert.equal(event.amountPaise, 5000000);
-  const [loan] = activityEvents([row({ action: 'deleted', detail: 'Deleted loan LNNOV1-1', found: false, account_id: null, reference: null, who: null })]);
+  const [loan] = activityEvents([row({ action: 'deleted', detail: 'Deleted loan LNNOV1-1', found: false, loan_id: null, reference: null, who: null })]);
   assert.equal(loan.title, 'Loan deleted');
   assert.equal(loan.reference, 'LNNOV1-1');
 });
@@ -59,7 +59,7 @@ test('other actions read as plain sentences and are not money', () => {
     row({ entity: 'cheque', action: 'result_undone', detail: 'Was PASSED; scheduled 2026-11-26; amount 700 paise' }),
     row({ entity: 'bounce_reminder', action: 'collected', other_paise: 700 }),
     row({ entity: 'bounce_reminder', action: 'seen', other_paise: 700 }),
-    row({ entity: 'party', action: 'created', detail: 'Kumar', who: null, party_name: 'Kumar', account_id: null, reference: null }),
+    row({ entity: 'party', action: 'created', detail: 'Kumar', who: null, party_name: 'Kumar', loan_id: null, reference: null }),
     row({ entity: 'party', action: 'contacts_updated' }),
     row({ entity: 'something', action: 'brand_new' }),
   ]);
@@ -78,7 +78,7 @@ test('month bounds follow India time', () => {
 });
 
 test('a deleted loan does not list its passed cheque twice', () => {
-  const gone = { found: false, account_id: null, reference: null, who: null };
+  const gone = { found: false, loan_id: null, reference: null, who: null };
   // the receipt is written just before the cheque event; with both rows deleted only time, user and amount link them
   const events = activityEvents([
     passed({ ...gone, created_at: '2026-11-26T05:12:00.900Z' }),
@@ -89,7 +89,7 @@ test('a deleted loan does not list its passed cheque twice', () => {
 });
 
 test('removal events are not themselves marked as removed', () => {
-  const gone = { found: false, account_id: null, reference: null, who: null };
+  const gone = { found: false, loan_id: null, reference: null, who: null };
   const events = activityEvents([
     row({ ...gone, action: 'deleted', detail: 'Deleted loan LNNOV1-1' }),
     row({ ...gone, entity: 'document', action: 'deleted' }),

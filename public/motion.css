@@ -1,0 +1,137 @@
+/* ============================================================================
+   Vouch motion system
+   ----------------------------------------------------------------------------
+   Self-contained on purpose: this whole file is the motion layer, so it can be
+   dropped into a sibling codebase (priyamfin) as one file with no merge work.
+   Only three lines live outside it — a <link> in index.html, an entry in the
+   staticFiles allowlist in server.prisma.ts, and the dot() helper in app.js.
+
+   Token scale: transitions.dev (see .claude/skills/transitions-polish).
+   Shapes: LottieFiles motion-design, which classes a financial product as
+   Corporate / Premium, 250-500ms, low motion density.
+
+   Rule: never write a literal duration in another stylesheet. Reference a
+   token, and pick it by the usage comment, not by the nearest number.
+   ========================================================================== */
+
+:root {
+  /* Durations */
+  --duration-stagger: 40ms;    /* per-item stagger offset */
+  --duration-micro: 80ms;      /* tooltip delay, shake segment */
+  --duration-quick: 150ms;     /* modal/dropdown close, text swap, tick draw */
+  --duration-fast: 250ms;      /* icon swap, dropdown/modal open, page slide */
+  --duration-medium: 350ms;    /* panel close, toast close, row collapse */
+  --duration-slow: 400ms;      /* panel open, skeleton content reveal */
+  --duration-very-slow: 500ms; /* emphasis, badge appear, success check */
+
+  /* Easings */
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1); /* open + close, slide, resize */
+  --ease-in-out: ease-in-out;  /* icon/text swap, skeleton reveal */
+  --ease-out: ease-out;        /* tooltip open / close, tick draw */
+  --ease-linear: linear;       /* shimmer, skeleton pulse, spinner */
+  --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);  /* badge / dot pop */
+
+  /* Distances, blur */
+  --distance-micro: 4px;
+  --distance-small: 6px;
+  --distance-base: 8px;
+  --distance-medium: 12px;
+  --blur-small: 2px;
+
+  /* Status colours */
+  --status-passed: #22c55e;
+  --status-late: #e8a33d;
+  --status-overdue: #dc5a47;
+  --status-idle: #c2c7bf;
+}
+
+/* Accessibility: zeroing the tokens here makes every animation that references
+   them instant. Do not repeat this per component. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-stagger: 0ms; --duration-micro: 0ms; --duration-quick: 0ms;
+    --duration-fast: 0ms; --duration-medium: 0ms; --duration-slow: 0ms;
+    --duration-very-slow: 0ms;
+    --distance-micro: 0px; --distance-small: 0px; --distance-base: 0px;
+    --distance-medium: 0px; --blur-small: 0px;
+  }
+}
+
+/* ============================================================================
+   Status dot — replaces the status pill in the Installment Details column.
+   Colour alone carries the meaning, so a dot is only ever rendered with a
+   title and an aria-label (see dot() in app.js). Never render one without.
+   ========================================================================== */
+.sdot {
+  display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  flex: none; vertical-align: middle; background: var(--status-idle);
+}
+.sdot.green { background: var(--status-passed); }
+.sdot.amber { background: var(--status-late); }
+.sdot.red   { background: var(--status-overdue); }
+.sdot.gray  { background: var(--status-idle); }
+.sdot.appear { animation: dot-appear var(--duration-fast) var(--ease-bounce) both; }
+
+@keyframes dot-appear {
+  from { opacity: 0; transform: scale(.4); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ============================================================================
+   Confirm: the pressed button collapses to a circle, the result colour lands,
+   a tick draws and leaves, and the circle stays as the status dot. The button
+   becomes its own result.
+
+   Timing budget after the server answers is ~400ms total — tick 150, hold 150,
+   fade 100. The spinner before that runs for exactly as long as the request,
+   however long that is. Marking a stack of cheques must never wait on motion.
+   ========================================================================== */
+.is-confirming {
+  position: relative; pointer-events: none; overflow: hidden; white-space: nowrap;
+  color: transparent;                 /* no stray label can survive the collapse */
+  transition: width var(--duration-fast) var(--ease-smooth-out),
+              height var(--duration-fast) var(--ease-smooth-out),
+              padding var(--duration-fast) var(--ease-smooth-out),
+              background var(--duration-fast) var(--ease-in-out),
+              border-color var(--duration-fast) var(--ease-in-out),
+              border-radius var(--duration-fast) var(--ease-smooth-out);
+}
+.is-confirming > * { visibility: hidden; }
+.is-confirming > .confirm-spinner,
+.is-confirming > .confirm-tick { visibility: visible; }
+
+.confirm-spinner {
+  position: absolute; top: 50%; left: 50%; width: 15px; height: 15px;
+  margin: -7.5px 0 0 -7.5px; border-radius: 50%;
+  border: 2px solid #fff; border-top-color: transparent;
+  animation: confirm-spin 1200ms var(--ease-linear) infinite;
+}
+@keyframes confirm-spin { to { transform: rotate(360deg); } }
+
+.confirm-tick { position: absolute; top: 50%; left: 50%; width: 17px; height: 17px; margin: -8.5px 0 0 -8.5px; }
+.confirm-tick path {
+  stroke: #fff; stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 26; stroke-dashoffset: 26;
+  animation: confirm-tick-draw var(--duration-quick) var(--ease-out) both;
+}
+@keyframes confirm-tick-draw { to { stroke-dashoffset: 0; } }
+.confirm-tick.leaving { animation: confirm-tick-leave var(--duration-quick) var(--ease-in-out) both; }
+@keyframes confirm-tick-leave { to { opacity: 0; transform: scale(.8); } }
+
+/* ============================================================================
+   Row exit — a confirmed cheque leaves its worklist.
+   Height is not animatable on a <tr>, so each cell's content sits in a
+   .cell-inner whose height is measured and then driven to zero.
+   ========================================================================== */
+.row-collapsing > td {
+  padding-top: 0 !important; padding-bottom: 0 !important; border-color: transparent;
+  transition: padding var(--duration-medium) var(--ease-smooth-out),
+              border-color var(--duration-medium) var(--ease-smooth-out);
+}
+.row-collapsing .cell-inner { height: 0 !important; padding: 0 !important; opacity: 0; }
+.cell-inner {
+  overflow: hidden;
+  transition: height var(--duration-medium) var(--ease-smooth-out),
+              padding var(--duration-medium) var(--ease-smooth-out),
+              opacity var(--duration-quick) var(--ease-in-out);
+}

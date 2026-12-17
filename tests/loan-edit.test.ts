@@ -8,18 +8,17 @@ const contribs = [
   { party_id: 'owner', input_basis: 'FACE_SHARE', entered_paise: 2000000 },
   { party_id: 'p1', input_basis: 'FACE_SHARE', entered_paise: 500000 },
 ];
-const cash = { ownerCashSource: 'MANAGED', partnerCustody: [{ partyId: 'p1', custody: 'ALREADY_HELD' }] };
-const none = { face: false, rate: false, commission: false, contributors: false, cash: false, date: false };
+const none = { face: false, rate: false, commission: false, contributors: false, date: false };
 
 test('Edit Loan sending every field back unchanged is not a change', () => {
   const form = { face: '25,000', rate: '17.0', commissionPercent: '', agreementDate: '2026-11-09', ownerCashSource: 'MANAGED', basis: 'FACE_SHARE',
     partners: [{ partyId: 'p1', amount: '5000.00' }], partnerCustody: [{ partyId: 'p1', custody: 'ALREADY_HELD' }], status: 'ACTIVE', notes: 'x' };
-  assert.deepEqual(loanTermChanges(form, loan, contribs, 'owner', cash, parse), none);
-  assert.deepEqual(loanTermChanges({ status: 'ACTIVE' }, loan, contribs, 'owner', cash, parse), none, 'status only');
+  assert.deepEqual(loanTermChanges(form, loan, contribs, 'owner', parse), none);
+  assert.deepEqual(loanTermChanges({ status: 'ACTIVE' }, loan, contribs, 'owner', parse), none, 'status only');
 });
 
 test('real changes are still caught', () => {
-  const c = (data: any) => loanTermChanges(data, loan, contribs, 'owner', cash, parse);
+  const c = (data: any) => loanTermChanges(data, loan, contribs, 'owner', parse);
   assert.equal(c({ face: '26000' }).face, true);
   assert.equal(c({ rate: '18' }).rate, true);
   assert.equal(c({ commissionPercent: '1' }).commission, true);
@@ -29,13 +28,12 @@ test('real changes are still caught', () => {
   assert.equal(c({ partners: [] }).contributors, true, 'removed');
   assert.equal(c({ partners: [{ partyId: 'p1', amount: '5000' }], basis: 'NET_CASH' }).contributors, true, 'basis flipped');
   assert.equal(c({ partners: [{ partyId: 'p1', amount: 'abc' }] }).contributors, true, 'bad amount goes on to validation');
-  assert.equal(c({ ownerCashSource: 'OUTSIDE' }).cash, true);
-  assert.equal(c({ partnerCustody: [{ partyId: 'p1', custody: 'DIRECT' }] }).cash, true);
 });
 
-test('loan with no stored cash movement: form defaults are not a change', () => {
-  const empty = { ownerCashSource: 'MANAGED', partnerCustody: [] };
-  assert.equal(loanTermChanges({ ownerCashSource: 'MANAGED', partnerCustody: [{ partyId: 'p1', custody: 'NEW_HELD' }] }, loan, contribs, 'owner', empty, parse).cash, false);
+test('fields the form no longer sends are simply ignored', () => {
+  const stale = { ownerCashSource: 'OUTSIDE', partnerCustody: [{ partyId: 'p1', custody: 'DIRECT' }] };
+  assert.deepEqual(loanTermChanges(stale, loan, contribs, 'owner', parse), none,
+    'cash tracking is gone, so these change nothing');
 });
 
 test('reversed payments do not count as paid', () => {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { db, run, one, all, transaction } from '../src/prisma-db.ts';
+import { db, run, one, all, transaction } from '../src/database.ts';
 import { uuid, now, today, shiftDate, createAccount, updateAccount, confirmChequeResult, addRedeposit, setInstallmentDecision, resetChequeResult, markChequeLate } from '../src/service.prisma.ts';
 import { outstandingReport } from '../src/outstanding.ts';
 
@@ -9,13 +9,13 @@ test('outstanding amount: my share of what is still owed, per type, from the dat
   const actor = uuid(), borrower = uuid(), partner = uuid(), day = today(), week = shiftDate(day, -7);
   const agentOne = uuid(), agentTwo = uuid(); // two Through partners: own stake, and a pool
   try {
-    await transaction(db, async () => {
-      await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', actor, 'outstanding-' + actor, 'test-only', now());
-      if (!await one(db, 'SELECT id FROM parties WHERE is_owner=true'))
-        await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', uuid(), 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+    await transaction(async () => {
+      await run('INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', actor, 'outstanding-' + actor, 'test-only', now());
+      if (!await one('SELECT id FROM parties WHERE is_owner=true'))
+        await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', uuid(), 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       for (const [id, name, roles] of [[borrower, 'Outstanding Borrower', 'BORROWER'], [partner, 'Outstanding Partner', 'INVESTOR'], [agentOne, 'Agent One', 'MANAGER,INVESTOR'], [agentTwo, 'Agent Two', 'MANAGER']])
-        if (!await one(db, 'SELECT id FROM parties WHERE id=?', id))
-          await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', id, name, 'PERSON', roles, '', '', now());
+        if (!await one('SELECT id FROM parties WHERE id=?', id))
+          await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', id, name, 'PERSON', roles, '', '', now());
       const schedule = (count: number) => ({ mode: 'COUNT', count, firstDate: week, intervalDays: 7 });
       const base = { borrowerId: borrower, rate: '10', agreementDate: week, basis: 'FACE_SHARE', ownerCashSource: 'OUTSIDE' };
 
@@ -33,7 +33,7 @@ test('outstanding amount: my share of what is still owed, per type, from the dat
       assert.deepEqual([await owed(solo.id), await owed(joint.id), await owed(viaAgentOne.id), await owed(viaPool.id)], [1000000, 2000000, 5000000, 4000000], 'nothing paid yet: my full share');
 
       // Late is not a payment: still owed. Its new date passing is.
-      const soloCheques = await all(db, 'SELECT c.id FROM cheques c JOIN installments i ON i.id=c.installment_id WHERE c.account_id=? ORDER BY i.sequence_no', solo.id);
+      const soloCheques = await all('SELECT c.id FROM cheques c JOIN installments i ON i.id=c.installment_id WHERE c.loan_id=? ORDER BY i.sequence_no', solo.id);
       await markChequeLate(soloCheques[0].id, actor);
       assert.equal(await owed(solo.id), 1000000, 'late: still owed in full');
       const newDate = await addRedeposit(soloCheques[0].id, day, actor);
@@ -43,13 +43,13 @@ test('outstanding amount: my share of what is still owed, per type, from the dat
       assert.deepEqual([soloRow.key, soloRow.ownShare, soloRow.ownReceived, soloRow.ownOwed], ['solo', 1000000, 500000, 500000]);
 
       // Joint: ₹10,000 received is split 2:1, so I received ₹6,666.67 and am owed ₹13,333.33
-      const jointCheque = await one(db, 'SELECT c.id FROM cheques c JOIN installments i ON i.id=c.installment_id WHERE c.account_id=? ORDER BY i.sequence_no LIMIT 1', joint.id);
+      const jointCheque = await one('SELECT c.id FROM cheques c JOIN installments i ON i.id=c.installment_id WHERE c.loan_id=? ORDER BY i.sequence_no LIMIT 1', joint.id);
       await confirmChequeResult(jointCheque.id, 'PASSED', actor);
       const jointRow = (await rowOf(joint.id))!;
       assert.deepEqual([jointRow.key, jointRow.ownShare, jointRow.ownReceived, jointRow.ownOwed, jointRow.loanOwed], ['joint', 2000000, 666667, 1333333, 2000000]);
 
       // Agent One: one Passed (₹10,000) and one Cancelled (₹10,000 no longer expected) → ₹30,000 owed
-      const agentOneInst = await all(db, 'SELECT id FROM installments WHERE account_id=? ORDER BY sequence_no', viaAgentOne.id);
+      const agentOneInst = await all('SELECT id FROM installments WHERE loan_id=? ORDER BY sequence_no', viaAgentOne.id);
       await setInstallmentDecision(agentOneInst[0].id, 'PASSED', actor);
       await setInstallmentDecision(agentOneInst[1].id, 'CANCELLED', actor);
       const agentOneRow = (await rowOf(viaAgentOne.id))!;
@@ -66,7 +66,7 @@ test('outstanding amount: my share of what is still owed, per type, from the dat
       await updateAccount(viaPool.id, { basis: 'FACE_SHARE', partners: [], partnerCustody: [] }, actor);
       const mine = (await rowOf(viaPool.id))!;
       assert.deepEqual([mine.ownShare, mine.loanOwed], [6000000, 6000000], 'only me: all of it');
-      assert.equal((await all(db, 'SELECT id FROM contributions WHERE account_id=?', viaPool.id)).length, 1);
+      assert.equal((await all('SELECT id FROM contributions WHERE loan_id=?', viaPool.id)).length, 1);
       await updateAccount(viaPool.id, { basis: 'FACE_SHARE', partners: [{ partyId: agentOne, amount: '20000' }], partnerCustody: [{ partyId: agentOne, custody: 'DIRECT' }] }, actor); // back to the original split
 
       // Undo Passed reverses the payment: owed again
@@ -81,9 +81,9 @@ test('outstanding amount: my share of what is still owed, per type, from the dat
       await assert.rejects(outstandingReport(null, '2026-13', null), /YYYY-MM/);
 
       // Defaulted still owes; Completed does not
-      await run(db, "UPDATE accounts SET status='DEFAULTED' WHERE id=?", viaPool.id);
+      await run("UPDATE loans SET status='DEFAULTED' WHERE id=?", viaPool.id);
       assert.equal((await rowOf(viaPool.id))?.status, 'DEFAULTED');
-      await run(db, "UPDATE accounts SET status='COMPLETED' WHERE id=?", viaPool.id);
+      await run("UPDATE loans SET status='COMPLETED' WHERE id=?", viaPool.id);
       assert.equal(await rowOf(viaPool.id), undefined);
 
       throw new Error('ROLLBACK_CHECK');
@@ -91,6 +91,6 @@ test('outstanding amount: my share of what is still owed, per type, from the dat
   } catch (error: any) {
     if (error.message !== 'ROLLBACK_CHECK') throw error;
   }
-  assert.equal(await one(db, 'SELECT id FROM users WHERE id=?', actor), undefined, 'rolled back');
+  assert.equal(await one('SELECT id FROM users WHERE id=?', actor), undefined, 'rolled back');
   await db.$disconnect();
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { db, run, one, all, transaction } from '../src/prisma-db.ts';
+import { db, run, one, all, transaction } from '../src/database.ts';
 import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, confirmChequeResults, resetChequeResult, setInstallmentDecision, undoInstallmentPassed, savePartPayments, completeIfSettled, markChequeLate } from '../src/service.prisma.ts';
 
 // A loan completes by itself once nothing is left to collect, whichever way the last money came in; undo reopens it.
@@ -8,16 +8,16 @@ test('loans complete when the last installment is paid, and reopen when that is 
   const actor = uuid(), borrower = uuid(), day = today(), start = shiftDate(day, -7);
   const agentOne = uuid(); // a Through partner
   try {
-    await transaction(db, async () => {
-      await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', actor, 'auto-complete-' + actor, 'test-only', now());
-      if (!await one(db, 'SELECT id FROM parties WHERE is_owner=true'))
-        await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', uuid(), 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Auto Borrower', 'PERSON', 'BORROWER', '', '', now());
-      if (!await one(db, 'SELECT id FROM parties WHERE id=?', agentOne))
-        await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', agentOne, 'Agent One', 'PERSON', 'MANAGER,INVESTOR', '', '', now());
-      const status = async (id: string) => (await one(db, 'SELECT status FROM accounts WHERE id=?', id)).status;
+    await transaction(async () => {
+      await run('INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', actor, 'auto-complete-' + actor, 'test-only', now());
+      if (!await one('SELECT id FROM parties WHERE is_owner=true'))
+        await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', uuid(), 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Auto Borrower', 'PERSON', 'BORROWER', '', '', now());
+      if (!await one('SELECT id FROM parties WHERE id=?', agentOne))
+        await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', agentOne, 'Agent One', 'PERSON', 'MANAGER,INVESTOR', '', '', now());
+      const status = async (id: string) => (await one('SELECT status FROM loans WHERE id=?', id)).status;
       const solo = () => createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '3000', rate: '10', agreementDate: start, basis: 'FACE_SHARE', partners: [], ownerCashSource: 'OUTSIDE', schedule: { mode: 'COUNT', count: 3, firstDate: start, intervalDays: 7 } }, actor);
-      const chequesOf = (id: string) => all(db, 'SELECT c.id,c.installment_id FROM cheques c JOIN installments i ON i.id=c.installment_id WHERE c.account_id=? ORDER BY i.sequence_no', id);
+      const chequesOf = (id: string) => all('SELECT c.id,c.installment_id FROM cheques c JOIN installments i ON i.id=c.installment_id WHERE c.loan_id=? ORDER BY i.sequence_no', id);
 
       // Passed one by one: Active until the last, then Completed; Undo Passed reopens
       const a = await solo(); const ca = await chequesOf(a.id);
@@ -46,7 +46,7 @@ test('loans complete when the last installment is paid, and reopen when that is 
 
       // Through: Passed + Cancelled covers everything → Completed; undoing the Cancel reopens
       const t = await createAccount({ type: 'EXTERNAL', managerId: agentOne, face: '2000', rate: '10', agreementDate: start, basis: 'FACE_SHARE', partners: [], schedule: { mode: 'COUNT', count: 2, firstDate: start, intervalDays: 7 } }, actor);
-      const ti = await all(db, 'SELECT id FROM installments WHERE account_id=? ORDER BY sequence_no', t.id);
+      const ti = await all('SELECT id FROM installments WHERE loan_id=? ORDER BY sequence_no', t.id);
       await setInstallmentDecision(ti[0].id, 'PASSED', actor);
       assert.equal(await status(t.id), 'ACTIVE');
       await setInstallmentDecision(ti[1].id, 'CANCELLED', actor);
@@ -55,7 +55,7 @@ test('loans complete when the last installment is paid, and reopen when that is 
       assert.equal(await status(t.id), 'ACTIVE', 'undoing the cancel reopens the loan');
 
       // Through: Undo Passed reverses the payment (and its cash), the amount is owed again, a completed loan reopens
-      const owed = async (id: string) => Number((await one(db, 'SELECT COALESCE(SUM(CASE WHEN reversal_of IS NULL THEN amount_paise ELSE -amount_paise END),0) n FROM receipts WHERE installment_id=?', id)).n);
+      const owed = async (id: string) => Number((await one('SELECT COALESCE(SUM(CASE WHEN reversal_of IS NULL THEN amount_paise ELSE -amount_paise END),0) n FROM receipts WHERE installment_id=?', id)).n);
       await setInstallmentDecision(ti[1].id, 'PASSED', actor);
       assert.equal(await status(t.id), 'COMPLETED', 'both passed');
       await undoInstallmentPassed(ti[1].id, actor);
@@ -67,7 +67,7 @@ test('loans complete when the last installment is paid, and reopen when that is 
       await assert.rejects(undoInstallmentPassed(ca[0].installment_id, actor), /Undo the cheque result/);
 
       // A loan set Defaulted by hand is never completed automatically
-      await run(db, "UPDATE accounts SET status='DEFAULTED' WHERE id=?", c.id);
+      await run("UPDATE loans SET status='DEFAULTED' WHERE id=?", c.id);
       assert.equal(await completeIfSettled(c.id, actor), false);
 
       throw new Error('ROLLBACK_CHECK');
@@ -75,6 +75,6 @@ test('loans complete when the last installment is paid, and reopen when that is 
   } catch (error: any) {
     if (error.message !== 'ROLLBACK_CHECK') throw error;
   }
-  assert.equal(await one(db, 'SELECT id FROM users WHERE id=?', actor), undefined, 'rolled back');
+  assert.equal(await one('SELECT id FROM users WHERE id=?', actor), undefined, 'rolled back');
   await db.$disconnect();
 });

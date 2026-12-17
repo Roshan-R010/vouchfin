@@ -110,16 +110,15 @@ test('nav links are gated by allowedPages/role; ADMIN and OWNER always see every
   assert.ok(nav.includes('Borrowers & Partners'), 'parties page is allowed');
   assert.ok(!nav.includes('Dashboard'), 'business_dashboard not allowed -> no Dashboard link');
   assert.ok(!nav.includes('Cheque Schedule'), 'cheques not allowed -> no cheque links');
-  assert.ok(!nav.includes('Cash Activity'), 'cash not allowed -> no cash link');
-  assert.ok(!nav.includes('Employees'), 'non-admin never sees the Employees link');
+  assert.ok(!nav.includes('Employees'), 'the team page is reached through Settings now');
 
   runInNewContext("state.me = { username: 'admin', role: 'ADMIN', allowedPages: [] };", context);
   runInNewContext("shell('business', '<div>content</div>', 'Dashboard')", context);
   nav = app.innerHTML.match(/<nav class="nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1] || '';
   assert.ok(nav.includes('Dashboard'));
   assert.ok(nav.includes('Cheque Schedule'));
-  assert.ok(nav.includes('Cash Activity'));
-  assert.ok(nav.includes('Employees'), 'ADMIN role sees the admin Employees link regardless of allowedPages');
+  assert.ok(!nav.includes('Cash Activity'), 'Cash Activity was removed for everyone');
+  assert.ok(!nav.includes('Employees'), 'Employees lives under Settings, not in the nav');
 });
 
 const GROUPS = [

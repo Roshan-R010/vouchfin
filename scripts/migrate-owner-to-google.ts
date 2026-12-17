@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { db } from '../src/prisma-db.ts';
+import { db } from '../src/database.ts';
 import { migrateOwnerAccount } from '../src/migrate-owner.ts';
 
 const OWNER_EMAIL = process.env.OWNER_EMAIL;

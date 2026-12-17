@@ -67,7 +67,7 @@ test('saved loan, payment lifecycle, scope separation and private PDFs', async (
     const external=await call('/accounts','POST',{type:'EXTERNAL',arrangement:'OWN_STAKE_EXTERNALLY_MANAGED',managerId:manager.value.id,face:'250000',rate:'17',agreementDate:'2026-11-05',basis:'FACE_SHARE',partners:[]});
     assert.equal(external.response.status,201,JSON.stringify(external.value));
     const business=(await call('/dashboard/business')).value;
-    assert.ok(business.installments.every((x:any)=>x.account_id===accountId));
+    assert.ok(business.installments.every((x:any)=>x.loan_id===accountId));
     const personal=(await call('/dashboard/personal')).value;
     assert.equal(personal.accounts.length,2);
     const pdf=await fetch(base+`/api/accounts/${accountId}/schedule.pdf`,{headers:{cookie}});

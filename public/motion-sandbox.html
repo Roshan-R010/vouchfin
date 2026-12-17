@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="en">
+<head
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vouch — Motion Sandbox (throwaway)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="design.css">
+
+<style>
+/* ============================================================
+   MOTION TOKENS — from transitions-polish/_root.css
+   This block is what moves into design.css if you approve it.
+   ============================================================ */
+:root{
+  --duration-stagger: 40ms;
+  --duration-micro: 80ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-medium: 350ms;
+  --duration-slow: 400ms;
+  --duration-very-slow: 500ms;
+
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: ease-in-out;
+  --ease-out: ease-out;
+  --ease-linear: linear;
+  --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
+
+  --distance-micro: 4px;
+  --distance-small: 6px;
+  --distance-base: 8px;
+  --distance-medium: 12px;
+
+  --scale-large: 0.96;
+  --scale-medium: 0.97;
+  --blur-small: 2px;
+}
+
+/* Accessibility: zero the tokens in one place, everything inherits it.
+   Pattern from Sprout Social Seeds / ship-it-ops. The .force-reduced class
+   simulates it so you can check without changing OS settings. */
+@media (prefers-reduced-motion: reduce){
+  :root{
+    --duration-micro:0ms; --duration-quick:0ms; --duration-fast:0ms;
+    --duration-medium:0ms; --duration-slow:0ms; --duration-very-slow:0ms;
+    --duration-stagger:0ms;
+    --distance-micro:0px; --distance-small:0px; --distance-base:0px; --distance-medium:0px;
+    --blur-small:0px;
+  }
+}
+html.force-reduced{
+  --duration-micro:0ms; --duration-quick:0ms; --duration-fast:0ms;
+  --duration-medium:0ms; --duration-slow:0ms; --duration-very-slow:0ms;
+  --duration-stagger:0ms;
+  --distance-micro:0px; --distance-small:0px; --distance-base:0px; --distance-medium:0px;
+  --blur-small:0px;
+}
+html.slow-mo{
+  --duration-micro:320ms; --duration-quick:600ms; --duration-fast:1000ms;
+  --duration-medium:1400ms; --duration-slow:1600ms; --duration-very-slow:2000ms;
+}
+
+/* ---------- sandbox chrome (NOT shipped) ---------- */
+body{background:var(--paper);color:var(--ink);font-family:'DM Sans',system-ui,sans-serif;margin:0;padding:0 0 120px}
+.sb-wrap{max-width:860px;margin:0 auto;padding:32px 24px}
+.sb-head{border-bottom:1px solid var(--line);padding-bottom:20px;margin-bottom:8px}
+.sb-head h1{font-size:26px;margin:0 0 6px;font-weight:800;letter-spacing:-.02em}
+.sb-head p{margin:0;color:var(--muted);font-size:14px;line-height:1.55}
+.sb-bar{position:sticky;top:0;z-index:50;background:rgba(247,246,240,.93);backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--line);padding:10px 24px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sb-bar .sb-label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;font-weight:600;margin-right:4px}
+.sb-demo{border:1px solid var(--line);border-radius:12px;background:var(--surface);margin:22px 0;overflow:hidden}
+.sb-demo-head{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.sb-demo-head h2{font-size:15px;margin:0;font-weight:700}
+.sb-demo-head .sb-num{color:var(--muted);font-weight:600;margin-right:7px}
+.sb-tokens{font-size:11.5px;color:var(--muted);font-family:ui-monospace,Menlo,Consolas,monospace;line-height:1.6;
+  padding:9px 18px;background:#fbfaf4;border-bottom:1px solid var(--line)}
+.sb-tokens b{color:#7a6a2e;font-weight:600}
+.sb-stage{padding:26px 18px;min-height:96px;display:flex;align-items:center;justify-content:center;position:relative}
+.sb-stage.left{justify-content:flex-start}
+.sb-note{padding:0 18px 14px;font-size:12.5px;color:var(--muted);line-height:1.55}
+.sb-variants{display:flex;gap:8px;flex-wrap:wrap}
+.sb-mini{font-size:12px;padding:5px 11px;border-radius:7px;border:1px solid var(--line);background:var(--surface);
+  cursor:pointer;color:var(--ink);font-family:inherit;font-weight:600}
+.sb-mini:hover{border-color:var(--accent);color:var(--accent)}
+.sb-mini.on{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* ============================================================
+   1 + 2. TOASTS
+   ============================================================ */
+#toast-host{position:fixed;right:20px;bottom:20px;z-index:200;display:flex;flex-direction:column;gap:9px;align-items:flex-end}
+.toast{display:flex;align-items:center;gap:10px;min-width:260px;max-width:380px;
+  padding:12px 14px;border-radius:10px;background:var(--surface);border:1px solid var(--line);
+  box-shadow:0 8px 24px rgba(28,33,29,.13);font-size:13.5px;font-weight:500;color:var(--ink)}
+.toast .t-dot{width:8px;height:8px;border-radius:50%;flex:none}
+.toast.ok  .t-dot{background:#1f6b35}
+.toast.err .t-dot{background:#9c3c30}
+.toast.err{background:#fdf4f2;border-color:#f0cfc8}
+.toast .t-close{margin-left:auto;border:0;background:none;cursor:pointer;color:var(--muted);font-size:16px;line-height:1;padding:0 2px}
+.toast .t-close:hover{color:var(--ink)}
+
+.toast.enter-smooth{animation:toastIn var(--duration-fast) var(--ease-smooth-out) both}
+.toast.enter-out   {animation:toastIn var(--duration-fast) var(--ease-out) both}
+.toast.enter-bounce{animation:toastIn var(--duration-fast) var(--ease-bounce) both}
+.toast.leaving     {animation:toastOut var(--duration-medium) var(--ease-smooth-out) both}
+@keyframes toastIn {from{opacity:0;transform:translateY(var(--distance-base))}to{opacity:1;transform:none}}
+@keyframes toastOut{to{opacity:0;transform:translateY(var(--distance-base))}}
+.toast.shake{animation:toastIn var(--duration-fast) var(--ease-smooth-out) both,
+                       errShake var(--duration-medium) var(--ease-in-out) var(--duration-fast) both}
+@keyframes errShake{
+  0%,100%{transform:translateX(0)}
+  20%{transform:translateX(calc(var(--distance-small) * -1))}
+  40%{transform:translateX(var(--distance-small))}
+  65%{transform:translateX(calc(var(--distance-micro) * -1))}
+  85%{transform:translateX(var(--distance-micro))}
+}
+
+/* ============================================================
+   3. BUTTON PENDING
+   ============================================================ */
+.btn-pending{position:relative;pointer-events:none;opacity:.9}
+.btn-pending .b-label{visibility:hidden}
+.btn-pending{color:transparent}   /* belt + braces: no stray text can survive the collapse */
+.spinner{width:15px;height:15px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;
+  animation:spin 1200ms var(--ease-linear) infinite}
+.btn-pending .spinner{position:absolute;top:50%;left:50%;margin:-7.5px 0 0 -7.5px;color:#fff}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* --- 3b. pending variants, A–H --- */
+.pend-row{display:flex;flex-direction:column;gap:14px;width:100%}
+.pend-line{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.pend-tag{font-size:11.5px;color:var(--muted);font-family:ui-monospace,Menlo,Consolas,monospace;min-width:108px}
+.button.is-pending{pointer-events:none}
+
+/* B · inline spinner beside a changed label */
+.inline-spin{width:13px;height:13px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;
+  display:inline-block;vertical-align:-2px;margin-right:7px;animation:spin 1200ms var(--ease-linear) infinite}
+
+/* D · indeterminate bar on the bottom edge */
+.button.pend-bar{position:relative;overflow:hidden}
+.button.pend-bar::after{content:'';position:absolute;left:0;bottom:0;height:2.5px;width:38%;
+  background:rgba(255,255,255,.9);animation:indet 1800ms var(--ease-in-out) infinite}
+@keyframes indet{0%{transform:translateX(-100%)}100%{transform:translateX(365%)}}
+
+/* E · shimmer sweep across the button face */
+.button.pend-sweep{position:relative;overflow:hidden}
+.button.pend-sweep::after{content:'';position:absolute;inset:0;transform:translateX(-100%);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent);
+  animation:shimmer 1500ms var(--ease-linear) infinite}
+
+/* F · three pulsing dots, staggered on the stagger token */
+.dots{display:inline-flex;gap:4px;align-items:center}
+.dots i{width:5px;height:5px;border-radius:50%;background:currentColor;
+  animation:dotPulse 900ms var(--ease-in-out) infinite}
+.dots i:nth-child(2){animation-delay:calc(var(--duration-stagger) * 2)}
+.dots i:nth-child(3){animation-delay:calc(var(--duration-stagger) * 4)}
+@keyframes dotPulse{0%,100%{opacity:.32;transform:scale(.85)}50%{opacity:1;transform:scale(1)}}
+
+/* G · spinner crossfades into a drawn check (the UPI shape, button-sized) */
+.button.pend-done{background:#1f6b35;border-color:#1f6b35}
+.btn-check{position:absolute;top:50%;left:50%;width:17px;height:17px;margin:-8.5px 0 0 -8.5px}
+.btn-check path{stroke:#fff;stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round;
+  stroke-dasharray:26;stroke-dashoffset:26;animation:checkDraw var(--duration-fast) var(--ease-out) both}
+
+/* H · collapses to a circle, spins, expands back */
+.button.pend-collapse{overflow:hidden;white-space:nowrap;
+  transition:width var(--duration-fast) var(--ease-smooth-out),
+             height var(--duration-fast) var(--ease-smooth-out),
+             padding var(--duration-fast) var(--ease-smooth-out),
+             background var(--duration-fast) var(--ease-in-out),
+             border-radius var(--duration-fast) var(--ease-smooth-out)}
+
+/* I + J · collapse → green circle → tick draws → tick leaves */
+.btn-check.fading{animation:checkFade var(--duration-fast) var(--ease-in-out) both}
+@keyframes checkFade{to{opacity:0;transform:scale(.8)}}
+
+/* ============================================================
+   10. STATUS DOT — replaces the "Passed" pill
+   ============================================================ */
+.status-cell{display:inline-flex;align-items:center;gap:7px;font-size:13.5px}
+.sdot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+.sdot.g1{background:#22c55e}
+.sdot.g2{background:#16a34a}
+.sdot.g3{background:#00c853}
+.sdot.ring{box-shadow:0 0 0 3px rgba(34,197,94,.2)}
+.sdot.amber{background:#e8a33d}
+.sdot.red{background:#dc5a47}
+.sdot.appear{animation:dotAppear var(--duration-fast) var(--ease-bounce) both}
+@keyframes dotAppear{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}
+.dot-demo-table td{padding:11px 10px;border-bottom:1px solid var(--line);font-size:13.5px}
+.dot-demo-table{width:100%;border-collapse:collapse}
+
+/* ============================================================
+   11. ROW EXIT — Yesterday's Cheques
+   ============================================================ */
+.exit-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.exit-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;
+  color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line);font-weight:700}
+.exit-table td{padding:0 10px;border-bottom:1px solid var(--line);vertical-align:middle;
+  transition:padding var(--duration-medium) var(--ease-smooth-out),
+             border-color var(--duration-medium) var(--ease-smooth-out)}
+.exit-table .cell-inner{padding:11px 0;overflow:hidden;
+  transition:height var(--duration-medium) var(--ease-smooth-out),
+             opacity var(--duration-quick) var(--ease-in-out),
+             padding var(--duration-medium) var(--ease-smooth-out)}
+.exit-row{transition:opacity var(--duration-fast) var(--ease-in-out)}
+
+/* settled: confirmed, dot shown, but still holding its space.
+   Dim the data cells only — the dot and its label must stay full strength. */
+.exit-row.settled td:not(:last-child) .cell-inner{opacity:.45}
+.exit-row.settled .exit-status{opacity:1}
+.ex-gone{opacity:0;pointer-events:none;transition:opacity var(--duration-quick) var(--ease-in-out)}
+
+/* collapsing: the deferred reflow, or the immediate one */
+.exit-row.collapsing > td{padding-top:0;padding-bottom:0;border-color:transparent}
+.exit-row.collapsing .cell-inner{height:0;padding:0;opacity:0}
+
+/* the result cell lays the dot and anything beside it out with a real gap,
+   so no label can ever sit on top of the dot */
+.exit-table td:last-child .cell-inner{display:flex;align-items:center;gap:9px}
+.exit-status{opacity:0;display:inline-flex;align-items:center;gap:7px;font-weight:600;
+  font-size:12.5px;color:var(--muted);transition:opacity var(--duration-quick)}
+.exit-status:empty{display:none}
+.exit-actions{display:inline-flex;gap:7px;align-items:center}
+.exit-date{font-size:12.5px;padding:4px 7px;border:1px solid var(--line);border-radius:6px;font-family:inherit}
+.exit-lateform{display:none;gap:7px;align-items:center}
+.exit-lateform.show{display:inline-flex;animation:skReveal var(--duration-quick) var(--ease-in-out) both}
+.sb-pendingnote{font-size:11.5px;color:var(--accent);font-weight:700;margin-left:8px}
+
+/* ============================================================
+   4. SKELETON → CONTENT
+   ============================================================ */
+.sk-table{width:100%;border-collapse:collapse}
+.sk-table td{padding:11px 10px;border-bottom:1px solid var(--line);font-size:13.5px}
+.sk-bar{height:11px;border-radius:6px;background:#eceadf;position:relative;overflow:hidden}
+.sk-bar::after{content:'';position:absolute;inset:0;transform:translateX(-100%);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.85),transparent);
+  animation:shimmer 1800ms var(--ease-linear) infinite}
+@keyframes shimmer{to{transform:translateX(100%)}}
+.sk-reveal{animation:skReveal var(--duration-slow) var(--ease-in-out) both}
+@keyframes skReveal{from{opacity:0;filter:blur(var(--blur-small))}to{opacity:1;filter:none}}
+
+/* ============================================================
+   5. VALUE CHANGE (KPI)
+   ============================================================ */
+.kpi{border:1px solid var(--line);border-radius:11px;background:var(--surface);padding:16px 18px;min-width:220px}
+.kpi .k-label{font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:700}
+.kpi .k-value{font-size:27px;font-weight:800;letter-spacing:-.02em;margin-top:5px;transition:color var(--duration-fast) var(--ease-in-out)}
+.k-value.bumped{animation:numPop var(--duration-very-slow) var(--ease-smooth-out) both}
+@keyframes numPop{
+  0%{filter:blur(var(--blur-small));opacity:.55}
+  55%{filter:none;opacity:1;color:#1f6b35}
+  100%{filter:none;opacity:1}
+}
+
+/* ============================================================
+   6. ROW RESULT  (Pending → Passed / Late)
+   ============================================================ */
+.row-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.row-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);
+  padding:8px 10px;border-bottom:1px solid var(--line)}
+.row-table td{padding:11px 10px;border-bottom:1px solid var(--line)}
+.row-table tr{position:relative}
+.pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;
+  transition:background var(--duration-fast) var(--ease-in-out), color var(--duration-fast) var(--ease-in-out)}
+.pill.amber{background:#fff0d7;color:#8b5c20}
+.pill.red{background:#fae3de;color:#9c3c30}
+.pill.green{background:#e3f2e6;color:#1f6b35}
+.pill.gray{background:#eaede8;color:#5f6b60}
+tr.sweep-ok  td{animation:sweepOk var(--duration-slow) var(--ease-in-out) both}
+tr.sweep-late td{animation:sweepLate var(--duration-slow) var(--ease-in-out) both}
+@keyframes sweepOk  {0%{background:transparent}35%{background:#e3f2e6}100%{background:transparent}}
+@keyframes sweepLate{0%{background:transparent}35%{background:#fff0d7}100%{background:transparent}}
+.pill.swap{animation:pillSwap var(--duration-fast) var(--ease-in-out) both}
+@keyframes pillSwap{0%{opacity:0;filter:blur(var(--blur-small))}100%{opacity:1;filter:none}}
+
+/* ============================================================
+   7. ROW RETIRE (reversal / removal)
+   ============================================================ */
+tr.retiring td{position:relative;color:var(--muted)}
+tr.retiring td .strike{position:absolute;left:10px;right:10px;top:50%;height:1px;background:var(--muted);
+  transform-origin:left;transform:scaleX(0);animation:strikeDraw var(--duration-fast) var(--ease-smooth-out) both}
+@keyframes strikeDraw{to{transform:scaleX(1)}}
+tr.collapsing{animation:rowCollapse var(--duration-medium) var(--ease-smooth-out) var(--duration-fast) both}
+@keyframes rowCollapse{to{opacity:0;transform:translateX(calc(var(--distance-base) * -1))}}
+
+/* ============================================================
+   8. BULK-SELECT BAR (panel open/close)
+   ============================================================ */
+.bulk-bar{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:11px;
+  background:var(--dark);color:#fff;font-size:13.5px;font-weight:600;box-shadow:0 10px 28px rgba(23,29,24,.25)}
+.bulk-bar .bb-count{opacity:.72;font-weight:500}
+.bulk-bar .button{padding:6px 13px;font-size:12.5px}
+.bulk-bar.opening{animation:barIn var(--duration-slow) var(--ease-smooth-out) both}
+.bulk-bar.closing{animation:barOut var(--duration-medium) var(--ease-smooth-out) both}
+@keyframes barIn {from{opacity:0;transform:translateY(calc(var(--distance-medium) + 6px))}to{opacity:1;transform:none}}
+@keyframes barOut{to{opacity:0;transform:translateY(calc(var(--distance-medium) + 6px))}}
+
+/* ============================================================
+   9. SUCCESS CHECK — the rare-event one. Judge if it's too much.
+   ============================================================ */
+.check-wrap{display:flex;align-items:center;gap:13px}
+.check-circle{width:46px;height:46px;border-radius:50%;background:#e3f2e6;display:grid;place-items:center;flex:none}
+.check-circle.pop{animation:checkPop var(--duration-very-slow) var(--ease-bounce) both}
+@keyframes checkPop{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:scale(1)}}
+.check-circle svg{width:24px;height:24px}
+.check-circle path{stroke:#1f6b35;stroke-width:2.6;fill:none;stroke-linecap:round;stroke-linejoin:round;
+  stroke-dasharray:26;stroke-dashoffset:26}
+.check-circle.pop path{animation:checkDraw var(--duration-fast) var(--ease-out) var(--duration-quick) both}
+@keyframes checkDraw{to{stroke-dashoffset:0}}
+.check-text{font-weight:700;font-size:15px}
+.check-text.in{animation:skReveal var(--duration-slow) var(--ease-in-out) var(--duration-fast) both}
+</style>
+</head>
+<body>
+
+<div class="sb-bar">
+  <span class="sb-label">Sandbox</span>
+  <button class="sb-mini" id="replayAll">Replay all</button>
+  <button class="sb-mini" id="slowMo">Slow-mo 4×</button>
+  <button class="sb-mini" id="reduced">Simulate reduced-motion</button>
+  <span style="margin-left:auto;font-size:12px;color:var(--muted)">Corporate / Premium · 250–500ms · low density</span>
+</div>
+
+<div class="sb-wrap">
+  <div class="sb-head">
+    <h1>Vouch motion sandbox</h1>
+    <p>
+      Throwaway page — not committed, not wired into the app. Durations and easings come from
+      <b>transitions-polish</b>; the state-feedback shapes come from <b>LottieFiles motion-design</b>,
+      which classes a financial product as <b>Corporate/Premium, 250–500ms, low motion density</b>.
+      Styling is your real <code>design.css</code>. Hit <b>Slow-mo</b> to inspect a curve, then judge at full speed.
+    </p>
+  </div>
+
+  <!-- 1 -->
+  <div class="sb-demo" data-demo="toast-ok">
+    <div class="sb-demo-head">
+      <h2><span class="sb-num">01</span>Success toast</h2>
+      <div class="sb-variants">
+        <button class="sb-mini on" data-ease="enter-smooth">smooth-out</button>
+        <button class="sb-mini" data-ease="enter-out">ease-out</button>
+        <button class="sb-mini" data-ease="enter-bounce">bounce</button>
+      </div>
+    </div>
+    <div class="sb-tokens">in <b>--duration-fast 250ms</b> + <b>--distance-base 8px</b> · out <b>--duration-medium 350ms</b> ("toast close")</div>
+    <div class="sb-stage"><button class="button" id="fireOk">Save loan</button></div>
+    <div class="sb-note">Replaces the silent re-render. Bounce is here only so you can rule it out — on a ledger you'll mark 40 cheques an hour.</div>
+  </div>
+
+  <!-- 2 -->
+  <div class="sb-demo" data-demo="toast-err">
+    <div class="sb-demo-head">
+      <h2><span class="sb-num">02</span>Error toast — sticky, with shake</h2>
+      <div class="sb-variants">
+        <button class="sb-mini on" data-shake="shake">with shake</button>
+        <button class="sb-mini" data-shake="enter-smooth">no shake</button>
+      </div>
+    </div>
+    <div class="sb-tokens">shake <b>±--distance-small 6px</b> over <b>--duration-medium 350ms</b> <b>--ease-in-out</b>, decaying, no overshoot · never auto-dismisses</div>
+    <div class="sb-stage"><button class="button danger" id="fireErr">Trigger a failed save</button></div>
+    <div class="sb-note">Replaces <code>alert()</code>. Money errors stay until dismissed. Shake settles exactly at origin — no spring.</div>
+  </div>
+
+  <!-- 3 -->
+  <div class="sb-demo" data-demo="pending">
+    <div class="sb-demo-head">
+      <h2><span class="sb-num">03</span>Button pending — eight options</h2>
+      <div class="sb-variants"><button class="sb-mini" id="pendAll">Fire all at once</button></div>
+    </div>
+    <div class="sb-tokens">spinners <b>1200ms --ease-linear</b> · indeterminate <b>1800ms --ease-in-out</b> · dots stagger on <b>--duration-stagger</b> · all lock the button and dim to 90%</div>
+    <div class="sb-stage left" style="display:block">
+      <div class="pend-row">
+        <div class="pend-line"><span class="pend-tag">A · swap</span><button class="button pend-btn" data-v="a"><span class="b-label">Mark passed</span></button><span class="pend-tag" style="min-width:0">label hides, spinner centres — what I built first</span></div>
+        <div class="pend-line"><span class="pend-tag">B · inline</span><button class="button pend-btn" data-v="b"><span class="b-label">Mark passed</span></button><span class="pend-tag" style="min-width:0">label becomes “Saving…” with a small spinner beside it</span></div>
+        <div class="pend-line"><span class="pend-tag">C · text only</span><button class="button pend-btn" data-v="c"><span class="b-label">Mark passed</span></button><span class="pend-tag" style="min-width:0">no motion at all — this is what <code>app.js:899</code> does today</span></div>
+        <div class="pend-line"><span class="pend-tag">D · edge bar</span><button class="button pend-btn" data-v="d"><span class="b-label">Mark passed</span></button><span class="pend-tag" style="min-width:0">indeterminate bar travels the bottom edge</span></div>
+        <div class="pend-line"><span class="pend-tag">E · sweep</span><button class="button pend-btn" data-v="e"><span class="b-label">Mark passed</span></button><span class="pend-tag" style="min-width:0">shimmer passes across the button face</span></div>
+        <div class="pend-line"><span class="pend-tag">F · dots</span><button class="button pend-btn" data-v="f"><span class="b-label">Mark passed</span></button><span class="pend-tag" style="min-width:0">three pulsing dots replace the label</span></div>
+        <div class="pend-line"><span class="pend-tag">G · check</span><button class="button pend-btn" data-v="g"><span class="b-label">Mark passed</span></button><span class="pend-tag" style="min-width:0">spinner crossfades into a drawn check, button turns green</span></div>
+        <div class="pend-line"><span class="pend-tag">H · collapse</span><button class="button pend-btn" data-v="h"><span class="b-label">Mark passed</span></button><span class="pend-tag" style="min-width:0">shrinks to a circle, spins, expands back</span></div>
+        <div class="pend-line" style="border-top:1px dashed var(--line);padding-top:13px"><span class="pend-tag" style="color:var(--accent)">I · tick leaves</span><button class="button pend-btn" data-v="i"><span class="b-label">Mark passed</span></button><span class="pend-tag" style="min-width:0">collapse → green circle → tick draws → tick fades → button returns</span></div>
+        <div class="pend-line"><span class="pend-tag" style="color:var(--accent)">J · becomes dot</span><button class="button pend-btn" data-v="j"><span class="b-label">Mark passed</span></button><span class="pend-tag" style="min-width:0">same, but the circle stays as a bright green status dot</span></div>
+      </div>
+    </div>
+    <div class="sb-note">Each takes 1.4s, about a slow save. Whichever wins gets wrapped around <code>post()</code> once, so every write inherits it without touching 40 call sites — and it's your real guard against a double idempotency key. <b>G</b> is the UPI shape at button scale, if you'd rather keep that idea small than build the full-screen version.</div>
+  </div>
+
+  <!-- 4 -->
+  <div class="sb-demo" data-demo="skeleton">
+    <div class="sb-demo-head"><h2><span class="sb-num">04</span>Skeleton → content</h2></div>
+    <div class="sb-tokens">shimmer <b>1800ms --ease-linear</b> · reveal <b>--duration-slow 400ms</b> + <b>--blur-small 2px</b> ("skeleton content reveal")</div>
+    <div class="sb-stage left" style="display:block">
+      <table class="sk-table" id="skTable"></table>
+    </div>
+    <div class="sb-note">Reserves the real row height, so the loan list doesn't jump when data lands. Rows stagger in at <b>--duration-stagger 40ms</b>.</div>
+  </div>
+
+  <!-- 5 -->
+  <div class="sb-demo" data-demo="kpi">
+    <div class="sb-demo-head"><h2><span class="sb-num">05</span>KPI value change</h2></div>
+    <div class="sb-tokens">count-up <b>--duration-very-slow 500ms</b> · <b>--blur-small</b> number pop-in · green only at the midpoint, then back to ink</div>
+    <div class="sb-stage">
+      <div class="kpi"><div class="k-label">Outstanding amount</div><div class="k-value" id="kpiVal">₹42,15,000</div></div>
+    </div>
+    <div class="sb-note">Fires only when the number <em>changes</em> — never on first paint, or every dashboard load would twitch.</div>
+  </div>
+
+  <!-- 6 -->
+  <div class="sb-demo" data-demo="rowresult">
+    <div class="sb-demo-head">
+      <h2><span class="sb-num">06</span>Cheque row result</h2>
+      <div class="sb-variants">
+        <button class="sb-mini" id="rowPass">Passed</button>
+        <button class="sb-mini" id="rowLate">Late</button>
+      </div>
+    </div>
+    <div class="sb-tokens">background sweep <b>--duration-slow 400ms --ease-in-out</b> · pill swap <b>--duration-fast 250ms</b> + blur</div>
+    <div class="sb-stage left" style="display:block">
+      <table class="row-table">
+        <thead><tr><th>S.No</th><th>Party</th><th>Due</th><th>Amount</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>AB Traders <span style="color:var(--muted)">3|10</span></td><td>17 DEC 26</td><td>₹2,50,000</td><td><span class="pill amber" id="rowPill">Pending</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="sb-note">The sweep answers "which row did I just act on?" — it fades out rather than staying coloured, so the table doesn't accumulate highlights.</div>
+  </div>
+
+  <!-- 7 -->
+  <div class="sb-demo" data-demo="retire">
+    <div class="sb-demo-head"><h2><span class="sb-num">07</span>Row retire — reversal / removal</h2></div>
+    <div class="sb-tokens">strike draw <b>--duration-fast 250ms --ease-smooth-out</b>, then collapse <b>--duration-medium 350ms</b></div>
+    <div class="sb-stage left" style="display:block">
+      <table class="row-table"><tbody id="retireBody"></tbody></table>
+    </div>
+    <div class="sb-note">Deliberately a two-beat move: the strike reads first, <em>then</em> it leaves. Reversing a receipt shouldn't feel like a row vanishing by accident.</div>
+  </div>
+
+  <!-- 8 -->
+  <div class="sb-demo" data-demo="bulkbar">
+    <div class="sb-demo-head"><h2><span class="sb-num">08</span>Bulk-select bar</h2></div>
+    <div class="sb-tokens">open <b>--duration-slow 400ms --ease-smooth-out</b> ("panel open") · close <b>--duration-medium 350ms</b> ("panel close")</div>
+    <div class="sb-stage" style="display:block">
+      <button class="sb-mini" id="toggleBar">Select installments…</button>
+      <div style="margin-top:14px;min-height:50px" id="barHost"></div>
+    </div>
+    <div class="sb-note">Asymmetric by design — opens slower than it closes. Entering is information; leaving should just get out of the way.</div>
+  </div>
+
+  <!-- 9 -->
+  <div class="sb-demo" data-demo="check">
+    <div class="sb-demo-head"><h2><span class="sb-num">09</span>Loan completed — the one flourish</h2></div>
+    <div class="sb-tokens">circle pop <b>--duration-very-slow 500ms --ease-bounce</b> · stroke draw <b>--duration-fast</b> after <b>--duration-quick</b> delay</div>
+    <div class="sb-stage">
+      <div class="check-wrap" id="checkWrap">
+        <div class="check-circle" id="checkCircle"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 7"/></svg></div>
+        <div class="check-text" id="checkText">Loan fully repaid</div>
+      </div>
+    </div>
+    <div class="sb-note">The only animation here with any bounce. It fires on auto-complete, which happens once per loan — maybe twice a week. Verdict needed: keep, or flatten it to match everything else?</div>
+  </div>
+
+  <!-- 10 -->
+  <div class="sb-demo" data-demo="statusdot">
+    <div class="sb-demo-head">
+      <h2><span class="sb-num">10</span>Installment status — pill vs. green dot</h2>
+      <div class="sb-variants">
+        <button class="sb-mini" data-dotstyle="pill">Pill (today)</button>
+        <button class="sb-mini on" data-dotstyle="dottext">Dot + text</button>
+        <button class="sb-mini" data-dotstyle="dot">Dot only</button>
+      </div>
+    </div>
+    <div class="sb-tokens">
+      dot appears <b>--duration-fast 250ms --ease-bounce</b> ·
+      greens: <button class="sb-mini on" data-green="g1" style="padding:2px 8px">#22c55e</button>
+      <button class="sb-mini" data-green="g2" style="padding:2px 8px">#16a34a</button>
+      <button class="sb-mini" data-green="g3" style="padding:2px 8px">#00c853</button>
+      <button class="sb-mini" data-green="ring" style="padding:2px 8px">+ halo</button>
+    </div>
+    <div class="sb-stage left" style="display:block">
+      <table class="dot-demo-table" id="dotTable"></table>
+    </div>
+    <div class="sb-note">
+      Your current <code>.pill.green</code> is <code>#e3f2e6</code> on <code>#1f6b35</code> — a deep forest, not bright. These three are brighter and still hold up on the warm paper.
+      <br><br>
+      <b>One caution on “dot only”:</b> colour alone carries the whole meaning, so a red/green colourblind user can't separate Passed from Late — about 1 in 12 men. If you go dot-only I'd add a <code>title</code> and <code>aria-label</code> so it still reads out, and keep the dots distinguishable by position in the column rather than hue alone. <b>Dot + text</b> avoids the problem entirely and still kills the heavy pill.
+    </div>
+  </div>
+
+  <!-- 11 -->
+  <div class="sb-demo" data-demo="exit">
+    <div class="sb-demo-head">
+      <h2><span class="sb-num">11</span>Row exit — Yesterday's Cheques</h2>
+      <div class="sb-variants">
+        <button class="sb-mini on" data-exit="a">A · immediate</button>
+        <button class="sb-mini" data-exit="c">C · deferred</button>
+        <button class="sb-mini" id="slowServer">Slow server</button>
+        <button class="sb-mini" id="exitReset">Reset</button>
+      </div>
+    </div>
+    <div class="sb-tokens">
+      confirm tail <b>~400ms</b> (tick 150 · hold 150 · fade 100) · collapse <b>--duration-medium 350ms --ease-smooth-out</b> ·
+      stagger <b>--duration-stagger 40ms</b> · C waits <b>1000ms</b> of no clicks before collapsing
+    </div>
+    <div class="sb-stage left" style="display:block">
+      <table class="exit-table">
+        <thead><tr><th>Borrower</th><th>Amount</th><th>Cheque date</th><th style="width:230px">Result</th></tr></thead>
+        <tbody id="exitBody"></tbody>
+      </table>
+      <div id="exitHint" style="font-size:12px;color:var(--muted);padding:10px 2px 0"></div>
+    </div>
+    <div class="sb-note">
+      <b>Test it the way you actually work:</b> click ✓ Passed straight down the stack, as fast as you can.
+      <br><br>
+      On <b>A</b> each row disappears the moment it confirms, so the rows below jump up under your cursor — by the fourth click you're hitting a different borrower than the one you aimed at.
+      On <b>C</b> the dot appears just as fast, but the row holds its place, so nothing moves while you're working. Stop for a second and the finished rows collapse together.
+      <br><br>
+      <b>Slow server</b> stretches the request to 2.5s to show the part we don't control: the spinner just keeps going, and the tail is still 400ms once the answer lands. Late asks for a date first, then shows the yellow dot.
+    </div>
+  </div>
+</div>
+
+<div id="toast-host"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const replay = (el, ...cls) => { cls.forEach(c => el.classList.remove(c)); void el.offsetWidth; cls.forEach(c => el.classList.add(c)); };
+
+/* variant pickers */
+let toastEase = 'enter-smooth', errMode = 'shake';
+document.querySelectorAll('[data-ease]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-ease]').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); toastEase = b.dataset.ease; fireToast('ok');
+});
+document.querySelectorAll('[data-shake]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-shake]').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); errMode = b.dataset.shake; fireToast('err');
+});
+
+/* 1 + 2 toasts */
+function fireToast(kind){
+  const host = $('#toast-host');
+  const t = document.createElement('div');
+  const ok = kind === 'ok';
+  t.className = 'toast ' + (ok ? 'ok ' + toastEase : 'err ' + errMode);
+  t.innerHTML = '<span class="t-dot"></span><span>' +
+    (ok ? 'Loan LNDEC17-1 added' : 'Could not save — the loan date is before the cash cutover') +
+    '</span><button class="t-close" aria-label="Dismiss">&times;</button>';
+  host.appendChild(t);
+  const kill = () => { t.classList.add('leaving'); t.addEventListener('animationend', () => t.remove(), { once:true }); };
+  t.querySelector('.t-close').onclick = kill;
+  if (ok) setTimeout(kill, 4000);          // successes self-dismiss
+}
+$('#fireOk').onclick  = () => fireToast('ok');
+$('#fireErr').onclick = () => fireToast('err');
+
+/* 3 pending button — eight variants */
+const PEND_MS = 1400;                      // roughly a slow save
+const SPIN = '<span class="spinner"></span>';
+const CHECK = '<svg class="btn-check" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 7"/></svg>';
+
+function runPending(b, quiet){
+  if (b.dataset.busy) return;
+  b.dataset.busy = '1';
+  const v = b.dataset.v, label = b.querySelector('.b-label'), original = label.textContent;
+
+  const restore = () => {
+    b.classList.remove('is-pending','btn-pending','pend-bar','pend-sweep','pend-done','pend-collapse');
+    b.querySelectorAll('.spinner,.btn-check').forEach(n => n.remove());
+    b.style.width = ''; b.style.padding = ''; b.style.borderRadius = '';
+    label.textContent = original;
+    delete b.dataset.busy;
+    if (!quiet) fireToast('ok');
+  };
+
+  b.classList.add('is-pending');
+
+  switch (v) {
+    case 'a': b.classList.add('btn-pending'); b.insertAdjacentHTML('beforeend', SPIN); break;
+    case 'b': label.innerHTML = '<span class="inline-spin"></span>Saving…'; break;
+    case 'c': label.textContent = 'Saving…'; break;
+    case 'd': b.classList.add('pend-bar'); break;
+    case 'e': b.classList.add('pend-sweep'); break;
+    case 'f': label.innerHTML = '<span class="dots"><i></i><i></i><i></i></span>'; break;
+
+    case 'g':                                   // spinner → drawn check, button goes green
+      b.classList.add('btn-pending');
+      b.insertAdjacentHTML('beforeend', SPIN);
+      setTimeout(() => {
+        b.querySelector('.spinner')?.remove();
+        b.classList.add('pend-done');
+        b.insertAdjacentHTML('beforeend', CHECK);
+        setTimeout(restore, 850);
+      }, PEND_MS);
+      return;
+
+    case 'i':                                   // collapse → green circle → tick → tick leaves → button back
+    case 'j': {                                 // …or the circle stays on as a status dot
+      const w = b.offsetWidth, h = b.offsetHeight, becomesDot = (v === 'j');
+      b.style.width = w + 'px';
+      b.classList.add('pend-collapse','btn-pending');
+      b.insertAdjacentHTML('beforeend', SPIN);
+      void b.offsetWidth;
+      b.style.width = h + 'px'; b.style.padding = '0'; b.style.borderRadius = '999px';
+
+      setTimeout(() => {                        // spinner gives way to green + tick
+        b.querySelector('.spinner')?.remove();
+        b.classList.add('pend-done');
+        b.insertAdjacentHTML('beforeend', CHECK);
+
+        setTimeout(() => {                      // the tick leaves
+          b.querySelector('.btn-check')?.classList.add('fading');
+
+          setTimeout(() => {
+            if (becomesDot){                    // shrink the circle down to a 12px dot and hold
+              b.style.background = '#22c55e'; b.style.borderColor = '#22c55e';
+              b.style.width = '12px'; b.style.height = '12px'; b.style.minHeight = '0';
+              setTimeout(() => {                // reset so the demo can be replayed
+                b.style.height = ''; b.style.minHeight = '';
+                b.style.background = ''; b.style.borderColor = '';
+                b.style.width = w + 'px';
+                setTimeout(restore, 320);
+              }, 1500);
+            } else {                            // expand back to the ordinary button
+              b.classList.remove('pend-done');
+              b.style.width = w + 'px'; b.style.padding = ''; b.style.borderRadius = '';
+              setTimeout(restore, 320);
+            }
+          }, 280);
+        }, 650);
+      }, PEND_MS);
+      return;
+    }
+
+    case 'h': {                                 // collapse to a circle, spin, expand back
+      const w = b.offsetWidth, h = b.offsetHeight;
+      b.style.width = w + 'px';
+      b.classList.add('pend-collapse','btn-pending');
+      b.insertAdjacentHTML('beforeend', SPIN);
+      void b.offsetWidth;
+      b.style.width = h + 'px'; b.style.padding = '0'; b.style.borderRadius = '999px';
+      setTimeout(() => {
+        b.style.width = w + 'px'; b.style.padding = ''; b.style.borderRadius = '';
+        setTimeout(restore, 300);
+      }, PEND_MS);
+      return;
+    }
+  }
+  setTimeout(restore, PEND_MS);
+}
+document.querySelectorAll('.pend-btn').forEach(b => b.onclick = () => runPending(b));
+$('#pendAll').onclick = () => document.querySelectorAll('.pend-btn').forEach(b => runPending(b, true));
+
+/* 4 skeleton */
+const skRows = [
+  ['AB Traders', '17 DEC 26', '₹2,50,000'],
+  ['Rao & Sons', '18 DEC 26', '₹1,10,000'],
+  ['Meera Stores', '19 DEC 26', '₹75,000'],
+  ['KL Industries', '21 DEC 26', '₹3,40,000']
+];
+function runSkeleton(){
+  const tb = $('#skTable');
+  tb.innerHTML = skRows.map(() =>
+    '<tr><td style="width:40%"><div class="sk-bar"></div></td>' +
+    '<td style="width:30%"><div class="sk-bar" style="width:70%"></div></td>' +
+    '<td><div class="sk-bar" style="width:55%"></div></td></tr>').join('');
+  setTimeout(() => {
+    tb.innerHTML = skRows.map((r, i) =>
+      `<tr class="sk-reveal" style="animation-delay:calc(var(--duration-stagger) * ${i})">
+         <td style="width:40%"><b>${r[0]}</b></td><td style="width:30%">${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+  }, 1600);
+}
+runSkeleton();
+
+/* 5 KPI count-up */
+const fmt = n => '₹' + n.toLocaleString('en-IN');
+function bumpKpi(){
+  const el = $('#kpiVal'), from = 4215000, to = 3890000, t0 = performance.now();
+  const dur = getComputedStyle(document.documentElement).getPropertyValue('--duration-very-slow').trim();
+  const ms = parseFloat(dur) || 500;
+  replay(el, 'bumped');
+  if (!ms) { el.textContent = fmt(to); return; }
+  const step = now => {
+    const p = Math.min(1, (now - t0) / ms), eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmt(Math.round(from + (to - from) * eased));
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+$('#kpiVal').parentElement.style.cursor = 'pointer';
+$('#kpiVal').parentElement.onclick = bumpKpi;
+
+/* 6 row result */
+function rowResult(kind){
+  const tr = $('#rowPill').closest('tr'), pill = $('#rowPill');
+  pill.className = 'pill ' + (kind === 'ok' ? 'green' : 'red');
+  pill.textContent = kind === 'ok' ? 'Passed' : 'Late';
+  replay(pill, 'swap');
+  replay(tr, kind === 'ok' ? 'sweep-ok' : 'sweep-late');
+  setTimeout(() => { pill.className = 'pill amber'; pill.textContent = 'Pending'; }, 2600);
+}
+$('#rowPass').onclick = () => rowResult('ok');
+$('#rowLate').onclick = () => rowResult('late');
+
+/* 7 row retire */
+const retireRows = [['1','AB Traders','₹2,50,000'],['2','Rao & Sons','₹1,10,000'],['3','Meera Stores','₹75,000']];
+function paintRetire(){
+  $('#retireBody').innerHTML = retireRows.map(r =>
+    `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td>
+      <td><button class="sb-mini rev">Reverse receipt</button></td></tr>`).join('');
+  document.querySelectorAll('#retireBody .rev').forEach(b => b.onclick = e => {
+    const tr = e.currentTarget.closest('tr');
+    tr.querySelectorAll('td').forEach(td => td.insertAdjacentHTML('beforeend', '<span class="strike"></span>'));
+    tr.classList.add('retiring', 'collapsing');
+    tr.addEventListener('animationend', ev => {
+      if (ev.animationName === 'rowCollapse') { tr.remove(); fireToast('ok'); if (!$('#retireBody').children.length) setTimeout(paintRetire, 700); }
+    });
+  });
+}
+paintRetire();
+
+/* 8 bulk bar */
+let barOpen = false;
+$('#toggleBar').onclick = () => {
+  const host = $('#barHost');
+  if (!barOpen){
+    host.innerHTML = '<div class="bulk-bar opening"><span>3 selected</span>' +
+      '<span class="bb-count">₹4,35,000</span>' +
+      '<button class="button small">✓ Passed</button>' +
+      '<button class="button small secondary">Late</button></div>';
+    barOpen = true; $('#toggleBar').textContent = 'Cancel selection';
+  } else {
+    const bar = host.querySelector('.bulk-bar');
+    bar.classList.remove('opening'); bar.classList.add('closing');
+    bar.addEventListener('animationend', () => host.innerHTML = '', { once:true });
+    barOpen = false; $('#toggleBar').textContent = 'Select installments…';
+  }
+};
+
+/* 9 success check */
+function runCheck(){ replay($('#checkCircle'), 'pop'); replay($('#checkText'), 'in'); }
+$('#checkWrap').style.cursor = 'pointer';
+$('#checkWrap').onclick = runCheck;
+runCheck();
+
+/* 10 status dot vs pill */
+let dotStyle = 'dottext', greenTone = 'g1';
+const instRows = [
+  ['1', '17 OCT 26', '₹2,50,000', 'passed'],
+  ['2', '17 NOV 26', '₹2,50,000', 'passed'],
+  ['3', '17 DEC 26', '₹2,50,000', 'pending'],
+  ['4', '17 JAN 27', '₹2,50,000', 'late']
+];
+function statusCell(kind, animate){
+  const tone = kind === 'passed' ? greenTone.replace('ring', 'g1') + (greenTone === 'ring' ? ' ring' : '')
+             : kind === 'pending' ? 'amber' : 'red';
+  const word = kind === 'passed' ? 'Passed' : kind === 'pending' ? 'Pending' : 'Late';
+  const pillTone = kind === 'passed' ? 'green' : kind === 'pending' ? 'amber' : 'red';
+  if (dotStyle === 'pill') return `<span class="pill ${pillTone}">${word}</span>`;
+  const dot = `<span class="sdot ${tone}${animate ? ' appear' : ''}" title="${word}" aria-label="${word}"></span>`;
+  return dotStyle === 'dot'
+    ? `<span class="status-cell">${dot}</span>`
+    : `<span class="status-cell">${dot}${word}</span>`;
+}
+function paintDots(animate){
+  $('#dotTable').innerHTML = instRows.map(r =>
+    `<tr><td style="width:60px">${r[0]}</td><td style="width:120px">${r[1]}</td>
+      <td style="width:130px">${r[2]}</td><td>${statusCell(r[3], animate)}</td></tr>`).join('');
+}
+document.querySelectorAll('[data-dotstyle]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-dotstyle]').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); dotStyle = b.dataset.dotstyle; paintDots(true);
+});
+document.querySelectorAll('[data-green]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-green]').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); greenTone = b.dataset.green; paintDots(true);
+});
+paintDots(false);
+
+/* 11 row exit — Yesterday's Cheques */
+let exitMode = 'a', slowServer = false, collapseTimer = null;
+const TICK_DRAW = 150, TICK_HOLD = 150, TICK_FADE = 100, IDLE_BEFORE_COLLAPSE = 1000;
+const exitRows = [
+  ['AB Traders','₹2,50,000'], ['Rao & Sons','₹1,10,000'], ['Meera Stores','₹75,000'],
+  ['KL Industries','₹3,40,000'], ['Suresh Textiles','₹1,85,000'], ['Hari Provision','₹60,000'],
+  ['Nandha Motors','₹2,20,000'], ['PR Agencies','₹95,000']
+];
+
+function paintExit(){
+  clearTimeout(collapseTimer);
+  $('#exitBody').innerHTML = exitRows.map(r => `
+    <tr class="exit-row">
+      <td><div class="cell-inner"><b>${r[0]}</b></div></td>
+      <td><div class="cell-inner">${r[1]}</div></td>
+      <td><div class="cell-inner">16 DEC 26</div></td>
+      <td><div class="cell-inner">
+        <span class="exit-actions">
+          <button class="button small ex-pass"><span class="b-label">✓ Passed</span></button>
+          <button class="button small secondary ex-late"><span class="b-label">Late</span></button>
+          <span class="exit-lateform"><input type="date" class="exit-date" value="2026-12-22"><button class="button small ex-savelate"><span class="b-label">Save</span></button></span>
+        </span>
+        <span class="exit-status"></span>
+      </div></td>
+    </tr>`).join('');
+
+  $('#exitBody').querySelectorAll('.ex-pass').forEach(b => b.onclick = () => confirmRow(b, 'ok'));
+  $('#exitBody').querySelectorAll('.ex-late').forEach(b => b.onclick = () => {
+    const row = b.closest('tr');
+    row.querySelector('.ex-pass').style.display = 'none';
+    b.style.display = 'none';
+    row.querySelector('.exit-lateform').classList.add('show');
+  });
+  $('#exitBody').querySelectorAll('.ex-savelate').forEach(b => b.onclick = () => confirmRow(b, 'late'));
+  updateHint();
+}
+
+/* the J sequence, at real speed: spinner for as long as the request takes,
+   then a 400ms tail, then the button is the dot. */
+function confirmRow(btn, kind){
+  const row = btn.closest('tr');
+  if (row.dataset.busy) return;
+  row.dataset.busy = '1';
+  const w = btn.offsetWidth, h = btn.offsetHeight;
+  const green = kind === 'ok';
+  const colour = green ? '#22c55e' : '#e8a33d';
+  // Passed is the dot alone, like demo 10. Late keeps its new date, because that
+  // is information a dot cannot carry.
+  const word = green ? '' : '→ ' + fmtExitDate(row);
+
+  // every other control in the cell steps aside; the pressed button stays and becomes the dot
+  row.querySelectorAll('.exit-actions button, .exit-date').forEach(n => { if (n !== btn) n.classList.add('ex-gone'); });
+
+  btn.style.width = w + 'px';
+  btn.classList.add('pend-collapse','btn-pending','is-pending');
+  btn.insertAdjacentHTML('beforeend', SPIN);
+  void btn.offsetWidth;
+  btn.style.width = h + 'px'; btn.style.padding = '0'; btn.style.borderRadius = '999px';
+
+  setTimeout(() => {                                   // the server answered
+    btn.querySelector('.spinner')?.remove();
+    btn.style.background = colour; btn.style.borderColor = colour;
+    if (green) btn.insertAdjacentHTML('beforeend', CHECK);
+
+    setTimeout(() => {                                 // tick leaves
+      btn.querySelector('.btn-check')?.classList.add('fading');
+      setTimeout(() => {                               // button is now the dot
+        btn.style.width = '12px'; btn.style.height = '12px'; btn.style.minHeight = '0';
+        row.querySelectorAll('.ex-gone').forEach(n => n.style.display = 'none');  // reclaim their space
+        const status = row.querySelector('.exit-status');
+        status.textContent = word;
+        status.style.opacity = '1';
+        row.classList.add('settled');
+        row.dataset.settled = '1';
+
+        if (exitMode === 'a') collapseRow(row, 0);
+        else {
+          clearTimeout(collapseTimer);
+          collapseTimer = setTimeout(collapseSettled, IDLE_BEFORE_COLLAPSE);
+        }
+        updateHint();
+      }, TICK_FADE);
+    }, green ? TICK_DRAW + TICK_HOLD : TICK_HOLD);
+  }, slowServer ? 2500 : 450);
+}
+const fmtExitDate = row => {
+  const v = row.querySelector('.exit-date')?.value || '';
+  if (!v) return 'no date';
+  const d = new Date(v + 'T00:00:00');
+  return d.getDate() + ' ' + d.toLocaleString('en', { month:'short' }).toUpperCase();
+};
+
+function collapseRow(row, delay){
+  const inners = row.querySelectorAll('.cell-inner');
+  inners.forEach(d => d.style.height = d.offsetHeight + 'px');
+  void row.offsetWidth;
+  setTimeout(() => {
+    row.classList.add('collapsing');
+    inners.forEach(d => d.style.height = '0px');
+    setTimeout(() => { row.remove(); updateHint(); }, 420);
+  }, delay);
+}
+function collapseSettled(){
+  const settled = [...$('#exitBody').querySelectorAll('tr[data-settled]')];
+  const stagger = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--duration-stagger')) || 0;
+  settled.forEach((row, i) => { row.removeAttribute('data-settled'); collapseRow(row, i * stagger); });
+}
+
+function updateHint(){
+  const body = $('#exitBody'), left = body.querySelectorAll('tr').length;
+  const waiting = body.querySelectorAll('tr[data-settled]').length;
+  const hint = $('#exitHint');
+  if (!left) { hint.innerHTML = '<b>All confirmed.</b> Hit Reset, flip the mode, and compare.'; return; }
+  hint.innerHTML = exitMode === 'c' && waiting
+    ? `<b style="color:var(--accent)">${waiting} confirmed, holding position</b> — collapsing together once you stop clicking. ${left} rows still in place, nothing has moved.`
+    : `${left} cheques to confirm. Mode: <b>${exitMode === 'a' ? 'A — rows leave immediately' : 'C — rows hold, then collapse together'}</b>${slowServer ? ' · slow server' : ''}.`;
+}
+
+document.querySelectorAll('[data-exit]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-exit]').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); exitMode = b.dataset.exit; paintExit();
+});
+$('#exitReset').onclick = paintExit;
+$('#slowServer').onclick = e => { slowServer = !slowServer; e.target.classList.toggle('on'); updateHint(); };
+paintExit();
+
+/* sandbox controls */
+$('#replayAll').onclick = () => {
+  runSkeleton(); bumpKpi(); rowResult('ok'); runCheck();
+  fireToast('ok'); setTimeout(() => fireToast('err'), 500);
+};
+$('#slowMo').onclick  = e => { document.documentElement.classList.toggle('slow-mo'); e.target.classList.toggle('on'); };
+$('#reduced').onclick = e => { document.documentElement.classList.toggle('force-reduced'); e.target.classList.toggle('on'); };
+</script>
+</body>
+</html>

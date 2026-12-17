@@ -124,7 +124,7 @@ test('party page shows standing, full-amount totals, late payments and loans wit
     loan({ id: 'done', reference: 'LN-DONE', face_paise: 100000000, collected_paise: 100000000, agreement_date: '2026-11-20' }),
     loan({}),
     loan({ id: 'ext', reference: 'LN-EXT', type: 'EXTERNAL', face_paise: 200000000, collected_paise: 0, receipt_count: 0 }),
-  ], [{ account_id: 'l1', reference: 'LN-RUN', due_date: '2026-11-12', due_paise: 5000000, late_cheque: true }]));
+  ], [{ loan_id: 'l1', reference: 'LN-RUN', due_date: '2026-11-12', due_paise: 5000000, late_cheque: true }]));
   await page.init();
   await settle();
   const html = page.app.innerHTML;
@@ -161,7 +161,7 @@ test('partner page has no late payments and filters by Joint or Through', async 
     loan({ reference: 'LN-SOLO', face_paise: 100000000, collected_paise: 0, party_net_paise: 8000000, party_profit_paise: 900000 }),
     loan({ id: 'j', reference: 'LN-JOINT', type: 'JOINT_SELF_MANAGED', face_paise: 200000000, collected_paise: 0, party_net_paise: 41500000, party_profit_paise: 8500000 }),
     loan({ id: 't', reference: 'LN-THROUGH', type: 'EXTERNAL', face_paise: 400000000, collected_paise: 0, party_net_paise: 0, party_profit_paise: 0 }),
-  ], [{ account_id: 'j', reference: 'LN-JOINT', due_date: '2026-11-12', due_paise: 5000000, late_cheque: true }], 'INVESTOR'));
+  ], [{ loan_id: 'j', reference: 'LN-JOINT', due_date: '2026-11-12', due_paise: 5000000, late_cheque: true }], 'INVESTOR'));
   await page.init();
   await settle();
   const rows = () => page.elements.get('#partyLoanRows').innerHTML;

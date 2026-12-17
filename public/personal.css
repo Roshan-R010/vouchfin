@@ -34,7 +34,6 @@
 /* KPI Cards */
 .personal-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;margin-bottom:14px}
 .personal-kpi{background:#fff;border:1px solid var(--pf-line);border-radius:10px;box-shadow:0 2px 12px #263b2d18;padding:16px 18px;min-height:118px;display:flex;flex-direction:column;border-top:2px solid var(--pf-line)}
-.personal-kpi.kpi-cash{border-top-color:var(--pf-green)}
 .personal-kpi.kpi-invested{border-top-color:var(--pf-blue)}
 .personal-kpi.kpi-profit{border-top-color:#d4b65a}
 .personal-kpi.kpi-period{border-top-color:var(--pf-coral)}
@@ -136,31 +135,7 @@
 .pf-type-pill{display:inline-block;padding:2px 6px;border-radius:4px;font-size:10px;font-weight:600;background:#f1f4f1;color:#46574a}
 .pf-type-pill.external{background:#fef5de;color:#8a6020}
 
-/* Cash activity (collapsible) */
-.personal-cash-section{background:#fff;border:1px solid var(--pf-line);border-radius:10px;box-shadow:0 2px 12px #263b2d18;margin-bottom:14px;overflow:hidden}
-.personal-cash-section>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:16px 20px;cursor:pointer;user-select:none}
-.personal-cash-section>summary::-webkit-details-marker{display:none}
-.personal-cash-section>summary h2{margin:0;font-size:15px;font-weight:650;letter-spacing:-.03em;color:#202b24;flex:1}
-.personal-cash-section>summary .pf-cash-balance{font-size:14px;font-weight:650;color:var(--pf-green-deep);font-variant-numeric:tabular-nums}
-.personal-cash-section>summary .pf-toggle-hint{font-size:10px;color:var(--pf-muted)}
-.personal-cash-section[open]>summary .pf-toggle-hint{display:none}
-.pf-cash-inner{padding:0 20px 20px;border-top:1px solid var(--pf-line)}
-.pf-cash-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0}
-.pf-cash-toolbar input[type=date],.pf-cash-toolbar input[type=search]{height:33px;border:1px solid var(--pf-line);border-radius:7px;background:#fff;padding:5px 10px;font:500 11px Inter,'DM Sans',sans-serif}
-.pf-cash-toolbar select{height:33px;border:1px solid var(--pf-line);border-radius:7px;background:#fff;padding:5px 9px;font:500 11px Inter,'DM Sans',sans-serif}
-.pf-cash-toolbar input[type=search]{min-width:180px}
-.pf-cash-dl{display:inline-flex;align-items:center;gap:5px;height:33px;padding:0 12px;border:1px solid var(--pf-line);border-radius:7px;background:#fff;font-size:11px;font-weight:600;color:#354239;cursor:pointer;text-decoration:none;white-space:nowrap}
-.pf-cash-dl:hover{background:#f4f7f4;border-color:#c4d0c8}
-.pf-cash-table-wrap{overflow-x:auto;margin-top:4px}
-.pf-cash-table{border-collapse:collapse;width:100%;min-width:600px;font-size:12px}
-.pf-cash-table th{padding:9px 8px;background:#f8f9f7;color:#8e9991;font-size:10px;font-weight:600;text-align:left;white-space:nowrap;border-bottom:1px solid var(--pf-line)}
-.pf-cash-table td{padding:10px 8px;border-bottom:1px solid var(--pf-line);color:#3b493e;font-variant-numeric:tabular-nums}
-.pf-cash-table tr:last-child td{border-bottom:0}
-.pf-cash-table :is(th,td):nth-child(n+4){text-align:right}
-.pf-cash-table .in{color:#176B4D;font-weight:600}
-.pf-cash-table .out{color:#a13e34;font-weight:600}
-.pf-cash-empty{display:grid;place-items:center;min-height:120px;color:var(--pf-muted);font-size:12px}
-.pf-add-fund-panel{padding:16px 20px;border-top:1px solid var(--pf-line)}
+.pf-empty{display:grid;place-items:center;min-height:120px;color:var(--pf-muted);font-size:12px}
 
 /* Responsive */
 @media(max-width:1120px){.personal-secondary-grid{grid-template-columns:1fr}.pf-donut-layout{justify-content:center}}

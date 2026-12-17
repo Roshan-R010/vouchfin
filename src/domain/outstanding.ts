@@ -27,7 +27,7 @@ export function parseMonthRange(from: string | null | undefined, to: string | nu
 export type OutstandingLoan = {
   id: string; reference: string; type: string; status: string; agreement_date: string;
   face_paise: number | bigint; collected_paise: number | bigint; cancelled_paise: number | bigint; receipt_count: number | bigint;
-  manager_id: string | null; manager_name?: string | null; borrower_id?: string | null; borrower_name?: string | null;
+  through_partner_id: string | null; manager_name?: string | null; borrower_id?: string | null; borrower_name?: string | null;
   contributions: { id: string; party_id: string; face_paise: number | bigint }[];
 };
 export type OwnShare = { loanDue: number; loanOwed: number; ownShare: number; ownReceived: number; ownOwed: number };
@@ -53,10 +53,10 @@ export function ownShareOf(loan: OutstandingLoan, ownerPartyId: string): OwnShar
   };
 }
 
-export function sectionOf(loan: { type: string; manager_id: string | null }): OutstandingSectionKey | null {
+export function sectionOf(loan: { type: string; through_partner_id: string | null }): OutstandingSectionKey | null {
   if (loan.type === 'SOLO_SELF_MANAGED') return 'solo';
   if (loan.type === 'JOINT_SELF_MANAGED') return 'joint';
-  if (loan.type === 'EXTERNAL') return loan.manager_id || null;
+  if (loan.type === 'EXTERNAL') return loan.through_partner_id || null;
   return null;
 }
 
@@ -71,7 +71,7 @@ export type OutstandingReport = { sections: OutstandingSection[]; count: number;
  * Sections: Solo, Joint, then one per Through partner (by name, id breaks ties). `asked` empty = all of them. */
 export function buildOutstanding(loans: OutstandingLoan[], ownerPartyId: string, asked: OutstandingSectionKey[], range: MonthRange): OutstandingReport {
   const partners = new Map<string, string>();
-  for (const loan of loans) if (loan.type === 'EXTERNAL' && loan.manager_id) partners.set(loan.manager_id, loan.manager_name || 'Through partner');
+  for (const loan of loans) if (loan.type === 'EXTERNAL' && loan.through_partner_id) partners.set(loan.through_partner_id, loan.manager_name || 'Through partner');
   const throughKeys = [...partners.entries()].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0])).map(([id]) => id);
   const all = ['solo', 'joint', ...throughKeys];
   const only = asked.length ? all.filter(key => asked.includes(key)) : all;

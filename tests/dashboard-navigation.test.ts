@@ -115,7 +115,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   };
   const cheque = {
     id: 'test-cheque',
-    account_id: 'test-loan',
+    loan_id: 'test-loan',
     reference: 'LN-TEST',
     borrower_name: 'Test Borrower',
     borrower_phone: '9876543210',
@@ -227,9 +227,9 @@ test('dashboard cards navigate to cheque views and today has no result actions',
     };
     else if (path.startsWith('/api/cheques/expected?')) {
       const params = new URL(path, 'http://localhost').searchParams;
-      const through = { account_id: 'acc-g', reference: 'LNNOV1-1', due_date: '2026-11-06', amount_paise: 5000000, sequence_no: 4, installment_count: 10, borrower_name: 'Agent One Borrower', borrower_phone: '' };
-      const own = { account_id: 'acc-s', reference: 'LNNOV2-1', due_date: '2026-11-06', amount_paise: 2000000, sequence_no: 3, installment_count: 5, borrower_name: 'Own Borrower', borrower_phone: '5555555555' };
-      const pool = { account_id: 'acc-t', reference: 'LNNOV3-1', due_date: '2026-11-07', amount_paise: 1000000, sequence_no: 1, installment_count: 8, borrower_name: 'Pool Borrower', borrower_phone: '' };
+      const through = { loan_id: 'acc-g', reference: 'LNNOV1-1', due_date: '2026-11-06', amount_paise: 5000000, sequence_no: 4, installment_count: 10, borrower_name: 'Agent One Borrower', borrower_phone: '' };
+      const own = { loan_id: 'acc-s', reference: 'LNNOV2-1', due_date: '2026-11-06', amount_paise: 2000000, sequence_no: 3, installment_count: 5, borrower_name: 'Own Borrower', borrower_phone: '5555555555' };
+      const pool = { loan_id: 'acc-t', reference: 'LNNOV3-1', due_date: '2026-11-07', amount_paise: 1000000, sequence_no: 1, installment_count: 8, borrower_name: 'Pool Borrower', borrower_phone: '' };
       data = { date: params.get('date'), endDate: params.get('to'), count: 3, amount: 8000000, sections: [
         { key: 'self', label: 'Solo / Joint', rows: [own], count: 1, amount: 2000000 },
         { key: G, label: 'Agent One', rows: [through], count: 1, amount: 5000000 },
@@ -239,7 +239,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
     else if (path.startsWith('/api/cheques/pending-through')) {
       const partner = new URL(path, 'http://localhost').searchParams.get('partner') || G;
       const partners = [{ id: G, name: 'Agent One' }, { id: T, name: 'Agent Two' }];
-      const row = (due_date: string, amount_paise: number, paid_paise = 0) => ({ account_id: 'acc-t', reference: 'LNNOV3-1', due_date, amount_paise, paid_paise, sequence_no: 2, installment_count: 8 });
+      const row = (due_date: string, amount_paise: number, paid_paise = 0) => ({ loan_id: 'acc-t', reference: 'LNNOV3-1', due_date, amount_paise, paid_paise, sequence_no: 2, installment_count: 8 });
       data = partner === T
         ? { partnerId: T, partnerName: 'Agent Two', partners, asOf: '2026-11-05', parties: [], count: 0, amount: 0 }
         : { partnerId: G, partnerName: 'Agent One', partners, asOf: '2026-11-05', count: 3, amount: 9000000, parties: [
@@ -281,15 +281,18 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   // 1. Sidebar Structure
   assert.ok(app.innerHTML.includes('Dashboard'));
   const nav = app.innerHTML.match(/<nav class="nav"[^>]*>(.*?)<\/nav>/)?.[1] || '';
-  assert.equal((nav.match(/<a /g) || []).length, 10); // owner also sees Activity, Employees and Business settings
+  assert.equal((nav.match(/<a /g) || []).length, 7); // five Main links, then Borrowers & Partners and Activity
   assert.ok(nav.includes('Activity'));
   assert.ok(nav.includes('Cheque Schedule'));
   assert.ok(nav.includes("Yesterday's Cheques"));
   assert.ok(nav.includes("All Loans"));
   assert.ok(nav.includes('Add Loan'));
   assert.ok(nav.includes('Borrowers & Partners'));
-  assert.ok(nav.includes('Cash Activity'));
-  assert.ok(nav.includes('Employees'));
+  assert.ok(!nav.includes('Cash Activity'), 'Cash Activity was removed');
+  assert.ok(!nav.includes('Employees'), 'Employees moved into Settings');
+  assert.ok(!nav.includes('Business settings'), 'so did Business settings');
+  assert.ok(!nav.includes('nav-title'), 'the section headings gave way to a divider');
+  assert.ok(app.innerHTML.includes('href="#/settings"'), 'Settings sits at the foot of the sidebar');
 
   // 2. SVG Icons
   assert.ok(nav.includes('<svg'));
@@ -302,7 +305,7 @@ test('dashboard cards navigate to cheque views and today has no result actions',
   assert.ok(app.innerHTML.includes('collapse-kbd'));
   assert.ok(app.innerHTML.includes('aria-expanded='));
   assert.ok(app.innerHTML.includes('id="sidebarScrim"'));
-  assert.ok(app.innerHTML.includes('id="logout"'));
+  assert.ok(!app.innerHTML.includes('id="logout"'), 'Sign out is on the Settings page, not in the sidebar');
 
   // 4. Dashboard View Toggle
   assert.ok(app.innerHTML.includes('role="group" aria-label="Dashboard view"'));

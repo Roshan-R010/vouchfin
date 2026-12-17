@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { db, run, transaction, one, all } from '../src/prisma-db.ts';
+import { db, run, transaction, one, all } from '../src/database.ts';
 import { uuid, now, today, createAccount, deleteAccount, deleteParty, recordReceipt } from '../src/service.prisma.ts';
 
 test('deleteAccount cascades and deleteParty respects loan links and owner protection', async () => {
@@ -8,13 +8,13 @@ test('deleteAccount cascades and deleteParty respects loan links and owner prote
   const day = today();
 
   try {
-    await transaction(db, async () => {
-      await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'del-test-' + owner, 'test-pw', now());
-      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', org, 'Test Holding Org', 'ORGANIZATION', 'BUSINESS', '', '', now());
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,organization_id,created_at) VALUES (?,?,?,?,?,?,?,?)', borrower, 'Test Borrower Member', 'PERSON', 'BORROWER', '', '', org, now());
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', investor, 'Test Contributor', 'PERSON', 'INVESTOR', '', '', now());
+    await transaction(async () => {
+      await run('INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'del-test-' + owner, 'test-pw', now());
+      await run('UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', owner, 'Owner', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', org, 'Test Holding Org', 'ORGANIZATION', 'BUSINESS', '', '', now());
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,organization_id,created_at) VALUES (?,?,?,?,?,?,?,?)', borrower, 'Test Borrower Member', 'PERSON', 'BORROWER', '', '', org, now());
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', investor, 'Test Contributor', 'PERSON', 'INVESTOR', '', '', now());
 
       // 1. Owner protection
       await assert.rejects(deleteParty(owner, owner), /The owner account cannot be deleted/);
@@ -34,7 +34,7 @@ test('deleteAccount cascades and deleteParty respects loan links and owner prote
       }, owner);
 
       // Add a receipt to test receipt cascading
-      const inst = await one(db, 'SELECT id FROM installments WHERE account_id=? ORDER BY sequence_no LIMIT 1', account.id);
+      const inst = await one('SELECT id FROM installments WHERE loan_id=? ORDER BY sequence_no LIMIT 1', account.id);
       await recordReceipt({
         amount: '1000',
         method: 'CASH',
@@ -58,38 +58,38 @@ test('deleteAccount cascades and deleteParty respects loan links and owner prote
       assert.equal(delLoanResult.ok, true);
 
       // Verify cascading deletion of all account child tables
-      assert.equal(await one(db, 'SELECT id FROM accounts WHERE id=?', account.id), undefined);
-      assert.equal((await all(db, 'SELECT id FROM installments WHERE account_id=?', account.id)).length, 0);
-      assert.equal((await all(db, 'SELECT id FROM cheques WHERE account_id=?', account.id)).length, 0);
-      assert.equal((await all(db, 'SELECT id FROM contributions WHERE account_id=?', account.id)).length, 0);
-      assert.equal((await all(db, 'SELECT id FROM receipts WHERE account_id=?', account.id)).length, 0);
+      assert.equal(await one('SELECT id FROM loans WHERE id=?', account.id), undefined);
+      assert.equal((await all('SELECT id FROM installments WHERE loan_id=?', account.id)).length, 0);
+      assert.equal((await all('SELECT id FROM cheques WHERE loan_id=?', account.id)).length, 0);
+      assert.equal((await all('SELECT id FROM contributions WHERE loan_id=?', account.id)).length, 0);
+      assert.equal((await all('SELECT id FROM receipts WHERE loan_id=?', account.id)).length, 0);
 
       // Verify audit log for deleted loan
-      const loanAudit = await one(db, "SELECT * FROM audit_events WHERE entity='account' AND entity_id=? AND action='deleted'", account.id);
+      const loanAudit = await one("SELECT * FROM audit_events WHERE entity='account' AND entity_id=? AND action='deleted'", account.id);
       assert.ok(loanAudit, 'Loan deletion logged in audit events');
 
       // 5. Now borrower party is not linked to any loan, deletion must succeed
       const delBorrowerResult = await deleteParty(borrower, owner);
       assert.equal(delBorrowerResult.ok, true);
-      assert.equal(await one(db, 'SELECT id FROM parties WHERE id=?', borrower), undefined);
+      assert.equal(await one('SELECT id FROM parties WHERE id=?', borrower), undefined);
 
       // 6. Org with member individuals: test unlinking when org is deleted
       // Create a new member person linked to org
       const member2 = uuid();
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,organization_id,created_at) VALUES (?,?,?,?,?,?,?,?)', member2, 'Second Member', 'PERSON', 'BORROWER', '', '', org, now());
-      assert.equal((await one(db, 'SELECT organization_id FROM parties WHERE id=?', member2)).organization_id, org);
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,organization_id,created_at) VALUES (?,?,?,?,?,?,?,?)', member2, 'Second Member', 'PERSON', 'BORROWER', '', '', org, now());
+      assert.equal((await one('SELECT organization_id FROM parties WHERE id=?', member2)).organization_id, org);
 
       // Delete the org
       const delOrgResult = await deleteParty(org, owner);
       assert.equal(delOrgResult.ok, true);
-      assert.equal(await one(db, 'SELECT id FROM parties WHERE id=?', org), undefined);
+      assert.equal(await one('SELECT id FROM parties WHERE id=?', org), undefined);
 
       // Verify member2's organization_id was unlinked to NULL without foreign key error
-      const member2After = await one(db, 'SELECT organization_id FROM parties WHERE id=?', member2);
+      const member2After = await one('SELECT organization_id FROM parties WHERE id=?', member2);
       assert.equal(member2After.organization_id, null);
 
       // Verify audit event for deleted party
-      const orgAudit = await one(db, "SELECT * FROM audit_events WHERE entity='party' AND entity_id=? AND action='deleted'", org);
+      const orgAudit = await one("SELECT * FROM audit_events WHERE entity='party' AND entity_id=? AND action='deleted'", org);
       assert.ok(orgAudit, 'Party deletion logged in audit events');
 
       throw new Error('ROLLBACK_CHECK');

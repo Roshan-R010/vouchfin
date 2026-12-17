@@ -1,4 +1,4 @@
-import { all, db } from './prisma-db.ts';
+import { all } from './database.ts';
 import { reportingPeriod } from './business-analytics.ts';
 import { allocate } from './domain/money.ts';
 import { getOwnerPartyId } from './owner-party.ts';
@@ -16,7 +16,7 @@ export async function personalAnalytics(actor:string,mode:string,start?:string,e
   for(let c=period.chartStart;c.slice(0,7)<=period.chartEnd.slice(0,7);c=shiftMonth(c,1)){months.push(c.slice(0,7));if(months.length>=240)break;}
 
   // Monthly investment rows for you (the owner)
-  const investRows=await all(db,`SELECT a.agreement_date,a.type,c.net_paise FROM accounts a JOIN contributions c ON c.account_id=a.id AND c.party_id=? WHERE a.agreement_date>=? AND a.agreement_date<=? ORDER BY a.agreement_date`,ownerPartyId,period.chartStart,period.chartEnd) as Array<{agreement_date:string;type:string;net_paise:number}>;
+  const investRows=await all(`SELECT a.agreement_date,a.type,c.net_paise FROM loans a JOIN contributions c ON c.loan_id=a.id AND c.party_id=? WHERE a.agreement_date>=? AND a.agreement_date<=? ORDER BY a.agreement_date`,ownerPartyId,period.chartStart,period.chartEnd) as Array<{agreement_date:string;type:string;net_paise:number}>;
 
   type Bucket={month:string;solo_net:number;joint_net:number;external_net:number;solo_count:number;joint_count:number;external_count:number};
   const monthMap=new Map<string,Bucket>(months.map(m=>[m,{month:m,solo_net:0,joint_net:0,external_net:0,solo_count:0,joint_count:0,external_count:0}]));
@@ -37,24 +37,24 @@ export async function personalAnalytics(actor:string,mode:string,start?:string,e
   };
 
   // Expected returns forecast (active Solo + Joint, from installment schedules)
-  const activeLoans=await all(db,`SELECT a.id,c_own.id AS own_id FROM accounts a JOIN contributions c_own ON c_own.account_id=a.id AND c_own.party_id=? WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED') AND a.status='ACTIVE'`,ownerPartyId) as Array<{id:string;own_id:string}>;
+  const activeLoans=await all(`SELECT a.id,c_own.id AS own_id FROM loans a JOIN contributions c_own ON c_own.loan_id=a.id AND c_own.party_id=? WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED') AND a.status='ACTIVE'`,ownerPartyId) as Array<{id:string;own_id:string}>;
 
   const forecast:Array<{month:string;scheduled:number;confirmed:number}>=[];
   if(activeLoans.length){
     const loanIds=activeLoans.map(l=>l.id),ph=loanIds.map(()=>'?').join(',');
     const ownIdByLoan=new Map(activeLoans.map(l=>[l.id,l.own_id]));
     const[installments,contributions,receipts]=await Promise.all([
-      all(db,`SELECT id,account_id,due_date,amount_paise FROM installments WHERE account_id IN (${ph}) ORDER BY due_date,id`,...loanIds) as Promise<Array<{id:string;account_id:string;due_date:string;amount_paise:number}>>,
-      all(db,`SELECT account_id,id,face_paise FROM contributions WHERE account_id IN (${ph})`,...loanIds) as Promise<Array<{account_id:string;id:string;face_paise:number}>>,
-      all(db,`SELECT r.installment_id,r.received_date,r.amount_paise FROM receipts r WHERE r.account_id IN (${ph}) AND r.installment_id IS NOT NULL AND r.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts rev WHERE rev.reversal_of=r.id) ORDER BY r.received_date,r.id`,...loanIds) as Promise<Array<{installment_id:string;received_date:string;amount_paise:number}>>,
+      all(`SELECT id,loan_id,due_date,amount_paise FROM installments WHERE loan_id IN (${ph}) ORDER BY due_date,id`,...loanIds) as Promise<Array<{id:string;loan_id:string;due_date:string;amount_paise:number}>>,
+      all(`SELECT loan_id,id,face_paise FROM contributions WHERE loan_id IN (${ph})`,...loanIds) as Promise<Array<{loan_id:string;id:string;face_paise:number}>>,
+      all(`SELECT r.installment_id,r.received_date,r.amount_paise FROM receipts r WHERE r.loan_id IN (${ph}) AND r.installment_id IS NOT NULL AND r.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts rev WHERE rev.reversal_of=r.id) ORDER BY r.received_date,r.id`,...loanIds) as Promise<Array<{installment_id:string;received_date:string;amount_paise:number}>>,
     ]);
 
     const fMap=new Map<string,{scheduled:bigint;confirmed:bigint}>();
     const getFM=(m:string)=>{if(!fMap.has(m))fMap.set(m,{scheduled:0n,confirmed:0n});return fMap.get(m)!;};
 
     for(const inst of installments){
-      const lc=contributions.filter(c=>c.account_id===inst.account_id);if(!lc.length)continue;
-      const ownId=ownIdByLoan.get(inst.account_id);if(!ownId)continue;
+      const lc=contributions.filter(c=>c.loan_id===inst.loan_id);if(!lc.length)continue;
+      const ownId=ownIdByLoan.get(inst.loan_id);if(!ownId)continue;
       const instAlloc=allocate(BigInt(inst.amount_paise),lc.map(c=>({id:c.id,weight:BigInt(c.face_paise)})));
       const ownE=instAlloc.find(a=>a.id===ownId)?.amount??0n;
       let ownC=0n;
@@ -69,7 +69,7 @@ export async function personalAnalytics(actor:string,mode:string,start?:string,e
   }
 
   // External investments without a repayment schedule
-  const extRow=(await all(db,`SELECT COUNT(*) AS count FROM accounts a JOIN contributions c ON c.account_id=a.id AND c.party_id=? WHERE a.type='EXTERNAL' AND a.status='ACTIVE'`,ownerPartyId) as Array<{count:number}>)[0];
+  const extRow=(await all(`SELECT COUNT(*) AS count FROM loans a JOIN contributions c ON c.loan_id=a.id AND c.party_id=? WHERE a.type='EXTERNAL' AND a.status='ACTIVE'`,ownerPartyId) as Array<{count:number}>)[0];
   const externalUnscheduled=Number(extRow?.count??0);
 
   return{monthly,periodInvested,forecast,externalUnscheduled,period};

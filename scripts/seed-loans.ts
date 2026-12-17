@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { db, one, run, all, transaction } from '../src/prisma-db.ts';
+import { db, one, run, all, transaction } from '../src/database.ts';
 import { uuid, now, createAccount } from '../src/service.prisma.ts';
 
 async function main() {
@@ -7,26 +7,26 @@ async function main() {
   console.log('--- Starting Seed: 10 Loans & Directory Entities ---');
   
   // 1. Get owner (the owner)
-  const owner = await one(db, "SELECT id, name FROM parties WHERE roles ILIKE '%OWNER%' LIMIT 1");
+  const owner = await one("SELECT id, name FROM parties WHERE roles ILIKE '%OWNER%' LIMIT 1");
   if (!owner) {
     throw new Error('Owner party not found! Run setup first.');
   }
   const ownerId = owner.id;
   console.log(`Found owner: ${owner.name} (${ownerId})`);
-  await transaction(db, async () => {
+  await transaction(async () => {
 
   // 2. Clean existing accounts and children
   console.log('Cleaning existing accounts, cheques, receipts...');
-  await run(db, 'DELETE FROM installment_decisions');
-  await run(db, 'DELETE FROM cheques');
-  await run(db, 'DELETE FROM receipts');
-  await run(db, 'DELETE FROM distributions');
-  await run(db, 'DELETE FROM installments');
-  await run(db, 'DELETE FROM contributions');
-  await run(db, 'DELETE FROM accounts');
-  await run(db, 'DELETE FROM parties WHERE id <> ?', ownerId);
-  await run(db, 'DELETE FROM audit_events');
-  await run(db, 'DELETE FROM request_keys');
+  await run('DELETE FROM installment_decisions');
+  await run('DELETE FROM cheques');
+  await run('DELETE FROM receipts');
+  await run('DELETE FROM distributions');
+  await run('DELETE FROM installments');
+  await run('DELETE FROM contributions');
+  await run('DELETE FROM loans');
+  await run('DELETE FROM parties WHERE id <> ?', ownerId);
+  await run('DELETE FROM audit_events');
+  await run('DELETE FROM request_keys');
 
   // Helper to add party
   async function addParty(opts: {
@@ -40,9 +40,7 @@ async function main() {
     notes?: string;
   }) {
     const id = uuid();
-    await run(
-      db,
-      'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,address,contact_name,active,organization_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+    await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,address,contact_name,active,organization_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       id,
       opts.name,
       opts.kind,
@@ -190,7 +188,7 @@ async function main() {
   console.log('Creating 10 Loans (8 with installments today: 2026-11-06)...');
 
   async function markFunded(accId: string, fundedDate: string) {
-    await run(db, 'UPDATE accounts SET funded_date=? WHERE id=?', fundedDate, accId);
+    await run('UPDATE loans SET funded_date=? WHERE id=?', fundedDate, accId);
   }
 
   // Loan 1: Solo - Sri Murugan Textiles (₹10L)

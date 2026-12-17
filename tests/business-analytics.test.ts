@@ -9,16 +9,16 @@ const loans: BusinessLoan[] = [
   { id: 'old', type: 'SOLO_SELF_MANAGED', agreement_date: '2026-10-28', face_paise: 50000000, net_paise: 45000000, interest_paise: 5000000, funded: 1 }
 ];
 const contributions: BusinessContribution[] = [
-  { account_id: 'solo', party_id: 'owner', party_name: 'Owner', net_paise: 90000000, profit_paise: 10000000 },
-  { account_id: 'joint', party_id: 'owner', party_name: 'Owner', net_paise: 45000000, profit_paise: 5000000 },
-  { account_id: 'joint', party_id: 'agentOne', party_name: 'Agent One', net_paise: 45000000, profit_paise: 5000000 },
-  { account_id: 'external', party_id: 'owner', party_name: 'Owner', net_paise: 180000000, profit_paise: 20000000 }
+  { loan_id: 'solo', party_id: 'owner', party_name: 'Owner', net_paise: 90000000, profit_paise: 10000000 },
+  { loan_id: 'joint', party_id: 'owner', party_name: 'Owner', net_paise: 45000000, profit_paise: 5000000 },
+  { loan_id: 'joint', party_id: 'agentOne', party_name: 'Agent One', net_paise: 45000000, profit_paise: 5000000 },
+  { loan_id: 'external', party_id: 'owner', party_name: 'Owner', net_paise: 180000000, profit_paise: 20000000 }
 ];
 const installments: BusinessInstallment[] = [
-  { id: 'solo-dec', account_id: 'solo', due_date: '2026-12-05', amount_paise: 50000000 },
-  { id: 'solo-jan', account_id: 'solo', due_date: '2027-01-05', amount_paise: 50000000 },
-  { id: 'joint-nov', account_id: 'joint', due_date: '2026-11-05', amount_paise: 100000000 },
-  { id: 'external-nov', account_id: 'external', due_date: '2026-11-05', amount_paise: 200000000 }
+  { id: 'solo-dec', loan_id: 'solo', due_date: '2026-12-05', amount_paise: 50000000 },
+  { id: 'solo-jan', loan_id: 'solo', due_date: '2027-01-05', amount_paise: 50000000 },
+  { id: 'joint-nov', loan_id: 'joint', due_date: '2026-11-05', amount_paise: 100000000 },
+  { id: 'external-nov', loan_id: 'external', due_date: '2026-11-05', amount_paise: 200000000 }
 ];
 const paid: BusinessReceipt[] = [
   { id: 'paid-joint', installment_id: 'joint-nov', received_date: '2026-11-06', amount_paise: 100000000 },

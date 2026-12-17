@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { db } from '../src/prisma-db.ts';
+import { db } from '../src/database.ts';
 import { assignRoles } from '../src/assign-roles.ts';
 
 // Usage: node scripts/assign-roles.ts --owner <email> --admin <email> [--apply]

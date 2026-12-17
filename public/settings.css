@@ -10,3 +10,9 @@
 .settings-type small{color:#5d7268}
 .settings-card{max-width:560px;padding:22px}
 .settings-saved{margin:12px 0 0;color:#277b52;font-weight:600}
+
+/* Settings is a hub now: business, team, account */
+.settings-section-head{margin-bottom:14px}
+.settings-section-head h2{margin:0 0 3px;font-size:15px;font-weight:650;letter-spacing:-.03em;color:#202b24}
+.settings-section-head p{margin:0;font-size:12px;color:#78837b}
+.settings-card+.settings-card{margin-top:14px}

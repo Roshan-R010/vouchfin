@@ -1,24 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { db, run, one, all } from '../src/prisma-db.ts';
+import { db, run, one, all } from '../src/database.ts';
 import { uuid, now, listEmployees, inviteEmployee, updateEmployee } from '../src/service.prisma.ts';
 
 const made: string[] = [];
 async function mk(role: string, pages: string[] = [], actions: string[] = []) {
   const id = uuid();
-  await run(db, 'INSERT INTO users (id,username,password_hash,created_at,email,role,allowed_pages,allowed_actions) VALUES (?,?,?,?,?,?,?,?)', id, 'team-test-' + id, 'test-only', now(), `${id}@team-test.example`, role, pages, actions);
+  await run('INSERT INTO users (id,username,password_hash,created_at,email,role,allowed_pages,allowed_actions) VALUES (?,?,?,?,?,?,?,?)', id, 'team-test-' + id, 'test-only', now(), `${id}@team-test.example`, role, pages, actions);
   made.push(id);
   return id;
 }
 async function cleanup() {
   for (const id of made.splice(0)) {
-    await run(db, 'DELETE FROM sessions WHERE user_id=?', id);
-    await run(db, 'DELETE FROM audit_events WHERE actor_id=? OR entity_id=?', id, id);
-    await run(db, 'DELETE FROM users WHERE id=?', id);
+    await run('DELETE FROM sessions WHERE user_id=?', id);
+    await run('DELETE FROM audit_events WHERE user_id=? OR entity_id=?', id, id);
+    await run('DELETE FROM users WHERE id=?', id);
   }
 }
-const row = (id: string) => one(db, 'SELECT role,allowed_pages,allowed_actions,revoked_at FROM users WHERE id=?', id);
+const row = (id: string) => one('SELECT role,allowed_pages,allowed_actions,revoked_at FROM users WHERE id=?', id);
 
 test('invite: normalises email, creates an EMPLOYEE, whitelists keys, writes an audit entry', async () => {
   const owner = await mk('OWNER');
@@ -26,13 +26,13 @@ test('invite: normalises email, creates an EMPLOYEE, whitelists keys, writes an 
     const email = `  Invite-${uuid()}@Example.com `;
     const { id } = await inviteEmployee(owner, email, ['loans', 'loans', 'cheques'], ['delete_account']);
     made.push(id);
-    const r = await one(db, 'SELECT email,role,google_sub,allowed_pages,allowed_actions FROM users WHERE id=?', id);
+    const r = await one('SELECT email,role,google_sub,allowed_pages,allowed_actions FROM users WHERE id=?', id);
     assert.equal(r.email, email.trim().toLowerCase());
     assert.equal(r.role, 'EMPLOYEE');
     assert.equal(r.google_sub, null);
     assert.deepEqual(r.allowed_pages, ['loans', 'cheques']);
-    assert.equal(await one(db, 'SELECT id FROM parties WHERE id=?', id), undefined, 'an employee must never be created as a party');
-    const audit = await one(db, "SELECT detail FROM audit_events WHERE entity_id=? AND action='invited'", id);
+    assert.equal(await one('SELECT id FROM parties WHERE id=?', id), undefined, 'an employee must never be created as a party');
+    const audit = await one("SELECT detail FROM audit_events WHERE entity_id=? AND action='invited'", id);
     assert.equal(JSON.parse(audit.detail).email, r.email);
     await assert.rejects(inviteEmployee(owner, r.email, [], []), /already has an account/);
     await assert.rejects(inviteEmployee(owner, `x-${uuid()}@example.com`, ['admin'], []), /Unknown page/);
@@ -47,7 +47,7 @@ test('invite: same email local part gets a unique username instead of failing', 
     const local = 'same' + uuid().slice(0, 8);
     const a = await inviteEmployee(owner, `${local}@one.example`, [], []), b = await inviteEmployee(owner, `${local}@two.example`, [], []);
     made.push(a.id, b.id);
-    const names = (await all(db, 'SELECT username FROM users WHERE id IN (?,?)', a.id, b.id)).map((r: any) => r.username);
+    const names = (await all('SELECT username FROM users WHERE id IN (?,?)', a.id, b.id)).map((r: any) => r.username);
     assert.equal(new Set(names).size, 2);
   } finally { await cleanup(); }
 });
@@ -56,11 +56,11 @@ test('only the Owner can make or remove an Admin; the change is audited and sign
   const owner = await mk('OWNER'), admin = await mk('ADMIN'), emp = await mk('EMPLOYEE', ['loans']);
   try {
     await assert.rejects(updateEmployee(admin, emp, { role: 'ADMIN' }), /Only the Owner/);
-    await run(db, 'INSERT INTO sessions VALUES (?,?,?,?)', createHash('sha256').update(uuid()).digest('hex'), emp, uuid(), new Date(Date.now() + 86400000).toISOString());
+    await run('INSERT INTO sessions VALUES (?,?,?,?)', createHash('sha256').update(uuid()).digest('hex'), emp, uuid(), new Date(Date.now() + 86400000).toISOString());
     await updateEmployee(owner, emp, { role: 'ADMIN' });
     assert.equal((await row(emp)).role, 'ADMIN');
-    assert.equal((await one(db, 'SELECT COUNT(*)::int AS n FROM sessions WHERE user_id=?', emp)).n, 0);
-    const a = await one(db, "SELECT detail FROM audit_events WHERE entity_id=? AND action='role_changed'", emp);
+    assert.equal((await one('SELECT COUNT(*)::int AS n FROM sessions WHERE user_id=?', emp)).n, 0);
+    const a = await one("SELECT detail FROM audit_events WHERE entity_id=? AND action='role_changed'", emp);
     assert.deepEqual([JSON.parse(a.detail).before, JSON.parse(a.detail).after], ['EMPLOYEE', 'ADMIN']);
     await assert.rejects(updateEmployee(owner, emp, { role: 'OWNER' }), /Admin or Employee/);
     await updateEmployee(owner, emp, { role: 'EMPLOYEE' });
@@ -85,17 +85,17 @@ test('Admin manages Employees: permissions, revoke and restore, with before/afte
   try {
     await updateEmployee(admin, emp, { allowedPages: ['parties', 'documents'], allowedActions: ['delete_party', 'edit_finalized_records'] });
     assert.deepEqual((await row(emp)).allowed_pages, ['parties', 'documents']);
-    const a = await one(db, "SELECT detail FROM audit_events WHERE entity_id=? AND action='permissions_updated'", emp);
+    const a = await one("SELECT detail FROM audit_events WHERE entity_id=? AND action='permissions_updated'", emp);
     assert.deepEqual(JSON.parse(a.detail).before.pages, ['loans']);
     assert.deepEqual(JSON.parse(a.detail).after.pages, ['parties', 'documents']);
     await assert.rejects(updateEmployee(admin, emp, { allowedPages: ['admin'] }), /Unknown page/);
-    await run(db, 'INSERT INTO sessions VALUES (?,?,?,?)', createHash('sha256').update(uuid()).digest('hex'), emp, uuid(), new Date(Date.now() + 86400000).toISOString());
+    await run('INSERT INTO sessions VALUES (?,?,?,?)', createHash('sha256').update(uuid()).digest('hex'), emp, uuid(), new Date(Date.now() + 86400000).toISOString());
     await updateEmployee(admin, emp, { revoke: true });
     assert.ok((await row(emp)).revoked_at);
-    assert.equal((await one(db, 'SELECT COUNT(*)::int AS n FROM sessions WHERE user_id=?', emp)).n, 0);
+    assert.equal((await one('SELECT COUNT(*)::int AS n FROM sessions WHERE user_id=?', emp)).n, 0);
     await updateEmployee(admin, emp, { restore: true });
     assert.equal((await row(emp)).revoked_at, null);
-    assert.ok(await one(db, "SELECT id FROM audit_events WHERE entity_id=? AND action='restored'", emp));
+    assert.ok(await one("SELECT id FROM audit_events WHERE entity_id=? AND action='restored'", emp));
     await assert.rejects(updateEmployee(admin, uuid(), { revoke: true }), /not found/);
   } finally { await cleanup(); }
 });
@@ -130,7 +130,7 @@ test('listEmployees tells each viewer exactly what they can manage', async () =>
 
 async function seedSession(userId: string) {
   const token = uuid(), csrf = uuid();
-  await run(db, 'INSERT INTO sessions VALUES (?,?,?,?)', createHash('sha256').update(token).digest('hex'), userId, csrf, new Date(Date.now() + 86400000).toISOString());
+  await run('INSERT INTO sessions VALUES (?,?,?,?)', createHash('sha256').update(token).digest('hex'), userId, csrf, new Date(Date.now() + 86400000).toISOString());
   return { cookie: 'session=' + token, csrf };
 }
 async function withServer(fn: (base: string) => Promise<void>) {

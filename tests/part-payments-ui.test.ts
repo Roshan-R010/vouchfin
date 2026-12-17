@@ -199,7 +199,7 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
   assert.equal(can(`{role:'ADMIN'}`, 'cheques', 'edit_finalized_records'), true);
 
   // Through loan: an installment marked Passed can be undone from ⋯ (no cheques involved)
-  Object.assign(account, { type: 'EXTERNAL', arrangement: 'OWN_STAKE_EXTERNALLY_MANAGED', manager_id: 'agent-one-id', manager_name: 'Agent One', status: 'COMPLETED' });
+  Object.assign(account, { type: 'EXTERNAL', arrangement: 'OWN_STAKE_EXTERNALLY_MANAGED', through_partner_id: 'agent-one-id', manager_name: 'Agent One', status: 'COMPLETED' });
   installments.splice(0, installments.length,
     { id: 'tinst-1', sequence_no: 1, due_date: '2026-10-05', amount_paise: 3000000, paid_paise: 3000000, passed_receipts: 1, received_on: '2026-10-07', decision: null, part_payments: [] },
     { id: 'tinst-2', sequence_no: 2, due_date: '2026-11-05', amount_paise: 3000000, paid_paise: 0, passed_receipts: 0, decision: 'CANCELLED', part_payments: [] });

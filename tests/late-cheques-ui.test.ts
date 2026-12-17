@@ -76,8 +76,8 @@ test('borrower page counts every Late cheque and lists loan, dates and outcome',
   const page = boot('#/parties/p1', {
     '/parties/p1': { record: { id: 'p1', name: 'Saravanan', roles: 'BORROWER', kind: 'PERSON', phone: '98765', active: true }, contacts: [] },
     '/parties/p1/loans': { loans: [], late: [], lateCheques: [
-      { account_id: 'l1', reference: 'LN-ONE', cheque_date: '2026-11-05', late_marked_on: '2026-11-06', new_date: '2026-11-12', amount_paise: 500000, outcome: 'PAID' },
-      { account_id: 'l1', reference: 'LN-ONE', cheque_date: '2026-11-19', late_marked_on: '2026-11-20', new_date: null, amount_paise: 500000, outcome: 'NO_DATE' },
+      { loan_id: 'l1', reference: 'LN-ONE', cheque_date: '2026-11-05', late_marked_on: '2026-11-06', new_date: '2026-11-12', amount_paise: 500000, outcome: 'PAID' },
+      { loan_id: 'l1', reference: 'LN-ONE', cheque_date: '2026-11-19', late_marked_on: '2026-11-20', new_date: null, amount_paise: 500000, outcome: 'NO_DATE' },
     ] },
   });
   await page.init();
@@ -88,7 +88,7 @@ test('borrower page counts every Late cheque and lists loan, dates and outcome',
   for (const text of ['Cheque date', 'Marked late', 'New date', '5 NOV 26', '6 NOV 26', '12 NOV 26', 'Paid', 'No date yet', 'href="#/loans/l1"']) assert.ok(html.includes(text), text);
 });
 
-const cheque = (extra: Record<string, unknown>) => ({ id: 'c1', account_id: 'l1', reference: 'LN-T', borrower_name: 'Test Borrower', amount_paise: 1000000, scheduled_date: '2026-11-08', status: 'PENDING', ...extra });
+const cheque = (extra: Record<string, unknown>) => ({ id: 'c1', loan_id: 'l1', reference: 'LN-T', borrower_name: 'Test Borrower', amount_paise: 1000000, scheduled_date: '2026-11-08', status: 'PENDING', ...extra });
 
 test("Yesterday's cheques: Passed and Late (with an optional new date); a Late row reads Late", async () => {
   const rows = [cheque({}), cheque({ id: 'c2', borrower_name: 'Moved Borrower', status: 'LATE', late_new_date: '2026-11-15' })];

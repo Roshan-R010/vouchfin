@@ -16,7 +16,7 @@ test('performance optimization: page transitions and API caching operate under 3
   };
   const cheque = {
     id: 'test-cheque',
-    account_id: 'test-loan',
+    loan_id: 'test-loan',
     reference: 'LN-TEST',
     borrower_name: 'Test Borrower',
     amount_paise: 100000000,

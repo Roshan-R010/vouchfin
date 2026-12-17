@@ -125,17 +125,18 @@ test('setup form: an empty name is refused before any request', async () => {
   assert.ok(!calls.some(c => c.method === 'PUT'));
 });
 
-test('header shows the business name; Business settings link only for Owner/Admin', async () => {
+test('header shows the business name; everyone can reach Settings, which holds Sign out', async () => {
   const { context, app } = makeContext(owner({ businessConfigured: true, businessName: 'Sri Lakshmi Finance' }));
   await load(context);
   runInNewContext("state.me = { username: 'owner', role: 'OWNER', allowedPages: [], businessConfigured: true, businessName: 'Sri Lakshmi Finance <b>' }; shell('business', '<div>x</div>', 'Dashboard')", context);
   assert.ok(app.innerHTML.includes('<strong>Sri Lakshmi Finance &lt;b&gt;</strong>'), 'name shown, escaped');
-  assert.ok(app.innerHTML.includes('href="#/settings"'), 'Owner sees Business settings');
+  assert.ok(app.innerHTML.includes('href="#/settings"'), 'Owner reaches Settings');
   runInNewContext("state.me = { username: 'emp', role: 'EMPLOYEE', allowedPages: ['loans','parties'], businessName: 'Sri Lakshmi Finance' }; shell('loans', '<div>x</div>', 'Loans')", context);
-  assert.ok(!app.innerHTML.includes('href="#/settings"'), 'Employee does not');
+  assert.ok(app.innerHTML.includes('href="#/settings"'), 'so does an Employee: Sign out lives in there');
+  assert.ok(!app.innerHTML.includes('href="#/admin/employees"'), 'but not the team page');
 });
 
-test('#/settings shows the same form filled in for Owner/Admin; an Employee is sent to their landing page', async () => {
+test('#/settings holds the business form for Owner/Admin, and only the account section for an Employee', async () => {
   const { context, app } = makeContext(owner({ businessConfigured: true, businessName: 'Old Name', loanTypes: { solo: true, joint: false, through: true } }));
   await load(context);
   runInNewContext("state.me = { username: 'a', role: 'ADMIN', allowedPages: [], businessConfigured: true, businessName: 'Old Name', loanTypes: { solo: true, joint: false, through: true } }", context);
@@ -147,10 +148,16 @@ test('#/settings shows the same form filled in for Owner/Admin; an Employee is s
   assert.match(app.innerHTML, /value="through" checked/);
   assert.match(app.innerHTML, />Save</);
 
+  assert.ok(app.innerHTML.includes('href="#/admin/employees"'), 'and the way into the team page');
+  assert.ok(app.innerHTML.includes('id="logout"'), 'and Sign out');
+
   runInNewContext("state.me = { username: 'e', role: 'EMPLOYEE', allowedPages: ['loans'], businessConfigured: true }", context);
   context.location.hash = '#/settings';
   await runInNewContext('route()', context);
-  assert.equal(context.location.hash, '#/loans');
+  assert.equal(context.location.hash, '#/settings', 'an Employee is no longer turned away');
+  assert.ok(!app.innerHTML.includes('id="businessSettingsForm"'), 'but gets no business form');
+  assert.ok(!app.innerHTML.includes('href="#/admin/employees"'), 'and no team page');
+  assert.ok(app.innerHTML.includes('id="logout"'), 'only the account section, so they can sign out');
 });
 
 test('Add Loan hides switched-off loan types and never leaves one selected', async () => {

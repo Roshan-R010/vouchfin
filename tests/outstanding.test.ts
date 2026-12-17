@@ -9,7 +9,7 @@ const L = 100_000_00; // ₹1L in paise
 const ids = { a: '11111111-1111-4111-8111-111111111111', b: '22222222-2222-4222-8222-222222222222' };
 const loan = (over: Partial<OutstandingLoan>): OutstandingLoan => ({
   id: 'l', reference: 'LNNOV1-1', type: 'SOLO_SELF_MANAGED', status: 'ACTIVE', agreement_date: '2026-11-01',
-  face_paise: 10 * L, collected_paise: 0, cancelled_paise: 0, receipt_count: 0, manager_id: null, borrower_name: 'AB Traders',
+  face_paise: 10 * L, collected_paise: 0, cancelled_paise: 0, receipt_count: 0, through_partner_id: null, borrower_name: 'AB Traders',
   contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 10 * L }], ...over,
 });
 
@@ -28,7 +28,7 @@ test('Joint: only my share of what the borrower owes', () => {
 });
 
 test('Through: cancelled installments are not owed; overpayment never goes negative', () => {
-  const through = loan({ type: 'EXTERNAL', manager_id: ids.a, cancelled_paise: 2 * L, collected_paise: 3 * L });
+  const through = loan({ type: 'EXTERNAL', through_partner_id: ids.a, cancelled_paise: 2 * L, collected_paise: 3 * L });
   assert.equal(ownShareOf(through, 'owner')!.ownOwed, 5 * L);
   assert.equal(ownShareOf(loan({ collected_paise: 12 * L }), 'owner')!.ownOwed, 0);
   assert.equal(ownShareOf(loan({ contributions: [{ id: 'x', party_id: 'someone', face_paise: 10 * L }] }), 'owner'), null, 'not my loan');
@@ -42,8 +42,8 @@ test('report: four sections, filters, status and month range', () => {
     loan({ id: 's4', reference: 'S4', collected_paise: 10 * L }),                                              // paid off: left out
     loan({ id: 'j1', reference: 'J1', type: 'JOINT_SELF_MANAGED', face_paise: 4 * L, agreement_date: '2026-09-15',
       contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 3 * L }, { id: 'c-p', party_id: 'p', face_paise: L }] }), // joint 3L
-    loan({ id: 'g1', reference: 'G1', type: 'EXTERNAL', manager_id: ids.a, manager_name: 'Agent One', face_paise: 5 * L }),         // agent A 5L, untracked
-    loan({ id: 't1', reference: 'T1', type: 'EXTERNAL', manager_id: ids.b, manager_name: 'Agent Two', face_paise: 6 * L, receipt_count: 1, collected_paise: 0,
+    loan({ id: 'g1', reference: 'G1', type: 'EXTERNAL', through_partner_id: ids.a, manager_name: 'Agent One', face_paise: 5 * L }),         // agent A 5L, untracked
+    loan({ id: 't1', reference: 'T1', type: 'EXTERNAL', through_partner_id: ids.b, manager_name: 'Agent Two', face_paise: 6 * L, receipt_count: 1, collected_paise: 0,
       contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 4 * L }, { id: 'c-g', party_id: 'partner', face_paise: 2 * L }] }), // TF 4L
   ];
   const all = buildOutstanding(loans, 'owner', parseOutstandingSections(''), null);
@@ -74,7 +74,7 @@ test('filter parsing', () => {
 test('PDF: sections, totals, filters line', () => {
   const report = buildOutstanding([
     loan({ id: 's1', reference: 'S1', collected_paise: L }),
-    loan({ id: 'g1', reference: 'G1', type: 'EXTERNAL', manager_id: ids.a, manager_name: 'Agent One', face_paise: 5 * L }),
+    loan({ id: 'g1', reference: 'G1', type: 'EXTERNAL', through_partner_id: ids.a, manager_name: 'Agent One', face_paise: 5 * L }),
   ], 'owner', parseOutstandingSections(`solo,${ids.a}`), parseMonthRange('2026-11', '2026-11'));
   const text = outstandingPdf(report, '2026-12-05').toString('latin1');
   assert.ok(text.startsWith('%PDF-1.4'));
@@ -128,7 +128,7 @@ test('Joint with 2 and 3 partners: only my share, and every share adds up to the
 
 test("Through pool with a half partner: total, your share and partners' share; Overall counts only yours", () => {
   // 5L through Agent Two, 2.5L mine + 2.5L a money partner; 1L came back
-  const tf = loan({ id: 't1', reference: 'T1', type: 'EXTERNAL', manager_id: ids.b, manager_name: 'Agent Two', face_paise: 5 * L,
+  const tf = loan({ id: 't1', reference: 'T1', type: 'EXTERNAL', through_partner_id: ids.b, manager_name: 'Agent Two', face_paise: 5 * L,
     collected_paise: L, receipt_count: 1, contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 2.5 * L }, { id: 'c-g', party_id: 'partner', face_paise: 2.5 * L }] });
   const solo = loan({ id: 's1', reference: 'S1', face_paise: 2 * L });
   const report = buildOutstanding([tf, solo], 'owner', parseOutstandingSections(''), null);

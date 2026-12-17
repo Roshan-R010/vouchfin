@@ -40,7 +40,7 @@ test('loan type multi-select categories and status filter with completed and def
       reference: 'LN-EXTERNAL',
       type: 'EXTERNAL',
       arrangement: 'MANAGED_POOL',
-      manager_id: 'true-finance-id',
+      through_partner_id: 'true-finance-id',
       manager_name: 'Agent Two',
       receipt_count: 0,
       face_paise: 300000000,

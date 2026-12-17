@@ -20,7 +20,7 @@ try {
   try {
     const integrity=restored.prepare('PRAGMA integrity_check').get() as any;
     if(integrity.integrity_check!=='ok')throw Error('SQLite integrity check failed.');
-    const accounts=(restored.prepare('SELECT COUNT(*) count FROM accounts').get() as any).count;
+    const accounts=(restored.prepare('SELECT COUNT(*) count FROM loans').get() as any).count;
     const receipts=(restored.prepare('SELECT COUNT(*) count FROM receipts').get() as any).count;
     console.log(`Isolated restore verified: ${accounts} accounts, ${receipts} receipts.`);
   } finally { restored.close(); }

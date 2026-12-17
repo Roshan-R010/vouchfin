@@ -1,10 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
-import { one, all, run, transaction } from './src/prisma-db.ts';
-import { db, uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, listThroughPartners, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, completeIfSettled, reverseReceipt, savePartPayments, businessDashboard, personalDashboard, chequeList, confirmChequeResult, confirmChequeResults, markChequeLate, closeLoan, resetChequeResult, addRedeposit, removeRedeposit, setInstallmentDate, setInstallmentDecision, undoInstallmentPassed, setInstallmentReceivedDate, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployee } from './src/service.prisma.ts';
+import { randomBytes, createHash } from 'node:crypto';
+import { one, all, run, transaction, withBusiness, withoutBusiness, currentBusinessId } from './src/database.ts';
+import { uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, listThroughPartners, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, completeIfSettled, reverseReceipt, savePartPayments, businessDashboard, personalDashboard, chequeList, confirmChequeResult, confirmChequeResults, markChequeLate, closeLoan, resetChequeResult, addRedeposit, removeRedeposit, setInstallmentDate, setInstallmentDecision, undoInstallmentPassed, setInstallmentReceivedDate, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployee } from './src/service.prisma.ts';
 import { verifyGoogleIdToken } from './src/auth/google.ts';
 import { requiredPermission, isAuthorized } from './src/auth/permissions.ts';
+import { membershipsFor, startSession } from './src/service.prisma.ts';
 import { getOwnerPartyId } from './src/owner-party.ts';
 import { makePdf } from './src/pdf.ts';
 import { outstandingReport } from './src/outstanding.ts';
@@ -18,9 +19,8 @@ import { repaymentSchedulePdf, pendingInstallmentsPdf } from './src/schedule-pdf
 import { throughPendingInstallments } from './src/through-pending.ts';
 import { activityFeed } from './src/activity.ts';
 import { loanListRows, partyLoans } from './src/loan-list.ts';
-import { cashSummary, openCash, addCashFund, postDistributionCash, cashStatement } from './src/cash.prisma.ts';
 import { businessAnalytics } from './src/business-analytics.ts';
-import { getBusinessSettings, saveBusinessSettings } from './src/business-settings.ts';
+import { getBusinessSettings, saveBusinessSettings, createBusiness } from './src/business-settings.ts';
 import { personalAnalytics } from './src/personal-analytics.ts';
 import { processDocument } from './src/domain/document-processing.ts';
 import { uploadDocument, deleteDocument, signDocumentUrl } from './src/document-storage.ts';
@@ -29,41 +29,48 @@ import { fileTypeFromBuffer } from 'file-type';
 
 const asset=(name:string)=>new URL(`./public/${name}`,import.meta.url);
 const devMode=process.env.npm_lifecycle_event==='dev';
-const attempts=new Map<string,{count:number;until:number}>();
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
-const passHash=(value:string)=>{const salt=randomBytes(16).toString('hex');return `${salt}:${scryptSync(value,salt,64).toString('hex')}`;};
-const passCheck=(value:string,stored:string)=>{const [salt,key]=stored.split(':');if(!salt||!key)return false;const a=scryptSync(value,salt,64),b=Buffer.from(key,'hex');return a.length===b.length&&timingSafeEqual(a,b);};
+// the account "Continue as test user" signs in as, in local development only
+const TEST_USER_EMAIL='test-user@vouch.local';
 function respond(res:ServerResponse,status:number,value:any){res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(value));}
 function cookie(req:IncomingMessage,name:string){const pair=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(name+'='));return pair?pair.slice(name.length+1):'';}
 
-let isConfigured: boolean | null = null;
-const sessionCache = new Map<string, { user_id: string; csrf_token: string; username: string; expires_at: string; cached_at: number }>();
+/** Who is asking, and which lender they are asking about. */
+type Session = { user_id: string; csrf_token: string; name: string; email: string; businessId: string | null; role: string; allowed_pages: string[]; allowed_actions: string[] };
+const sessionCache = new Map<string, { session: Session; expires_at: string; cached_at: number }>();
 const SESSION_CACHE_TTL = 120_000; // 2 minutes
 
-async function auth(req:IncomingMessage){
+/**
+ * Read the session cookie. Runs before any lender is chosen: the session says which one,
+ * and the role and permissions come from that person's membership of it. A session with
+ * no business belongs to someone who has not set one up yet.
+ */
+async function auth(req:IncomingMessage):Promise<Session>{
   const token=cookie(req,'session');
   if(!token)fail('Sign in required.',401);
   const tokenHash=digest(token);
   const nowMs=Date.now();
   const cached=sessionCache.get(tokenHash);
-  let session:{user_id:string;csrf_token:string;username:string};
-  if(cached&&(nowMs-cached.cached_at<SESSION_CACHE_TTL)&&new Date(cached.expires_at).getTime()>nowMs){
-    session={user_id:cached.user_id,csrf_token:cached.csrf_token,username:cached.username};
-  }else{
-    const row=await one(db,'SELECT s.user_id,s.csrf_token,u.username,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?',tokenHash,now());
-    if(!row){sessionCache.delete(tokenHash);fail('Session expired. Sign in again.',401);}
-    sessionCache.set(tokenHash,{user_id:row.user_id,csrf_token:row.csrf_token,username:row.username,expires_at:row.expires_at,cached_at:nowMs});
-    session={user_id:row.user_id,csrf_token:row.csrf_token,username:row.username};
-  }
-  const perm=await one(db,'SELECT role,allowed_pages,allowed_actions,revoked_at FROM users WHERE id=?',session.user_id);
-  if(!perm||perm.revoked_at){sessionCache.delete(tokenHash);fail('Access revoked.',403);}
-  return {user_id:session.user_id,csrf_token:session.csrf_token,username:session.username,role:perm.role,allowed_pages:perm.allowed_pages,allowed_actions:perm.allowed_actions};
+  if(cached&&(nowMs-cached.cached_at<SESSION_CACHE_TTL)&&new Date(cached.expires_at).getTime()>nowMs)return cached.session;
+  const row=await withoutBusiness(()=>one(`SELECT s.user_id,s.csrf_token,s.business_id,s.expires_at,u.name,u.email,
+      m.role,m.allowed_pages,m.allowed_actions,m.revoked_at
+    FROM sessions s JOIN users u ON u.id=s.user_id
+    LEFT JOIN business_members m ON m.business_id=s.business_id AND m.user_id=s.user_id
+    WHERE s.token_hash=? AND s.expires_at>now()`,tokenHash));
+  if(!row){sessionCache.delete(tokenHash);fail('Session expired. Sign in again.',401);}
+  // the session names a lender they no longer work for
+  if(row.business_id&&(!row.role||row.revoked_at)){sessionCache.delete(tokenHash);fail('Access revoked.',403);}
+  const session:Session={user_id:row.user_id,csrf_token:row.csrf_token,name:row.name||row.email,email:row.email,
+    businessId:row.business_id,role:row.role||'OWNER',allowed_pages:row.allowed_pages||[],allowed_actions:row.allowed_actions||[]};
+  sessionCache.set(tokenHash,{session,expires_at:row.expires_at,cached_at:nowMs});
+  return session;
 }
 
 const queryCache=new Map<string,{data:any;time:number}>();
 const QUERY_CACHE_TTL=30_000; // 30 seconds
 
 async function cachedQuery<T>(key:string,fn:()=>Promise<T>):Promise<T>{
+  key=`${currentBusinessId()??'none'}|${key}`; // never serve one lender's rows to another
   const cached=queryCache.get(key);
   if(cached&&(Date.now()-cached.time<QUERY_CACHE_TTL))return cached.data;
   const data=await fn();
@@ -75,7 +82,7 @@ function invalidateCache(){queryCache.clear();}
 // /api/me carries the business setup so the app can route without a second call
 async function businessForMe(){const s=await cachedQuery('business-settings',getBusinessSettings);return {businessConfigured:s.configured,businessName:s.businessName,loanTypes:s.loanTypes};}
 
-const staticFiles:Record<string,string>={'/styles.css':'text/css','/responsive.css':'text/css','/design.css':'text/css','/yesterday.css':'text/css','/today.css':'text/css','/new-loan.css':'text/css','/dashboard.css':'text/css','/personal.css':'text/css','/team.css':'text/css','/home.css':'text/css','/settings.css':'text/css','/app.js':'text/javascript'};
+const staticFiles:Record<string,string>={'/styles.css':'text/css','/responsive.css':'text/css','/design.css':'text/css','/yesterday.css':'text/css','/today.css':'text/css','/new-loan.css':'text/css','/dashboard.css':'text/css','/personal.css':'text/css','/team.css':'text/css','/home.css':'text/css','/settings.css':'text/css','/motion.css':'text/css','/app.js':'text/javascript'};
 const assetCache=new Map<string,{content:Buffer|string;etag:string;mtimeMs:number}>();
 
 async function loadStaticAsset(name:string,isText=false){
@@ -119,7 +126,8 @@ async function parseDocumentUpload(req:IncomingMessage):Promise<{buffer:Buffer;m
   return {buffer,mime:mime!,category,filename};
 }
 function checkOrigin(req:IncomingMessage){const origin=req.headers.origin;if(origin&&origin!==`http://${req.headers.host}`&&origin!==`https://${req.headers.host}`)fail('Origin rejected.',403);}
-function clientIp(req:IncomingMessage):string{const fwd=req.headers['x-forwarded-for'];if(typeof fwd==='string'&&fwd.length)return fwd.split(',')[0].trim();return req.socket.remoteAddress||'';}
+// "Continue as test user": only under `npm run dev`, only from this machine, never on a public bind or behind a proxy.
+function testLoginAllowed(req:IncomingMessage){return devMode&&process.env.FINFAM_ALLOW_PUBLIC_HOST!=='1'&&!req.headers['x-forwarded-for']&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress||'')&&/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(req.headers.host||'');}
 function pdf(res:ServerResponse,lines:string[],filename:string){res.writeHead(200,{'content-type':'application/pdf','content-disposition':`attachment; filename="${filename}"`,'cache-control':'no-store'});res.end(makePdf(lines));}
 
 async function handle(req:IncomingMessage,res:ServerResponse){
@@ -137,12 +145,13 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     let html=item.content as string;
     html=html.replace('__GOOGLE_CLIENT_ID__',(process.env.GOOGLE_CLIENT_ID||'').replace(/"/g,'&quot;'));
     if(devMode)html=html.replace('</body>','<script src="/dev.js"></script></body>');
+    if(testLoginAllowed(req))html=html.replace('</head>','<meta name="test-login" content="1"></head>');
     res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-cache'});
     res.end(html);
     return;
   }
   if(devMode&&req.method==='GET'&&path==='/dev.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store'});res.end(`let revision;setInterval(async()=>{try{const r=await fetch('/__dev/revision',{cache:'no-store'});const v=await r.text();if(revision&&revision!==v)location.reload();revision=v;}catch{}},1000);`);return;}
-  if(devMode&&req.method==='GET'&&path==='/__dev/revision'){const files=['home.html','home.css','index.html','styles.css','responsive.css','design.css','yesterday.css','today.css','new-loan.css','personal.css','team.css','settings.css','app.js'];const stamps=await Promise.all(files.map(f=>stat(asset(f)).then(x=>x.mtimeMs)));res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(String(Math.max(...stamps)));return;}
+  if(devMode&&req.method==='GET'&&path==='/__dev/revision'){const files=['home.html','home.css','index.html','styles.css','responsive.css','design.css','yesterday.css','today.css','new-loan.css','personal.css','team.css','settings.css','motion.css','app.js'];const stamps=await Promise.all(files.map(f=>stat(asset(f)).then(x=>x.mtimeMs)));res.writeHead(200,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(String(Math.max(...stamps)));return;}
   if(req.method==='GET'&&staticFiles[path]){
     const item=await loadStaticAsset(path.slice(1));
     if(req.headers['if-none-match']===item.etag){res.writeHead(304,{'etag':item.etag,'cache-control':'no-cache'});res.end();return;} // repeat the rule, or a copy saved under the old max-age keeps it
@@ -153,59 +162,72 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(!path.startsWith('/api/'))fail('Not found.',404);
   if(req.method!=='GET')checkOrigin(req);
   if(req.method==='GET'&&path==='/api/me'){
-    if(!isConfigured)isConfigured=!!await one(db,'SELECT id FROM users LIMIT 1'); // remember only "configured": a user added later must not leave the setup screen stuck
-    if(!isConfigured)return respond(res,200,{setup:true});
-    try{const user=await auth(req);return respond(res,200,{username:user.username,ownerId:user.user_id,csrf:user.csrf_token,role:user.role,allowedPages:user.allowed_pages,allowedActions:user.allowed_actions,ownerPartyId:await getOwnerPartyId(),...await businessForMe()});}
-    catch(e:any){if(e?.status===401||e?.status===403)return respond(res,200,{login:true});throw e;} // only "not signed in" collapses to the login screen; a real misconfiguration (e.g. no owner party flagged) must surface as its own error, not a silent, undiagnosable login loop
-  }
-  if(req.method==='POST'&&path==='/api/setup'){
-    if(isConfigured||await one(db,'SELECT id FROM users LIMIT 1')){isConfigured=true;fail('Already configured.',403);}
-    const isLocal=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress||'');
-    const setupToken=process.env.FINFAM_SETUP_TOKEN;
-    if(!isLocal&&(!setupToken||req.headers['x-setup-token']!==setupToken))fail('Initial setup is local-only.',403);
-    const data=await readBody(req),username=str(data.username,'a username',80),password=str(data.password,'a password',200);
-    if(password.length<12)fail('Use at least 12 characters for the password.');
-    const id=uuid();await transaction(db,async()=>{await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,username,'PERSON','OWNER,INVESTOR','','',now(),true);/* the owner is named after their login until they rename themselves */await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,username,passHash(password),now(),'OWNER');await audit(id,'user',id,'created');});
-    isConfigured=true;invalidateCache();
-    return respond(res,201,{ok:true});
-  }
-  if(req.method==='POST'&&path==='/api/login'){
-    const data=await readBody(req),username=str(data.username,'a username',80),password=str(data.password,'a password',200);
-    const key=clientIp(req)||'local',prior=attempts.get(key);
-    if(prior&&prior.count>=5&&prior.until>Date.now())fail('Too many attempts. Try again later.',429);
-    const user=await one(db,'SELECT * FROM users WHERE username=?',username);
-    if(!user||!passCheck(password,user.password_hash)){attempts.set(key,{count:(prior?.count||0)+1,until:Date.now()+15*60000});fail('Invalid credentials.',401);}
-    attempts.delete(key);const token=randomBytes(32).toString('hex'),csrf=randomBytes(24).toString('hex');
-    const expiresAt=new Date(Date.now()+7*86400000).toISOString();
-    await run(db,'INSERT INTO sessions VALUES (?,?,?,?)',digest(token),user.id,csrf,expiresAt);
-    sessionCache.set(digest(token),{user_id:user.id,csrf_token:csrf,username:user.username,expires_at:expiresAt,cached_at:Date.now()});
-    const secure=((req.socket as any).encrypted||req.headers['x-forwarded-proto']==='https')?'; Secure':'';
-    res.setHeader('set-cookie',`session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`);
-    return respond(res,200,{ok:true});
+    let user:Session;
+    // only "not signed in" collapses to the login screen; a real misconfiguration (e.g. no owner
+    // party flagged) must surface as its own error, not a silent, undiagnosable login loop
+    try{user=await auth(req);}
+    catch(e:any){if(e?.status===401||e?.status===403)return respond(res,200,{login:true});throw e;}
+    const common={username:user.name,ownerId:user.user_id,csrf:user.csrf_token,role:user.role,allowedPages:user.allowed_pages,allowedActions:user.allowed_actions};
+    if(!user.businessId){ // signed in, but no lender set up yet: the app shows the setup screen
+      const businesses=await withoutBusiness(()=>membershipsFor(user.user_id));
+      return respond(res,200,{...common,businessConfigured:false,businessName:'',loanTypes:{solo:true,joint:true,through:true},businesses});
+    }
+    return await withBusiness({businessId:user.businessId,userId:user.user_id},async()=>
+      respond(res,200,{...common,ownerPartyId:await getOwnerPartyId(),...await businessForMe()}));
   }
   if(req.method==='POST'&&path==='/api/auth/google'){
     const data=await readBody(req),idToken=str(data.idToken,'a Google sign-in token',8192);
     if(!process.env.GOOGLE_CLIENT_ID)fail('Google sign-in is not configured.',500);
     const identity=await verifyGoogleIdToken(idToken,process.env.GOOGLE_CLIENT_ID!);
-    const session=await completeGoogleLogin(identity);
+    const session=await withoutBusiness(()=>completeGoogleLogin(identity));
     const secure=((req.socket as any).encrypted||req.headers['x-forwarded-proto']==='https')?'; Secure':'';
     res.setHeader('set-cookie',`session=${session.sessionToken}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${secure}`);
     return respond(res,200,{ok:true});
   }
+  if(req.method==='POST'&&path==='/api/auth/test'){
+    if(!testLoginAllowed(req))fail('Not found.',404);
+    const session=await withoutBusiness(async()=>{
+      const existing=await one('SELECT id FROM users WHERE email=?',TEST_USER_EMAIL);
+      const userId=existing?existing.id:(await one('INSERT INTO users (email,name) VALUES (?,?) RETURNING id',TEST_USER_EMAIL,'Test user')).id;
+      const memberships=await membershipsFor(userId);
+      return startSession(userId,memberships[0]?.businessId??null);
+    });
+    invalidateCache();
+    res.setHeader('set-cookie',`session=${session.sessionToken}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800`);
+    return respond(res,200,{ok:true});
+  }
   const user=await auth(req);
   if(req.method!=='GET'&&req.headers['x-csrf-token']!==user.csrf_token)fail('Session validation failed.',403);
-  const actor=user.user_id;
   const requirement=requiredPermission(req.method||'',path);
   if(requirement.kind==='unknown')fail('Not permitted.',403);
   if(requirement.kind==='gated'&&!isAuthorized(requirement,user))fail('Not permitted.',403);
   if(requirement.kind==='owner_admin'&&!isAdminOrOwner(user.role))fail('Only the owner or an admin can do this.',403);
-  if(req.method==='POST'&&path==='/api/logout'){
-    const tokenHash=digest(cookie(req,'session'));
-    sessionCache.delete(tokenHash);
-    await run(db,'DELETE FROM sessions WHERE token_hash=?',tokenHash);
-    res.setHeader('set-cookie','session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
-    return respond(res,200,{ok:true});
-  }
+  // No lender yet: they can sign out, or set one up and become its owner.
+  if(!user.businessId)return await withoutBusiness(async()=>{
+    if(req.method==='POST'&&path==='/api/logout')return await signOut(req,res);
+    if(req.method==='PUT'&&path==='/api/settings'){
+      const created=await createBusiness(await readBody(req),user.user_id);
+      await run('UPDATE sessions SET business_id=? WHERE user_id=? AND business_id IS NULL',created.businessId,user.user_id);
+      sessionCache.clear();invalidateCache();
+      return respond(res,201,{ok:true,businessId:created.businessId});
+    }
+    fail('Set your business up first.',409);
+  },user.user_id);
+  return await withBusiness({businessId:user.businessId,userId:user.user_id},()=>apiRoutes(req,res,url,path,user));
+}
+
+async function signOut(req:IncomingMessage,res:ServerResponse){
+  const tokenHash=digest(cookie(req,'session'));
+  sessionCache.delete(tokenHash);
+  await run('DELETE FROM sessions WHERE token_hash=?',tokenHash);
+  res.setHeader('set-cookie','session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+  return respond(res,200,{ok:true});
+}
+
+/** Everything a signed-in person does inside one lender. */
+async function apiRoutes(req:IncomingMessage,res:ServerResponse,url:URL,path:string,user:Session){
+  const actor=user.user_id;
+  if(req.method==='POST'&&path==='/api/logout')return await signOut(req,res);
   if(req.method==='GET'&&path==='/api/admin/employees')return respond(res,200,{employees:await listEmployees(actor),groups:PERMISSION_GROUPS});
   if(req.method==='POST'&&path==='/api/admin/employees'){
     const data=await readBody(req);
@@ -217,7 +239,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='PATCH'&&employeeId){
     const data=await readBody(req);
     await updateEmployee(actor,employeeId[1],{role:data.role,allowedPages:data.allowedPages,allowedActions:data.allowedActions,revoke:data.revoke,restore:data.restore});
-    for(const [key,value] of sessionCache)if(value.user_id===employeeId[1])sessionCache.delete(key);
+    for(const [key,value] of sessionCache)if(value.session.user_id===employeeId[1])sessionCache.delete(key);
     queryCache.clear();
     return respond(res,200,{ok:true});
   }
@@ -227,7 +249,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await saveBusinessSettings(data,actor);invalidateCache();return result;}));
   }
   if(req.method==='GET'&&path==='/api/through-partners')return respond(res,200,await listThroughPartners());
-  if(req.method==='GET'&&path==='/api/parties')return respond(res,200,await cachedQuery('parties',()=>all(db,`SELECT p.*,o.name organization_name,(SELECT COUNT(*) FROM accounts a WHERE a.borrower_id=p.id OR a.manager_id=p.id OR EXISTS(SELECT 1 FROM contributions c WHERE c.account_id=a.id AND c.party_id=p.id) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=p.id)) loan_count,(SELECT COUNT(*) FROM cheques c2 JOIN accounts a2 ON a2.id=c2.account_id WHERE c2.late_marked_on IS NOT NULL AND (a2.borrower_id=p.id OR EXISTS(SELECT 1 FROM parties m WHERE m.id=a2.borrower_id AND m.organization_id=p.id))) late_cheque_count,(SELECT phone_number FROM borrower_contacts bc WHERE bc.borrower_id=p.id AND bc.is_primary=true LIMIT 1) primary_phone FROM parties p LEFT JOIN parties o ON o.id=p.organization_id ORDER BY p.name`)));
+  if(req.method==='GET'&&path==='/api/parties')return respond(res,200,await cachedQuery('parties',()=>all(`SELECT p.*,o.name organization_name,(SELECT COUNT(*) FROM loans a WHERE a.borrower_id=p.id OR a.through_partner_id=p.id OR EXISTS(SELECT 1 FROM contributions c WHERE c.loan_id=a.id AND c.party_id=p.id) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=p.id)) loan_count,(SELECT COUNT(*) FROM cheques c2 JOIN loans a2 ON a2.id=c2.loan_id WHERE c2.late_marked_on IS NOT NULL AND (a2.borrower_id=p.id OR EXISTS(SELECT 1 FROM parties m WHERE m.id=a2.borrower_id AND m.organization_id=p.id))) late_cheque_count,(SELECT phone_number FROM party_contacts bc WHERE bc.party_id=p.id AND bc.is_primary=true LIMIT 1) primary_phone FROM parties p LEFT JOIN parties o ON o.id=p.organization_id ORDER BY p.name`)));
   if(req.method==='POST'&&path==='/api/schedule/preview'){const data=await readBody(req);return respond(res,200,scheduleInput(data,money(data.face),true));}
   const profileRoute=path.match(/^\/api\/parties\/([a-f0-9-]+)\/profile$/);
   if(req.method==='GET'&&profileRoute)return respond(res,200,await cachedQuery(`party-profile:${profileRoute[1]}`,()=>borrowerProfile(profileRoute[1])));
@@ -236,9 +258,9 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   const party=path.match(/^\/api\/parties\/([a-f0-9-]+)$/);
   if(req.method==='GET'&&party){
     return respond(res,200,await cachedQuery(`party:${party[1]}`,async()=>{
-      const record=await one(db,'SELECT p.*,o.name organization_name FROM parties p LEFT JOIN parties o ON o.id=p.organization_id WHERE p.id=?',party[1]);
+      const record=await one('SELECT p.*,o.name organization_name FROM parties p LEFT JOIN parties o ON o.id=p.organization_id WHERE p.id=?',party[1]);
       if(!record)fail('Directory record not found.',404);
-      const loans=await all(db,`SELECT a.id,a.reference,a.type,a.face_paise,a.status,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.account_id=a.id),0) collected_paise FROM accounts a WHERE a.borrower_id=? OR a.manager_id=? OR EXISTS(SELECT 1 FROM contributions c WHERE c.account_id=a.id AND c.party_id=?) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=?) ORDER BY a.created_at DESC`,party[1],party[1],party[1],party[1]);
+      const loans=await all(`SELECT a.id,a.reference,a.type,a.face_paise,a.status,COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.loan_id=a.id),0) collected_paise FROM loans a WHERE a.borrower_id=? OR a.through_partner_id=? OR EXISTS(SELECT 1 FROM contributions c WHERE c.loan_id=a.id AND c.party_id=?) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=?) ORDER BY a.created_at DESC`,party[1],party[1],party[1],party[1]);
       const contacts=await listContacts(party[1]);
       return {record,loans,contacts};
     }));
@@ -246,10 +268,10 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='POST'&&path==='/api/parties'){
     const data=await readBody(req);return respond(res,201,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
       const id=uuid(),name=str(data.name,'a name',120),kind=data.kind==='ORGANIZATION'?'ORGANIZATION':'PERSON';
-      if(!data.allowSameName&&await one(db,'SELECT id FROM parties WHERE lower(trim(name))=lower(trim(?)) AND kind=?',name,kind))fail('A similar name already exists. Check the directory, or confirm that this is a different record.');
+      if(!data.allowSameName&&await one('SELECT id FROM parties WHERE lower(trim(name))=lower(trim(?)) AND kind=?',name,kind))fail('A similar name already exists. Check the directory, or confirm that this is a different record.');
       const organizationId=data.organizationId||null;
-      if(organizationId){const org=await one(db,"SELECT id FROM parties WHERE id=? AND kind='ORGANIZATION' AND active=true",organizationId);if(!org)fail('Choose an active organisation.');}
-      await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,address,contact_name,active,organization_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)',id,name,kind,optional(data.roles,100),optional(data.phone,50),optional(data.notes),now(),optional(data.address,500),optional(data.contactName,120),true,organizationId);
+      if(organizationId){const org=await one("SELECT id FROM parties WHERE id=? AND kind='ORGANIZATION' AND active=true",organizationId);if(!org)fail('Choose an active organisation.');}
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,address,contact_name,active,organization_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)',id,name,kind,optional(data.roles,100),optional(data.phone,50),optional(data.notes),now(),optional(data.address,500),optional(data.contactName,120),true,organizationId);
       if(data.contacts!==undefined)await saveContacts(id,data.contacts,actor);
       await audit(actor,'party',id,'created',name);
       invalidateCache();
@@ -258,11 +280,11 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   }
   if(req.method==='PATCH'&&party){
     const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
-      const old=await one(db,'SELECT * FROM parties WHERE id=?',party[1]);if(!old)fail('Directory record not found.',404);
+      const old=await one('SELECT * FROM parties WHERE id=?',party[1]);if(!old)fail('Directory record not found.',404);
       const name=data.name===undefined?old.name:str(data.name,'a name',120),organizationId=data.organizationId===undefined?old.organization_id:(data.organizationId||null);
-      if(organizationId){if(organizationId===party[1])fail('An organisation cannot link to itself.');const org=await one(db,"SELECT id FROM parties WHERE id=? AND kind='ORGANIZATION' AND active=true",organizationId);if(!org)fail('Choose an active organisation.');}
-      if(name!==old.name&&!data.allowSameName&&await one(db,'SELECT id FROM parties WHERE lower(trim(name))=lower(trim(?)) AND kind=? AND id<>?',name,old.kind,party[1]))fail('A similar name already exists. Check the directory first.');
-      await run(db,'UPDATE parties SET name=?,roles=?,phone=?,notes=?,address=?,contact_name=?,active=?,organization_id=? WHERE id=?',name,data.roles===undefined?old.roles:optional(data.roles,100),data.phone===undefined?old.phone:optional(data.phone,50),data.notes===undefined?old.notes:optional(data.notes),data.address===undefined?old.address:optional(data.address,500),data.contactName===undefined?old.contact_name:optional(data.contactName,120),data.active===undefined?old.active:!!data.active,organizationId,party[1]);
+      if(organizationId){if(organizationId===party[1])fail('An organisation cannot link to itself.');const org=await one("SELECT id FROM parties WHERE id=? AND kind='ORGANIZATION' AND active=true",organizationId);if(!org)fail('Choose an active organisation.');}
+      if(name!==old.name&&!data.allowSameName&&await one('SELECT id FROM parties WHERE lower(trim(name))=lower(trim(?)) AND kind=? AND id<>?',name,old.kind,party[1]))fail('A similar name already exists. Check the directory first.');
+      await run('UPDATE parties SET name=?,roles=?,phone=?,notes=?,address=?,contact_name=?,active=?,organization_id=? WHERE id=?',name,data.roles===undefined?old.roles:optional(data.roles,100),data.phone===undefined?old.phone:optional(data.phone,50),data.notes===undefined?old.notes:optional(data.notes),data.address===undefined?old.address:optional(data.address,500),data.contactName===undefined?old.contact_name:optional(data.contactName,120),data.active===undefined?old.active:!!data.active,organizationId,party[1]);
       if(data.contacts!==undefined)await saveContacts(party[1],data.contacts,actor);
       await audit(actor,'party',party[1],'updated',name);
       invalidateCache();
@@ -279,7 +301,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='GET'&&path==='/api/accounts/list.pdf'){
     // shortcut: ids travel in the URL, fine for a few hundred loans; switch to POST beyond ~300
     const ids=(url.searchParams.get('ids')||'').split(',').filter(x=>/^[a-f0-9-]{36}$/.test(x)).slice(0,300);
-    const found=ids.length?await all(db,`SELECT a.id,a.reference,COALESCE(o.name||' ('||b.name||')',b.name,m.name,'') name FROM accounts a LEFT JOIN parties b ON b.id=a.borrower_id LEFT JOIN parties o ON o.id=b.organization_id AND o.id<>b.id LEFT JOIN parties m ON m.id=a.manager_id WHERE a.id IN (${ids.map(()=>'?').join(',')})`,...ids):[];
+    const found=ids.length?await all(`SELECT a.id,a.reference,COALESCE(o.name||' ('||b.name||')',b.name,m.name,'') name FROM loans a LEFT JOIN parties b ON b.id=a.borrower_id LEFT JOIN parties o ON o.id=b.organization_id AND o.id<>b.id LEFT JOIN parties m ON m.id=a.through_partner_id WHERE a.id IN (${ids.map(()=>'?').join(',')})`,...ids):[];
     const byId=new Map(found.map((r:any)=>[r.id,r]));
     const title=(url.searchParams.get('title')||'Loans').slice(0,90);
     res.writeHead(200,{'content-type':'application/pdf','content-disposition':'attachment; filename="loan-list.pdf"','cache-control':'no-store'});
@@ -297,7 +319,7 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='GET'&&account)return respond(res,200,await cachedQuery(`account:${account[1]}`,()=>accountView(account[1])));
   if((req.method==='PATCH'||req.method==='PUT')&&account){
     const data=await readBody(req);
-    if(!isAdminOrOwner(user.role)&&!user.allowed_actions.includes('edit_finalized_records')&&await one(db,"SELECT 1 AS x FROM receipts r WHERE r.account_id=? AND r.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=r.id) UNION ALL SELECT 1 FROM cheques WHERE account_id=? AND status<>'PENDING' LIMIT 1",account[1],account[1]))fail('Editing a loan with confirmed payments or cheque results needs extra permission.',403);
+    if(!isAdminOrOwner(user.role)&&!user.allowed_actions.includes('edit_finalized_records')&&await one("SELECT 1 AS x FROM receipts r WHERE r.loan_id=? AND r.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts x WHERE x.reversal_of=r.id) UNION ALL SELECT 1 FROM cheques WHERE loan_id=? AND status<>'PENDING' LIMIT 1",account[1],account[1]))fail('Editing a loan with confirmed payments or cheque results needs extra permission.',403);
     return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
       const result=await updateAccount(account[1],data,actor);
       invalidateCache();
@@ -315,18 +337,18 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     return respond(res,200,publicResult);
   }
   const fund=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/fund$/);
-  if(req.method==='POST'&&fund){const data=await readBody(req),result=await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const a=await one(db,'SELECT funded_date FROM accounts WHERE id=?',fund[1]);if(!a)fail('Loan not found.',404);if(a.funded_date)fail('Funding already confirmed.');await run(db,'UPDATE accounts SET funded_date=?,updated_at=? WHERE id=?',date(data.fundedDate),now(),fund[1]);await audit(actor,'account',fund[1],'funded');invalidateCache();return{ok:true};});return respond(res,200,result);}
+  if(req.method==='POST'&&fund){const data=await readBody(req),result=await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const a=await one('SELECT funded_date FROM loans WHERE id=?',fund[1]);if(!a)fail('Loan not found.',404);if(a.funded_date)fail('Funding already confirmed.');await run('UPDATE loans SET funded_date=?,updated_at=? WHERE id=?',date(data.fundedDate),now(),fund[1]);await audit(actor,'account',fund[1],'funded');invalidateCache();return{ok:true};});return respond(res,200,result);}
   const accountStatus=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/status$/);
   if((req.method==='POST'||req.method==='PATCH')&&accountStatus){
     const data=await readBody(req);
     return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{
-      const a=await one(db,'SELECT id,status FROM accounts WHERE id=?',accountStatus[1]);
+      const a=await one('SELECT id,status FROM loans WHERE id=?',accountStatus[1]);
       if(!a)fail('Loan not found.',404);
       const rawStatus=str(data.status,'a status',50).toUpperCase();
       const validStatuses:Record<string,string>={'ACTIVE':'ACTIVE','COMPLETED':'COMPLETED','DEFAULTED':'DEFAULTED','STOPPED_PAYING':'DEFAULTED'};
       const status=validStatuses[rawStatus];
       if(!status)fail('Status must be ACTIVE, COMPLETED, or DEFAULTED.');
-      await run(db,'UPDATE accounts SET status=?,updated_at=? WHERE id=?',status,now(),accountStatus[1]);
+      await run('UPDATE loans SET status=?,updated_at=? WHERE id=?',status,now(),accountStatus[1]);
       await audit(actor,'account',accountStatus[1],'status_changed',status);
       invalidateCache();
       return{id:accountStatus[1],status};
@@ -380,19 +402,19 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   const chequeResult=path.match(/^\/api\/cheques\/([a-f0-9-]+)\/result$/);
   if(req.method==='POST'&&chequeResult){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await confirmChequeResult(chequeResult[1],data.status,actor,data.receivedDate);invalidateCache();return result;}));}
   const receipt=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/receipts$/);
-  if(req.method==='POST'&&receipt){const data=await readBody(req);return respond(res,201,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>transaction(db,async()=>{const result=await recordReceipt(data,receipt[1],actor);await completeIfSettled(receipt[1],actor);invalidateCache();return result;})));}
+  if(req.method==='POST'&&receipt){const data=await readBody(req);return respond(res,201,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>transaction(async()=>{const result=await recordReceipt(data,receipt[1],actor);await completeIfSettled(receipt[1],actor);invalidateCache();return result;})));}
   const reversal=path.match(/^\/api\/receipts\/([a-f0-9-]+)\/reverse$/);
   if(req.method==='POST'&&reversal){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await reverseReceipt(reversal[1],data,actor);invalidateCache();return result;}));}
   const distribution=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/distributions$/);
-  if(req.method==='POST'&&distribution){const data=await readBody(req),result=await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const ownerPartyId=await getOwnerPartyId();const c=await one(db,'SELECT * FROM contributions WHERE id=? AND account_id=? AND party_id<>?',data.contributionId,distribution[1],ownerPartyId);if(!c)fail('Choose an external investor.');const amount=num(money(data.amount)),paid=(await one(db,'SELECT COALESCE(SUM(amount_paise),0) total FROM distributions WHERE contribution_id=?',c.id)).total;if(amount<=0||amount>c.face_paise-paid)fail('Distribution exceeds investor entitlement.');const id=uuid(),paidDate=date(data.paidDate);await run(db,'INSERT INTO distributions VALUES (?,?,?,?,?,?,?)',id,distribution[1],c.id,amount,paidDate,optional(data.reference,120),now());await postDistributionCash(id,distribution[1],c.party_id,amount,paidDate,actor);await audit(actor,'distribution',id,'recorded');invalidateCache();return{id};});return respond(res,201,result);}
+  if(req.method==='POST'&&distribution){const data=await readBody(req),result=await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const ownerPartyId=await getOwnerPartyId();const c=await one('SELECT * FROM contributions WHERE id=? AND loan_id=? AND party_id<>?',data.contributionId,distribution[1],ownerPartyId);if(!c)fail('Choose an external investor.');const amount=num(money(data.amount)),paid=(await one('SELECT COALESCE(SUM(amount_paise),0) total FROM distributions WHERE contribution_id=?',c.id)).total;if(amount<=0||amount>c.face_paise-paid)fail('Distribution exceeds investor entitlement.');const id=uuid(),paidDate=date(data.paidDate);await run('INSERT INTO distributions VALUES (?,?,?,?,?,?,?)',id,distribution[1],c.id,amount,paidDate,optional(data.reference,120),now());await audit(actor,'distribution',id,'recorded');invalidateCache();return{id};});return respond(res,201,result);}
   const documentUpload=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/documents$/);
   if(req.method==='POST'&&documentUpload){
     const accountId=documentUpload[1];
-    if(!await one(db,'SELECT id FROM accounts WHERE id=?',accountId))fail('Loan not found.',404);
+    if(!await one('SELECT id FROM loans WHERE id=?',accountId))fail('Loan not found.',404);
     const data=await parseDocumentUpload(req);
     const idempotencyKey=req.headers['idempotency-key'] as string;
     if(!idempotencyKey||!/^[a-f0-9-]{36}$/.test(idempotencyKey))fail('Idempotency key required.');
-    const cached=await one(db,'SELECT response_json FROM request_keys WHERE key=? AND actor_id=?',idempotencyKey,actor);
+    const cached=await one('SELECT response_json FROM request_keys WHERE key=? AND user_id=?',idempotencyKey,actor);
     if(cached)return respond(res,201,JSON.parse(cached.response_json));
     const processed=await processDocument(data.buffer,data.mime);
     const ext=processed.mimeType==='application/pdf'?'pdf':processed.mimeType.split('/')[1];
@@ -400,9 +422,9 @@ async function handle(req:IncomingMessage,res:ServerResponse){
     await uploadDocument(storagePath,processed.buffer,processed.mimeType);
     try{
       const payload={id,originalFilename:data.filename,category:data.category,mimeType:processed.mimeType,originalSizeBytes:data.buffer.length,storedSizeBytes:processed.buffer.length,createdAt:now()};
-      await transaction(db,async()=>{
+      await transaction(async()=>{
         await createDocumentRecord(accountId,{category:data.category,originalFilename:data.filename,storagePath,mimeType:processed.mimeType,originalSizeBytes:data.buffer.length,storedSizeBytes:processed.buffer.length},actor,id);
-        await run(db,'INSERT INTO request_keys VALUES (?,?,?,?)',idempotencyKey,actor,JSON.stringify(payload),now());
+        await run('INSERT INTO request_keys VALUES (?,?,?,?)',idempotencyKey,actor,JSON.stringify(payload),now());
       });
       invalidateCache();
       return respond(res,201,payload);
@@ -454,31 +476,6 @@ async function handle(req:IncomingMessage,res:ServerResponse){
   if(req.method==='GET'&&path==='/api/dashboard/personal/analytics'){
     const mode=url.searchParams.get('period')||'current',pStart=url.searchParams.get('start')||undefined,pEnd=url.searchParams.get('end')||undefined;
     return respond(res,200,await cachedQuery(`dashboard:personal:analytics:${actor}:${mode}:${pStart||''}:${pEnd||''}`,()=>personalAnalytics(actor,mode,pStart,pEnd)));
-  }
-  if(req.method==='GET'&&path==='/api/personal/statement.pdf'){
-    const pStart=url.searchParams.get('start')||undefined,pEnd=url.searchParams.get('end')||undefined;
-    const stmt=await cashStatement(actor,pStart,pEnd);
-    if(!stmt.started)fail('Cash tracking not started.');
-    const inr=(paise:number)=>'INR '+(paise<0?'-':'')+new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Math.abs(paise)/100);
-    const col=(s:string,w:number)=>s.slice(0,w).padEnd(w);
-    const business=(await cachedQuery('business-settings',getBusinessSettings)).businessName||'Vouch';
-    return pdf(res,[
-      `${business} — Personal Cash Statement`,
-      pStart&&pEnd?`Period: ${pStart} to ${pEnd}`:pStart?`From: ${pStart}`:pEnd?`To: ${pEnd}`:'All transactions',
-      '',`Opening balance: ${inr(stmt.openingBalance)}`,`Total in:        ${inr(stmt.moneyIn)}`,`Total out:       ${inr(stmt.moneyOut)}`,`Closing balance: ${inr(stmt.closingBalance)}`,'',
-      `${'Date'.padEnd(12)}${'Description'.padEnd(32)}${'Type'.padEnd(20)}${'In'.padStart(16)}${'Out'.padStart(16)}${'Balance'.padStart(16)}`,
-      '-'.repeat(112),
-      ...(stmt.rows as any[]).map(r=>`${col(r.effective_date,12)}${col(r.description,32)}${col(r.kind.replace(/_/g,' ').toLowerCase(),20)}${r.personal_delta>0?inr(r.personal_delta).padStart(16):''.padStart(16)}${r.personal_delta<0?inr(-r.personal_delta).padStart(16):''.padStart(16)}${inr(r.personal_balance).padStart(16)}`),
-    ],'personal-statement.pdf');
-  }
-  if(req.method==='GET'&&path==='/api/cash')return respond(res,200,await cachedQuery(`cash:${actor}`,()=>cashSummary(actor)));
-  if(req.method==='POST'&&path==='/api/cash/opening'){
-    const data=await readBody(req);
-    return respond(res,201,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await openCash(data,actor);invalidateCache();return result;}));
-  }
-  if(req.method==='POST'&&path==='/api/cash/funds'){
-    const data=await readBody(req);
-    return respond(res,201,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await addCashFund(data,actor);invalidateCache();return result;}));
   }
   if(req.method==='GET'&&path==='/api/audit'){const month=url.searchParams.get('month')||today().slice(0,7);return respond(res,200,await cachedQuery(`audit:${month}`,()=>activityFeed(month)));}
   const schedulePdf=path.match(/^\/api\/accounts\/([a-f0-9-]+)\/schedule.pdf$/);

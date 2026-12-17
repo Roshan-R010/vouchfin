@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { db, run, transaction, one, all } from '../src/prisma-db.ts';
+import { db, run, transaction, one, all } from '../src/database.ts';
 import { uuid, now, today } from '../src/service.prisma.ts';
 import { getOwnerPartyId } from '../src/owner-party.ts';
 import { personalDashboard, createAccount, updateAccount, accountView, deleteAccount } from '../src/service.prisma.ts';
@@ -10,17 +10,17 @@ import { addCashFund } from '../src/cash.prisma.ts';
 test('getOwnerPartyId resolves the single owner-flagged party, and fails loudly on zero or multiple', async () => {
   const ownerParty = uuid();
   try {
-    await transaction(db, async () => {
-      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
+    await transaction(async () => {
+      await run('UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
       await assert.rejects(getOwnerPartyId(), /Owner party is not configured correctly\./);
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
       assert.equal(await getOwnerPartyId(), ownerParty);
       throw new Error('ROLLBACK_CHECK');
     }, 60000);
   } catch (error: any) {
     if (error.message !== 'ROLLBACK_CHECK') throw error;
   }
-  assert.equal(await one(db, 'SELECT id FROM parties WHERE id=?', ownerParty), undefined);
+  assert.equal(await one('SELECT id FROM parties WHERE id=?', ownerParty), undefined);
   await db.$disconnect();
 });
 
@@ -28,13 +28,13 @@ test('personal dashboard and personal-analytics figures are identical for the ow
   const ownerParty = uuid(), borrower = uuid(), accountId = uuid(), contributionId = uuid(), ownerUserId = uuid(), otherUserId = uuid();
   const day = today(), stamp = now();
   try {
-    await transaction(db, async () => {
-      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Dashboard Test Borrower', 'ORGANIZATION', 'BORROWER', '', '', now());
-      await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', otherUserId, 'owner-party-other-' + otherUserId, 'test-only', now());
-      await run(db, 'INSERT INTO accounts (id,reference,type,arrangement,borrower_id,manager_id,face_paise,interest_paise,net_paise,rate_text,rounding_policy,agreement_date,funded_date,status,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', accountId, 'OWNER-PARTY-TEST-' + accountId.slice(0, 8), 'SOLO_SELF_MANAGED', 'NONE', borrower, null, 100000, 10000, 90000, '10', 'half-up', day, null, 'ACTIVE', '', stamp, stamp);
-      await run(db, 'INSERT INTO contributions (id,account_id,party_id,input_basis,entered_paise,face_paise,net_paise,profit_paise) VALUES (?,?,?,?,?,?,?,?)', contributionId, accountId, ownerParty, 'FACE_SHARE', 100000, 100000, 90000, 10000);
+    await transaction(async () => {
+      await run('UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Dashboard Test Borrower', 'ORGANIZATION', 'BORROWER', '', '', now());
+      await run('INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', otherUserId, 'owner-party-other-' + otherUserId, 'test-only', now());
+      await run('INSERT INTO loans (id,reference,type,arrangement,borrower_id,through_partner_id,face_paise,interest_paise,net_paise,rate_text,rounding_policy,agreement_date,funded_date,status,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', accountId, 'OWNER-PARTY-TEST-' + accountId.slice(0, 8), 'SOLO_SELF_MANAGED', 'NONE', borrower, null, 100000, 10000, 90000, '10', 'half-up', day, null, 'ACTIVE', '', stamp, stamp);
+      await run('INSERT INTO contributions (id,loan_id,party_id,input_basis,entered_paise,face_paise,net_paise,profit_paise) VALUES (?,?,?,?,?,?,?,?)', contributionId, accountId, ownerParty, 'FACE_SHARE', 100000, 100000, 90000, 10000);
 
       assert.notEqual(ownerUserId, ownerParty);
       const asOwnerUser = await personalDashboard(ownerUserId);
@@ -52,7 +52,7 @@ test('personal dashboard and personal-analytics figures are identical for the ow
   } catch (error: any) {
     if (error.message !== 'ROLLBACK_CHECK') throw error;
   }
-  assert.equal(await one(db, 'SELECT id FROM parties WHERE id=?', ownerParty), undefined);
+  assert.equal(await one('SELECT id FROM parties WHERE id=?', ownerParty), undefined);
   await db.$disconnect();
 });
 
@@ -60,26 +60,26 @@ test('addCashFund attributes the owner\'s own cash allocation to the owner party
   const ownerParty = uuid(), employeeUserId = uuid();
   const day = today();
   try {
-    await transaction(db, async () => {
-      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
-      const cutover = await one(db, 'SELECT effective_date FROM cash_cutover WHERE id=1');
+    await transaction(async () => {
+      await run('UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+      const cutover = await one('SELECT effective_date FROM cash_cutovers WHERE id=1');
       assert.ok(cutover, 'cash tracking must already be started for this test to be meaningful');
       const receivedOn = day >= cutover.effective_date ? day : cutover.effective_date;
       assert.notEqual(employeeUserId, ownerParty);
       const fund = await addCashFund({ amount: '500', source: 'Employee-run test fund', date: receivedOn }, employeeUserId);
-      const allocation = await one(db, 'SELECT ca.party_id FROM cash_allocations ca JOIN cash_movements cm ON cm.id=ca.movement_id WHERE cm.source_id=?', fund.id);
+      const allocation = await one('SELECT ca.party_id FROM cash_allocations ca JOIN cash_movements cm ON cm.id=ca.movement_id WHERE cm.source_id=?', fund.id);
       assert.ok(allocation, 'allocation row must exist');
       assert.equal(allocation.party_id, ownerParty);
       assert.notEqual(allocation.party_id, employeeUserId);
-      const movement = await one(db, 'SELECT actor_id FROM cash_movements WHERE source_id=?', fund.id);
-      assert.equal(movement.actor_id, employeeUserId, 'who performed the action must stay the real actor, unaffected by the ownership fix');
+      const movement = await one('SELECT user_id FROM cash_movements WHERE source_id=?', fund.id);
+      assert.equal(movement.user_id, employeeUserId, 'who performed the action must stay the real actor, unaffected by the ownership fix');
       throw new Error('ROLLBACK_CHECK');
     }, 60000);
   } catch (error: any) {
     if (error.message !== 'ROLLBACK_CHECK') throw error;
   }
-  assert.equal(await one(db, 'SELECT id FROM parties WHERE id=?', ownerParty), undefined);
+  assert.equal(await one('SELECT id FROM parties WHERE id=?', ownerParty), undefined);
   await db.$disconnect();
 });
 
@@ -87,11 +87,11 @@ test('createAccount and updateAccount attribute the owner contribution to the ow
   const ownerParty = uuid(), employeeActor = uuid(), borrower = uuid();
   const day = today();
   try {
-    await transaction(db, async () => {
-      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Finding1 Test Borrower', 'PERSON', 'BORROWER', '', '', now());
-      await run(db, 'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)', employeeActor, 'finding1-employee-' + employeeActor, 'test-only', now(), 'EMPLOYEE');
+    await transaction(async () => {
+      await run('UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Finding1 Test Borrower', 'PERSON', 'BORROWER', '', '', now());
+      await run('INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)', employeeActor, 'finding1-employee-' + employeeActor, 'test-only', now(), 'EMPLOYEE');
       assert.notEqual(employeeActor, ownerParty, 'the acting employee id must differ from the owner party id for this test to be meaningful');
 
       // An Employee (non-owner actor) creating a loan must not fail the investor check, and the
@@ -114,7 +114,7 @@ test('createAccount and updateAccount attribute the owner contribution to the ow
   } catch (error: any) {
     if (error.message !== 'ROLLBACK_CHECK') throw error;
   }
-  assert.equal(await one(db, 'SELECT id FROM parties WHERE id=?', ownerParty), undefined);
+  assert.equal(await one('SELECT id FROM parties WHERE id=?', ownerParty), undefined);
   await db.$disconnect();
 });
 
@@ -135,19 +135,19 @@ async function withServer(fn: (base: string) => Promise<void>) {
 
 test('POST /api/accounts/:id/distributions blocks a payout to the owner contribution for a non-owner actor (Finding 1)', async t => {
   // Commits rows (a second connection serves HTTP), so a stand-in owner is only staged on the isolated test database
-  const realOwners = await all(db, 'SELECT id FROM parties WHERE is_owner=true');
+  const realOwners = await all('SELECT id FROM parties WHERE is_owner=true');
   if (realOwners.length && process.env.FINFAM_ISOLATED_DB_TEST !== '1') { t.skip('an owner exists; run through npm run test:postgres'); await db.$disconnect(); return; }
-  if (realOwners.length) await run(db, 'UPDATE parties SET is_owner=false WHERE id=?', realOwners[0].id);
+  if (realOwners.length) await run('UPDATE parties SET is_owner=false WHERE id=?', realOwners[0].id);
   const ownerParty = uuid(), employeeActor = uuid(), borrower = uuid();
   const day = today();
   const token = uuid(), csrf = uuid();
   const tokenHash = createHash('sha256').update(token).digest('hex');
   let loanId: string | undefined;
   try {
-    await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
-    await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Finding1 Distribution Borrower', 'PERSON', 'BORROWER', '', '', now());
-    await run(db, 'INSERT INTO users (id,username,password_hash,created_at,role,allowed_pages,allowed_actions) VALUES (?,?,?,?,?,?,?)', employeeActor, 'finding1-dist-employee-' + employeeActor, 'test-only', now(), 'EMPLOYEE', ['loans', 'distributions'], ['record_distribution']);
-    await run(db, 'INSERT INTO sessions VALUES (?,?,?,?)', tokenHash, employeeActor, csrf, new Date(Date.now() + 86400000).toISOString());
+    await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)', ownerParty, 'Owner Party Test', 'PERSON', 'OWNER,INVESTOR', '', '', now(), true);
+    await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Finding1 Distribution Borrower', 'PERSON', 'BORROWER', '', '', now());
+    await run('INSERT INTO users (id,username,password_hash,created_at,role,allowed_pages,allowed_actions) VALUES (?,?,?,?,?,?,?)', employeeActor, 'finding1-dist-employee-' + employeeActor, 'test-only', now(), 'EMPLOYEE', ['loans', 'distributions'], ['record_distribution']);
+    await run('INSERT INTO sessions VALUES (?,?,?,?)', tokenHash, employeeActor, csrf, new Date(Date.now() + 86400000).toISOString());
 
     const loan = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '10000', rate: '10', agreementDate: day, schedule: { mode: 'COUNT', count: 5, firstDate: day, intervalDays: 7 }, basis: 'FACE_SHARE', partners: [] }, employeeActor);
     loanId = loan.id;
@@ -170,8 +170,8 @@ test('POST /api/accounts/:id/distributions blocks a payout to the owner contribu
     // The cash ledger is append-only (deleteAccount only reverses, never deletes), so cash_allocations
     // still references ownerParty by foreign key; remove by party_id directly so cleanup self-heals
     // even if an earlier step in this block throws.
-    const ownerMovementIds = (await all(db, 'SELECT DISTINCT movement_id FROM cash_allocations WHERE party_id=?', ownerParty)).map((r: any) => r.movement_id);
-    await run(db, 'DELETE FROM cash_allocations WHERE party_id=?', ownerParty);
+    const ownerMovementIds = (await all('SELECT DISTINCT movement_id FROM cash_allocations WHERE party_id=?', ownerParty)).map((r: any) => r.movement_id);
+    await run('DELETE FROM cash_allocations WHERE party_id=?', ownerParty);
     if (ownerMovementIds.length) {
       const placeholders = ownerMovementIds.map(() => '?').join(',');
       // Delete in two FK-safe passes instead of one row at a time in SELECT DISTINCT order (Postgres
@@ -180,15 +180,15 @@ test('POST /api/accounts/:id/distributions blocks a payout to the owner contribu
       // (reversal_of IS NOT NULL) must go first, then the rest. reverseCashSource() never reverses an
       // already-reversed movement (see src/cash.prisma.ts), so chains are always exactly one level deep
       // and this two-pass delete is exhaustive, not just "usually enough."
-      await run(db, `DELETE FROM cash_movements WHERE id IN (${placeholders}) AND reversal_of IS NOT NULL`, ...ownerMovementIds);
-      await run(db, `DELETE FROM cash_movements WHERE id IN (${placeholders})`, ...ownerMovementIds);
+      await run(`DELETE FROM cash_movements WHERE id IN (${placeholders}) AND reversal_of IS NOT NULL`, ...ownerMovementIds);
+      await run(`DELETE FROM cash_movements WHERE id IN (${placeholders})`, ...ownerMovementIds);
     }
-    await run(db, 'DELETE FROM sessions WHERE user_id=?', employeeActor);
-    await run(db, 'DELETE FROM audit_events WHERE actor_id=?', employeeActor);
-    await run(db, 'DELETE FROM users WHERE id=?', employeeActor);
-    await run(db, 'DELETE FROM parties WHERE id=?', borrower);
-    await run(db, 'DELETE FROM parties WHERE id=?', ownerParty);
-    if (realOwners.length) await run(db, 'UPDATE parties SET is_owner=true WHERE id=?', realOwners[0].id);
+    await run('DELETE FROM sessions WHERE user_id=?', employeeActor);
+    await run('DELETE FROM audit_events WHERE user_id=?', employeeActor);
+    await run('DELETE FROM users WHERE id=?', employeeActor);
+    await run('DELETE FROM parties WHERE id=?', borrower);
+    await run('DELETE FROM parties WHERE id=?', ownerParty);
+    if (realOwners.length) await run('UPDATE parties SET is_owner=true WHERE id=?', realOwners[0].id);
   }
   await db.$disconnect();
 });

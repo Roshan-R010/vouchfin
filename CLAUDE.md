@@ -9,15 +9,27 @@ Tracks loans, repayments, cheques, partner shares, cash balances, loan documents
 
 ## Architecture
 
-**Stack**: Node.js ≥24 (ESM, TypeScript run directly — no build step), Prisma 7 + PostgreSQL (Supabase hosted), vanilla `node:http` server.
+**Stack**: Node.js ≥24 (ESM, TypeScript run directly — no build step), PostgreSQL (Supabase hosted) reached through `pg` — no ORM — and a vanilla `node:http` server.
 
-**Active server**: `server.prisma.ts`. Run with `npm run dev` (watch) or `npm start`.
-**Legacy, do NOT use**: `server.ts`, `src/db.ts`, `src/service.ts`, `data/finance.sqlite` (old SQLite version).
+**Active server**: `server.prisma.ts` (the name is historical — there is no Prisma in it). Run with `npm run dev` (watch) or `npm start`.
+**Legacy, do NOT use**: `server.ts`, `src/db.ts`, `src/service.ts`, `data/finance.sqlite` (old SQLite version), `src/prisma-db.ts`, `prisma/` and `src/generated/prisma/` (Prisma, replaced by `src/database.ts`).
 
 **Frontend**: single-page app in `public/app.js` served at `/app` (`public/index.html`) — vanilla JS, hash routing (`/app#/page`), no framework, no bundler. `/` is the static Vouch home page (`public/home.html` + `home.css`, no scripts).
 CSS: `styles.css` (global), `design.css` (cards/layout), `dashboard.css`, `today.css`, `yesterday.css`, `new-loan.css`, `responsive.css`, `settings.css` (setup / Business settings form).
 
-**Data layer**: `src/prisma-db.ts` — raw SQL helpers over Prisma (`one`, `all`, `run`, `transaction`). Write transactions use `Serializable` isolation.
+**Data layer**: `src/database.ts` — `one`, `all`, `run`, `transaction` over a `pg` pool. Write transactions use `Serializable` isolation. `?` placeholders are rewritten to `$1, $2, …`.
+
+### One website, many lenders
+Every lender's data lives in the same tables, kept apart by **PostgreSQL row-level security**, not by `WHERE business_id = ?` in the queries:
+
+- The server connects as `vouch_app`, a role with **no BYPASSRLS**, so the policies actually apply to it. (The `postgres` role bypasses them — never point the app at it.)
+- `withBusiness({businessId, userId}, fn)` leases one connection for the request and sets `app.business_id` on it; `vouch.current_business()` reads that, and every policy compares against it. The connection is pinned for the whole request, which is why the app no longer uses an ORM adapter.
+- Each lender table's `business_id` **defaults to `vouch.current_business()`**, so an INSERT cannot get it wrong, and `WITH CHECK` refuses a row naming another lender.
+- A query outside any context **throws**. `withoutBusiness` is for sign-in only (finding a session by its token, and a membership by its user, before the lender is known); `adoptBusiness` sets the lender mid-transaction while a business is being created.
+- `users`, `sessions`, `businesses` and `business_members` are reached before the lender is known, so they carry a permissive policy instead. **Filter those by `currentBusinessId()` yourself.**
+- The query cache keys on the lender, so one lender's totals can never be served to another.
+
+`tests/tenant-isolation.test.ts` holds this down: reads, writes, defaults, forged ids, nested contexts and policy coverage.
 
 **Domain logic** (pure, no I/O):
 - `src/domain/money.ts` — `calculateLoan`, `applyMediatorCommission`, `allocate` (largest remainder), `contributions`
@@ -35,7 +47,7 @@ CSS: `styles.css` (global), `design.css` (cards/layout), `dashboard.css`, `today
 - `src/loan-list.ts` — shared loan-list rows (All Loans and borrower/partner page), late installments and `lateChequeHistory`
 - `src/business-analytics.ts` — business reporting period, profit forecast, partner breakdown
 - `src/personal-analytics.ts` — personal dashboard analytics
-- Through partners: any partner a Through loan goes through (`accounts.manager_id`); no fixed list, no env keys. `listThroughPartners()` in `src/service.prisma.ts`, `throughArrangement()` in `src/domain/accounts.ts`.
+- Through partners: any partner a Through loan goes through (`loans.through_partner_id`); no fixed list, no env keys. `listThroughPartners()` in `src/service.prisma.ts`, `throughArrangement()` in `src/domain/accounts.ts`.
 - `src/owner-party.ts` — `getOwnerPartyId()`: the ONE place that resolves whose money this is
 - `src/document-storage.ts` — Supabase Storage upload/delete/signed URL
 - `src/auth/` — `google.ts` (ID-token verify), `roles.ts`, `permissions.ts` (page/action map)
@@ -46,29 +58,35 @@ CSS: `styles.css` (global), `design.css` (cards/layout), `dashboard.css`, `today
 
 ## Database Schema
 
-All money is **integer paise** (`BIGINT`; ₹1 = 100 paise). Dates are `YYYY-MM-DD` strings; timestamps are ISO strings.
+Schema: `db/vouch-schema.sql` (the authoritative file; applied by `npm run db:setup`). Everything lives in the `vouch` schema.
+
+All money is **integer paise** (`BIGINT`; ₹1 = 100 paise). Dates are real `date` columns that arrive as `YYYY-MM-DD` strings; timestamps are `timestamptz` that arrive as ISO strings — `src/database.ts` installs the type parsers that keep both shapes.
+
+Every lender table has `business_id`, and child rows carry composite foreign keys `(business_id, id)`, so a row can never point at another lender's parent. Ids are `uuid`.
 
 | Table | Purpose |
 |---|---|
 | `parties` | Borrowers, partners/investors, managers, organisations. `roles` comma-separated; `kind` PERSON/ORGANIZATION; `organization_id` links a person to a company. `is_owner` = the business owner (partial unique — at most one row ever). |
-| `borrower_contacts` | Labelled phone numbers per party, one marked primary. |
-| `accounts` | Loans. `type` SOLO_SELF_MANAGED / JOINT_SELF_MANAGED / EXTERNAL; `arrangement` NONE / OWN_STAKE_EXTERNALLY_MANAGED / MANAGED_POOL. Stores `face_paise`, `interest_paise`, `net_paise`, `commission_percent`, `commission_paise`, `mediator_name`, `contact_name`. |
+| `party_contacts` | Labelled phone numbers per party (`party_id`), one marked primary. |
+| `loans` | Loans (was `accounts`; the partner it goes through is `through_partner_id`). `type` SOLO_SELF_MANAGED / JOINT_SELF_MANAGED / EXTERNAL; `arrangement` NONE / OWN_STAKE_EXTERNALLY_MANAGED / MANAGED_POOL. Stores `face_paise`, `interest_paise`, `net_paise`, `commission_percent`, `commission_paise`, `mediator_name`, `contact_name`. |
 | `contributions` | One row per person per loan: `input_basis` (FACE_SHARE/NET_CASH), `entered_paise` (what was typed), `face_paise` (share of loan amount), `net_paise` (cash given), `profit_paise` (interest share). All three are always stored, whatever the basis. |
-| `installments` | Schedule rows (`sequence_no`, `due_date`, `amount_paise`, `manually_overridden`). |
+| `installments` | Schedule rows (`sequence_no`, `due_date`, `amount_paise`, `manually_overridden` — a boolean now). |
 | `installment_decisions` | External-loan only: an installment marked CANCELLED (no money expected). |
 | `receipts` | Payments. `reversal_of` links a reversal to the original. |
 | `cheques` | Self-managed loans only. One per installment, plus a new one each time a late cheque is given a new date (`replaces_cheque_id` → the late one; at most one follow-up each). The installment's **current cheque** is the one nothing replaces (`CURRENT_CHEQUE(alias)` in `service.prisma.ts`); older ones are locked references. PENDING → PASSED / LATE, or SET_ASIDE while the installment is paid in parts. `late_marked_on` = the day Late was pressed (kept as history; also set on older cheques that bounced and were later passed). |
 | `bounce_reminders`, `notifications` | **Unused since Late replaced Bounced** (migration `20261216_cheque_late`). Old rows are kept; the app neither reads nor writes them. |
 | `distributions` | Payouts to partners (External loans). |
 | `loan_documents` | Metadata for files in Supabase Storage (original vs stored size, category AGREEMENT/CHEQUE/BORROWER_DOCUMENT/OTHER). |
-| `cash_cutover`, `cash_movements`, `cash_allocations` | Cash ledger (see Cash Tracking). |
-| `users` | Login accounts: `email`, `google_sub`, `role` (OWNER/ADMIN/EMPLOYEE), `allowed_pages`, `allowed_actions`, `revoked_at`. |
-| `sessions` | Login sessions (7-day expiry, token hashed SHA-256). |
-| `audit_events` | Immutable log of every write. |
-| `request_keys` | Idempotency cache (one row per write key per actor). |
-| `business_settings` | One row (`id`=1, CHECK) once the business is set up: `business_name`, `solo_enabled` / `joint_enabled` / `through_enabled` (at least one on). No row = not set up. Migration `20261216_business_settings`. |
+| `cash_cutovers`, `cash_movements`, `cash_allocations` | Cash ledger (see Cash Tracking). One cutover per lender, keyed by `business_id` — there is no `id=1`. |
+| `users` | A person who signs in: `email`, `google_sub`, `name`. One row per person **across the whole product** — no role, no password. |
+| `businesses` | One lender: `name`, `logo_path`, `solo_enabled` / `joint_enabled` / `through_enabled`, `status`. This row *is* the lender. |
+| `business_members` | Who may use a lender, and as what: `role` (OWNER/ADMIN/EMPLOYEE), `allowed_pages`, `allowed_actions`, `invited_at`, `revoked_at`. One person can belong to several lenders. |
+| `sessions` | Login sessions (7-day expiry, token hashed SHA-256). `business_id` is **nullable**: signed in, but no lender chosen yet. |
+| `audit_events` | Immutable log of every write (`user_id` = who acted). |
+| `request_keys` | Idempotency cache (one row per write key per user per lender). |
+A lender's name and loan-type switches are columns on its `businesses` row; there is no `business_settings` table any more. No `businesses` row for your session = not set up.
 
-Schema: `prisma/schema.prisma`. Migrations: `prisma/migrations/`. Generated client: `src/generated/prisma/` (rebuilt by `npm install`). See `docs/postgres-backup-and-migrations.md` for backups and the known migration-ordering quirk on fresh databases.
+Changing the schema means editing `db/vouch-schema.sql`. `npm run db:setup` applies it, creates the `vouch_app` role if it is missing and writes `VOUCH_DATABASE_URL` to `.env`; it **refuses to rebuild a schema that holds any rows**, and never changes an existing role’s password. See `docs/postgres-backup-and-migrations.md` for backups.
 
 ---
 
@@ -214,9 +232,10 @@ Uploaded per loan (`/api/accounts/:id/documents`, multipart via busboy, size lim
 ## Auth, Roles and Permissions
 
 - **Google Sign-In** (`POST /api/auth/google`) is the main login. A user must already exist by email (invited); the first Google login binds `google_sub`. Revoked users are refused.
-- **Password login** (`POST /api/login`) still works as a fallback — deliberately not removed yet.
-- `/api/setup` (fresh DB, loopback/setup token) creates the first user as `OWNER` with an `is_owner` party. Afterwards run `migrateOwnerAccount(email)` (`scripts/migrate-owner-to-google.ts`) once to bind Google.
-- **Roles** (`src/auth/roles.ts`): OWNER > ADMIN > EMPLOYEE. Owner and Admins can do everything. Employees only get the pages/actions ticked for them.
+- **Password login and `/api/setup` are gone.** There is no `password_hash` column and no first-user bootstrap: anyone who signs in with no lender yet gets the setup screen and creates one.
+- **`POST /api/auth/test`** signs in as `test-user@vouch.local` with no Google account — **local development only**, while Google sign-in is parked.
+- **Signing up** = `PUT /api/settings` with no lender yet: it creates the `businesses` row, an OWNER `business_members` row, this lender’s `is_owner` party, and points the session at it. A session with no lender can reach **only** logout and that one route.
+- **Roles live on the membership, not the user** (`business_members.role`): the same person can be OWNER of their own lender and EMPLOYEE at another. `src/auth/roles.ts`: OWNER > ADMIN > EMPLOYEE. Owner and Admins can do everything. Employees only get the pages/actions ticked for them.
 - **Permission map** (`src/auth/permissions.ts`) is the single source of truth: every API route maps to a page key (and optionally an action key), or to `authenticated` (any signed-in user) / `owner_admin` (Owner or Admin only). Unknown routes are denied. Add new routes here.
   - Pages: `business_dashboard, personal_dashboard, loans, receipts, cheques, distributions, parties, documents, cash, audit, employees` (`notifications` was removed with the bell)
   - Actions: `delete_account, delete_party, reverse_receipt, confirm_cheque_result, record_distribution, delete_document, edit_finalized_records`
@@ -272,21 +291,23 @@ All writes need `x-csrf-token` and an `idempotency-key` UUID. Permission per rou
 
 ```bash
 cd finance
-npm install                 # also runs prisma generate
+npm install
 npm run dev                 # http://127.0.0.1:3000
-npm test                    # unit + UI tests, no database
+npm test                    # everything: unit, UI and database tests
+npm run test:db             # just the database tests
 npm run typecheck
-npm run test:postgres       # seed + all DB tests on the isolated database (TEST_DATABASE_URL)
-npm run test:postgres:current  # DB tests against DATABASE_URL — careful
-npm run db:deploy           # apply migrations
-npm run db:generate         # after schema change
+npm run db:setup            # apply db/vouch-schema.sql, make vouch_app, write VOUCH_DATABASE_URL
 ```
 
-**Env** (`.env`): `DATABASE_URL`, `GOOGLE_CLIENT_ID`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `FINFAM_DOCUMENTS_BUCKET`, `FINFAM_MAX_DOCUMENT_MB`, `FINFAM_SETUP_TOKEN`, `OWNER_EMAIL`, `FINFAM_BACKUP_*`, `HOST`, `PORT`, `FINFAM_ALLOW_PUBLIC_HOST`.
+**Env** (`.env`): `VOUCH_DATABASE_URL` (what the server connects as — the `vouch_app` role), `DATABASE_URL` (the owner, for `db:setup` and backups only), `GOOGLE_CLIENT_ID`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `FINFAM_DOCUMENTS_BUCKET`, `FINFAM_MAX_DOCUMENT_MB`, `FINFAM_SETUP_TOKEN`, `OWNER_EMAIL`, `FINFAM_BACKUP_*`, `HOST`, `PORT`, `FINFAM_ALLOW_PUBLIC_HOST`.
 
 **UI tests** run `public/app.js` in a `node:vm` context with a fake DOM and fake `fetch`. The fake `/api/me` must include `role` (e.g. `'OWNER'`), or pages are hidden by permissions. The fake `/api/dashboard/collections-forecast` must return exactly 10 `days`. The fake DOM has no `dataset` on forms, so keep per-form state in closures.
 
-**Test database**: `TEST_DATABASE_URL` is a separate Supabase project. `npm run test:postgres` seeds a baseline there (`scripts/seed-test-database.ts`: owner login + party sharing one id, cash cutover (tests add their own Through partners); refuses any other database), then runs every file in `test:postgres:current`. DB tests that stage their own owner first clear `is_owner` inside their rolled-back transaction; the two that commit rows (they go through HTTP) only stage it when `FINFAM_ISOLATED_DB_TEST=1` and skip otherwise. On a fresh database the four `20261105_*` migrations sort out of dependency order: apply init → daily_installments → cheque_workflow → directory with `prisma db execute --file` + `prisma migrate resolve --applied`, then `migrate deploy` the rest.
+**Database tests need no server.** They apply `db/vouch-schema.sql` to **PGlite** (in-memory Postgres) through the same type parsers and context code as production, as a non-bypassing `vouch_app` role, so the policies are real. Harness: `tests/helpers/test-db.ts` (`startTestDatabase`, `createTestBusiness`). `tests/lender-journey.test.ts` drives one lender’s whole working week through the real service layer — it is what proves the SQL, which type checking cannot.
+
+**Stale**: the `test:postgres*` scripts and the ~24 older DB test files still expect the old Prisma schema and do not run.
+
+**File names**: `server.prisma.ts`, `src/service.prisma.ts` and `src/cash.prisma.ts` keep their old names even though Prisma is gone — renaming `service.prisma.ts` would collide with the legacy `src/service.ts`.
 
 **Sample data**: the current database holds 6 sample loans and a sample opening balance for design testing — **not real**. `node scripts/seed-design-cash.ts --replace-test-records` replaces them (keeps the login).
 
@@ -309,6 +330,7 @@ npm run db:generate         # after schema change
 13. **Mediator never reduces profit**; it comes out of the cash laid out.
 14. **No WhatsApp automation**, no compulsory External cheque schedules.
 15. **Frontend stays vanilla JS** in `public/app.js` + CSS files.
+16. **Never add `business_id` filtering by hand** on a lender table — the policies do it, and a hand-written filter hides a missing one. Do filter `users`, `sessions`, `businesses` and `business_members` yourself: those are permissive.
 
 ---
 
@@ -330,9 +352,11 @@ npm run db:generate         # after schema change
 | `src/business-analytics.ts`, `src/personal-analytics.ts` | Dashboard analytics |
 | `src/document-storage.ts` | Supabase Storage client |
 | `src/pdf.ts`, `src/cheque-pdf.ts`, `src/schedule-pdf.ts` | PDFs |
-| `src/prisma-db.ts` | DB helpers |
-| `prisma/schema.prisma` | Authoritative schema |
+| `src/database.ts` | DB helpers, and the per-request lender context |
+| `db/vouch-schema.sql` | Authoritative schema, including the row-level-security policies |
+| `scripts/db-setup.ts` | Applies the schema and makes the `vouch_app` role |
+| `tests/helpers/test-db.ts` | PGlite harness for the database tests |
 | `public/app.js`, `public/index.html` | Frontend (served at `/app`) |
 | `public/home.html`, `public/home.css` | Public Vouch home page at `/` |
-| `src/business-settings.ts`, `src/domain/business-settings.ts` | Business settings read/write · validation |
+| `src/business-settings.ts`, `src/domain/business-settings.ts` | A lender’s settings read/write and `createBusiness` · validation |
 | `docs/postgres-backup-and-migrations.md` | Backups and migration notes |

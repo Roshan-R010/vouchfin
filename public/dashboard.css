@@ -10,6 +10,10 @@
 .nav{gap:2px}
 .nav-title{color:#9a9f9b;font-family:Inter,'DM Sans',sans-serif;font-size:10px;font-weight:650;letter-spacing:.09em;padding:10px 10px 6px}
 .nav-title.management-title{margin-top:18px;padding-top:19px;border-top:1px solid #c8d2cc}
+/* one hairline instead of two section headings, so the nav reads lighter */
+.nav-divider{height:1px;background:#c8d2cc;margin:14px 10px 13px}
+.side-bottom a.active{background:#e8efe9;color:#23392d}
+.side-bottom a.active .icon{color:currentColor}
 .nav a{min-height:39px;padding:9px 11px;border-radius:8px;color:#737e77;font-family:Inter,'DM Sans',sans-serif;font-size:12px;font-weight:500;gap:10px;transition:background .16s,color .16s,transform .16s}
 .nav a:hover{background:#f1f3ef;color:#203229;transform:translateX(2px)}
 .nav a.active,.sidebar-collapsed .nav a.active{background:#e9eee9;color:#223a2d;font-weight:650;box-shadow:none;outline:0}
@@ -19,9 +23,9 @@
 .side-account{min-height:40px;padding:5px 8px}
 .side-account .avatar,.top-actions .avatar{background:#e6eee7;color:#2d6047;border:1px solid #d7e5da;font-size:11px;font-weight:650}
 .account-name{color:#344139;font-family:Inter,'DM Sans',sans-serif;font-size:12px;font-weight:600}
-.side-bottom button{color:#78837b;border-radius:7px;min-height:37px;font-family:Inter,'DM Sans',sans-serif;font-size:12px;font-weight:500}
-.side-bottom button:hover{background:#f0f2ee;color:#23392d}
-.side-bottom button .icon,.side-bottom button:hover .icon{color:currentColor}
+.side-bottom button, .side-bottom a{color:#78837b;border-radius:7px;min-height:37px;font-family:Inter,'DM Sans',sans-serif;font-size:12px;font-weight:500}
+.side-bottom button:hover, .side-bottom a:hover{background:#f0f2ee;color:#23392d}
+.side-bottom button .icon, .side-bottom a .icon,.side-bottom button:hover .icon, .side-bottom a:hover .icon{color:currentColor}
 .collapse-sidebar-btn{display:inline-flex!important;align-items:center!important;gap:9px!important;width:100%!important;padding:6px 9px!important;min-height:38px!important;border-radius:8px!important;background:#fff!important;border:1px solid #dfe5df!important;color:#314238!important;font-family:Inter,'DM Sans',sans-serif!important;font-size:12px!important;font-weight:600!important;box-shadow:0 1px 2px rgba(23,32,29,0.04)!important;cursor:pointer!important;outline:none;position:relative;text-align:left!important;transition:background .16s ease,border-color .16s ease,box-shadow .16s ease,transform .12s ease!important;user-select:none}
 .collapse-sidebar-btn:hover{background:#f4f7f4!important;border-color:#c4d3c8!important;color:#15241d!important;box-shadow:0 2px 7px rgba(40,108,85,0.09)!important;transform:translateY(-0.5px)}
 .collapse-sidebar-btn:active{background:#e8f0ea!important;transform:scale(0.985);box-shadow:none!important}
@@ -97,15 +101,6 @@
 .business-line-y{fill:#9ca69e;font:9px Inter,'DM Sans',sans-serif}
 .business-line-wrap circle{cursor:help}
 .business-line-labels{display:flex;justify-content:space-between;gap:6px;color:#919b93;font-size:9px;white-space:nowrap}
-.business-cash{display:flex;flex-direction:column;background:radial-gradient(circle at 96% 4%,#eef7ef 0%,#fff 42%)}
-.business-cash-mark{color:#6bb48a;font-size:11px}
-.business-cash-value{font-size:clamp(25px,2.7vw,36px);letter-spacing:-.055em;font-weight:650;color:#1d4f39;margin:5px 0 19px;font-variant-numeric:tabular-nums}
-.business-cash-split{display:grid;grid-template-columns:1fr 1fr;gap:12px;border-top:1px solid #c8d2cc;padding-top:14px}
-.business-cash-split>div{display:flex;flex-direction:column;gap:5px}
-.business-cash-split span{font-size:10px;color:#859087}
-.business-cash-split strong{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
-.business-cash>a{display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:20px;color:#286c55;font-size:11px;font-weight:650}
-.business-cash>a:hover,.business-older a:hover,.business-tomorrow:hover{text-decoration:underline;text-underline-offset:3px}
 .business-legend{display:flex;gap:14px;align-items:center;color:#69756d;font-size:10px}
 .business-legend span{display:flex;align-items:center;gap:6px}
 .business-legend i{display:block;width:8px;height:8px;border-radius:2px}

@@ -1,4 +1,4 @@
-import { all, db } from './prisma-db.ts';
+import { all } from './database.ts';
 import { allocate } from './domain/money.ts';
 
 const datePattern=/^\d{4}-\d{2}-\d{2}$/;
@@ -9,8 +9,8 @@ const monthEnd=(value:string)=>{const d=new Date(shiftMonth(value,1)+'T00:00:00Z
 const safe=(value:bigint)=>{if(value>BigInt(Number.MAX_SAFE_INTEGER))throw new Error('Reporting amount exceeds the safe integer range.');return Number(value);};
 const fail=(message:string):never=>{throw Object.assign(new Error(message),{status:400});};
 export type BusinessLoan={id:string;type:string;agreement_date:string;face_paise:number;net_paise:number;interest_paise:number;funded:number};
-export type BusinessContribution={account_id:string;party_id:string;party_name:string;net_paise:number;profit_paise:number};
-export type BusinessInstallment={id:string;account_id:string;due_date:string;amount_paise:number};
+export type BusinessContribution={loan_id:string;party_id:string;party_name:string;net_paise:number;profit_paise:number};
+export type BusinessInstallment={id:string;loan_id:string;due_date:string;amount_paise:number};
 export type BusinessReceipt={id:string;installment_id:string;received_date:string;amount_paise:number};
 
 export function reportingPeriod(mode:string,now:string,start?:string,end?:string){
@@ -39,16 +39,16 @@ export function summarizeBusiness(period:ReturnType<typeof reportingPeriod>,toda
   const sum=(values:number[])=>safe(values.reduce((total,value)=>total+BigInt(value),0n));
   const totals={count:cohort.length,net:sum(cohort.filter(row=>row.funded).map(row=>row.net_paise)),profit:sum(cohort.map(row=>row.interest_paise)),face:sum(cohort.map(row=>row.face_paise))};
   const monthly=monthKeys(period.chartStart,period.chartEnd).map(month=>{const group=managed.filter(row=>row.agreement_date.slice(0,7)===month&&(period.mode!=='custom'||row.agreement_date>=period.start&&row.agreement_date<=period.end));return {month,count:group.length,net:sum(group.filter(row=>row.funded).map(row=>row.net_paise)),profit:sum(group.map(row=>row.interest_paise))};});
-  const contributorRows=contributions.filter(row=>ids.has(row.account_id));
+  const contributorRows=contributions.filter(row=>ids.has(row.loan_id));
   const partnerMap=new Map<string,{partyId:string;name:string;loans:Set<string>;net:bigint;profit:bigint}>();
-  for(const row of contributorRows){let partner=partnerMap.get(row.party_id);if(!partner){partner={partyId:row.party_id,name:row.party_name,loans:new Set(),net:0n,profit:0n};partnerMap.set(row.party_id,partner);}if(row.net_paise>0)partner.loans.add(row.account_id);if(fundedIds.has(row.account_id))partner.net+=BigInt(row.net_paise);partner.profit+=BigInt(row.profit_paise);}
+  for(const row of contributorRows){let partner=partnerMap.get(row.party_id);if(!partner){partner={partyId:row.party_id,name:row.party_name,loans:new Set(),net:0n,profit:0n};partnerMap.set(row.party_id,partner);}if(row.net_paise>0)partner.loans.add(row.loan_id);if(fundedIds.has(row.loan_id))partner.net+=BigInt(row.net_paise);partner.profit+=BigInt(row.profit_paise);}
   const partners=[...partnerMap.values()].map(row=>({partyId:row.partyId,name:row.name,loans:row.loans.size,net:safe(row.net),profit:safe(row.profit),share:totals.net?Number(row.net*10000n/BigInt(totals.net))/100:0})).sort((a,b)=>b.net-a.net||a.name.localeCompare(b.name));
   if(sum(partners.map(row=>row.net))!==totals.net||sum(partners.map(row=>row.profit))!==totals.profit)throw new Error('Contributor totals do not reconcile to managed loans.');
 
   const entries=new Map<string,{month:string;scheduled:bigint;realized:bigint;atRisk:bigint;future:bigint}>();
   const entry=(month:string)=>{let row=entries.get(month);if(!row){row={month,scheduled:0n,realized:0n,atRisk:0n,future:0n};entries.set(month,row);}return row;};
   let realizedTotal=0n,atRiskTotal=0n,futureTotal=0n;
-  for(const loan of cohort){const items=installments.filter(row=>row.account_id===loan.id).sort((a,b)=>a.due_date.localeCompare(b.due_date)||a.id.localeCompare(b.id));if(!items.length)continue;
+  for(const loan of cohort){const items=installments.filter(row=>row.loan_id===loan.id).sort((a,b)=>a.due_date.localeCompare(b.due_date)||a.id.localeCompare(b.id));if(!items.length)continue;
     const allocations=allocate(BigInt(loan.interest_paise),items.map(item=>({id:item.id,weight:BigInt(item.amount_paise)})));
     const byId=new Map(allocations.map(row=>[row.id,row.amount]));
     for(const item of items){const expected=byId.get(item.id)||0n,scheduled=entry(item.due_date.slice(0,7));scheduled.scheduled+=expected;
@@ -69,22 +69,17 @@ export function summarizeBusiness(period:ReturnType<typeof reportingPeriod>,toda
 
 export async function businessAnalytics(mode:string,now:string,start?:string,end?:string){
   const period=reportingPeriod(mode,now,start,end);
-  const loans=await all(db,`SELECT a.id,a.type,a.agreement_date,a.face_paise,a.net_paise,a.interest_paise,
-    CASE WHEN a.funded_date IS NOT NULL
-      OR NOT EXISTS (SELECT 1 FROM cash_cutover cc WHERE cc.id=1 AND a.agreement_date>=cc.effective_date)
-      OR EXISTS (
-      SELECT 1 FROM cash_movements m WHERE m.source_id=a.id AND m.kind='LOAN_OUT' AND m.reversal_of IS NULL
-      AND NOT EXISTS (SELECT 1 FROM cash_movements rev WHERE rev.reversal_of=m.id)
-    ) THEN 1 ELSE 0 END funded
-    FROM accounts a WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED')
+  const loans=await all(`SELECT a.id,a.type,a.agreement_date,a.face_paise,a.net_paise,a.interest_paise,
+    1 funded -- every agreed loan counts as funded now that there is no cash ledger to say otherwise
+    FROM loans a WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED')
     AND a.agreement_date>=? AND a.agreement_date<=? ORDER BY a.agreement_date,a.id`,period.chartStart,period.chartEnd) as BusinessLoan[];
   const cohortIds=loans.filter(row=>row.agreement_date>=period.start&&row.agreement_date<=period.end).map(row=>row.id);
   if(!cohortIds.length)return summarizeBusiness(period,now,loans,[],[],[]);
   const placeholders=cohortIds.map(()=>'?').join(',');
   const [contributions,installments,receipts]=await Promise.all([
-    all(db,`SELECT c.account_id,c.party_id,p.name party_name,c.net_paise,c.profit_paise FROM contributions c JOIN parties p ON p.id=c.party_id WHERE c.account_id IN (${placeholders})`,...cohortIds),
-    all(db,`SELECT id,account_id,due_date,amount_paise FROM installments WHERE account_id IN (${placeholders}) ORDER BY due_date,id`,...cohortIds),
-    all(db,`SELECT r.id,r.installment_id,r.received_date,r.amount_paise FROM receipts r WHERE r.account_id IN (${placeholders}) AND r.installment_id IS NOT NULL AND r.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts rev WHERE rev.reversal_of=r.id) ORDER BY r.received_date,r.id`,...cohortIds)
+    all(`SELECT c.loan_id,c.party_id,p.name party_name,c.net_paise,c.profit_paise FROM contributions c JOIN parties p ON p.id=c.party_id WHERE c.loan_id IN (${placeholders})`,...cohortIds),
+    all(`SELECT id,loan_id,due_date,amount_paise FROM installments WHERE loan_id IN (${placeholders}) ORDER BY due_date,id`,...cohortIds),
+    all(`SELECT r.id,r.installment_id,r.received_date,r.amount_paise FROM receipts r WHERE r.loan_id IN (${placeholders}) AND r.installment_id IS NOT NULL AND r.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM receipts rev WHERE rev.reversal_of=r.id) ORDER BY r.received_date,r.id`,...cohortIds)
   ]);
   return summarizeBusiness(period,now,loans,contributions as BusinessContribution[],installments as BusinessInstallment[],receipts as BusinessReceipt[]);
 }

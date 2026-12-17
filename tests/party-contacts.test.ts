@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { db, run, transaction, one } from '../src/prisma-db.ts';
+import { db, run, transaction, one } from '../src/database.ts';
 import { uuid, now, listContacts, saveContacts } from '../src/service.prisma.ts';
 
 test('saveContacts validates, normalizes primary, drops blank rows, preserves order', async () => {
   const owner = uuid(), borrower = uuid();
   try {
-    await transaction(db, async () => {
-      await run(db, 'INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'contacts-smoke-' + owner, 'test-only', now());
-      await run(db, 'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Contact Co', 'ORGANIZATION', 'BORROWER', '', '', now());
+    await transaction(async () => {
+      await run('INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,?,?)', owner, 'contacts-smoke-' + owner, 'test-only', now());
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at) VALUES (?,?,?,?,?,?,?)', borrower, 'Contact Co', 'ORGANIZATION', 'BORROWER', '', '', now());
 
       await saveContacts(borrower, [
         { label: 'Phone Number', phoneNumber: '9876543210', isPrimary: true },
@@ -58,6 +58,6 @@ test('saveContacts validates, normalizes primary, drops blank rows, preserves or
   } catch (error: any) {
     if (error.message !== 'ROLLBACK_CHECK') throw error;
   }
-  assert.equal(await one(db, 'SELECT id FROM users WHERE id=?', owner), undefined);
+  assert.equal(await one('SELECT id FROM users WHERE id=?', owner), undefined);
   await db.$disconnect();
 });

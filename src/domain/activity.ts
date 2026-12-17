@@ -62,7 +62,7 @@ export function activityEvents(rows: any[]): ActivityEvent[] {
         title: TITLES[key] || `${r.entity} ${r.action}`.replace(/_/g, ' '),
         who: r.who || r.party_name || (r.entity === 'party' && r.action !== 'contacts_updated' ? detail : ''),
         reference: r.reference || (r.entity === 'account' ? detail.match(/LN[A-Z0-9-]+/)?.[0] || '' : ''),
-        accountId: r.account_id || null,
+        accountId: r.loan_id || null,
         amountPaise: amount ?? null,
         isMoney,
         isLoanAdded: key === 'account.created',

@@ -3,10 +3,7 @@
 
 export type StoredLoan = { face_paise: number | bigint; rate_text: string; commission_percent: string | null; agreement_date: string };
 export type StoredContribution = { party_id: string; input_basis: string; entered_paise: number | bigint };
-export type CashChoices = { ownerCashSource: string; partnerCustody: { partyId: string; custody: string }[] };
-export type TermChanges = { face: boolean; rate: boolean; commission: boolean; contributors: boolean; cash: boolean; date: boolean };
-
-const DEFAULT_CUSTODY = 'NEW_HELD'; // what the form shows when nothing is stored
+export type TermChanges = { face: boolean; rate: boolean; commission: boolean; contributors: boolean; date: boolean };
 
 /** Same percentage, whatever the spelling ("17", "17.0", " 17 "). Blank means none. */
 export function samePercent(a: unknown, b: unknown): boolean {
@@ -18,7 +15,7 @@ export function samePercent(a: unknown, b: unknown): boolean {
 /**
  * @param parseMoney rupee text → paise (throws on bad input; a bad value counts as a change so it is validated)
  */
-export function loanTermChanges(data: any, loan: StoredLoan, oldContribs: StoredContribution[], ownerPartyId: string, prior: CashChoices, parseMoney: (v: unknown) => bigint): TermChanges {
+export function loanTermChanges(data: any, loan: StoredLoan, oldContribs: StoredContribution[], ownerPartyId: string, parseMoney: (v: unknown) => bigint): TermChanges {
   const paise = (v: unknown) => { try { return parseMoney(v); } catch { return null; } };
   const face = data.face !== undefined && paise(data.face) !== BigInt(loan.face_paise);
   const rate = data.rate !== undefined && !samePercent(data.rate, loan.rate_text);
@@ -36,11 +33,7 @@ export function loanTermChanges(data: any, loan: StoredLoan, oldContribs: Stored
       || key(sent) !== key(partnersOld.map(c => ({ id: c.party_id, amount: BigInt(c.entered_paise) })));
   }
 
-  const custodyOf = (id: string) => prior.partnerCustody.find(c => c.partyId === id)?.custody || DEFAULT_CUSTODY;
-  const cash = (data.ownerCashSource !== undefined && data.ownerCashSource !== prior.ownerCashSource)
-    || (Array.isArray(data.partnerCustody) && data.partnerCustody.some((c: any) => c?.custody !== custodyOf(String(c?.partyId ?? ''))));
-
-  return { face, rate, commission, contributors, cash, date };
+  return { face, rate, commission, contributors, date };
 }
 
 /** A receipt counts as paid only while it has not been reversed. */

@@ -2,7 +2,7 @@ import { isAdminOrOwner } from './roles.ts';
 
 /** Single source of truth for the Employees page switches and for server-side key validation. */
 export type PermissionGroup={id:string;label:string;description:string;sensitive?:boolean;pages:{key:PageKey;label:string}[];actions:{key:ActionKey;label:string}[]};
-export type PageKey='business_dashboard'|'personal_dashboard'|'loans'|'receipts'|'cheques'|'distributions'|'parties'|'documents'|'cash'|'audit'|'employees';
+export type PageKey='business_dashboard'|'personal_dashboard'|'loans'|'receipts'|'cheques'|'distributions'|'parties'|'documents'|'audit'|'employees';
 export type ActionKey='delete_account'|'delete_party'|'reverse_receipt'|'confirm_cheque_result'|'record_distribution'|'delete_document'|'edit_finalized_records';
 export type Requirement={kind:'public'}|{kind:'authenticated'}|{kind:'gated';page:PageKey;action?:ActionKey}|{kind:'owner_admin'}|{kind:'unknown'};
 
@@ -11,7 +11,7 @@ export const PERMISSION_GROUPS:PermissionGroup[]=[
   {id:'borrowers',label:'Borrowers',description:'Borrower, partner and manager directory',pages:[{key:'parties',label:'Directory'}],actions:[{key:'delete_party',label:'Delete directory records'}]},
   {id:'cheques',label:'Cheques',description:'Cheque worklists and bank results',pages:[{key:'cheques',label:'Cheque schedule'}],actions:[{key:'confirm_cheque_result',label:'Confirm Passed / Late'}]},
   {id:'dashboards',label:'Dashboards',description:'Business and personal dashboards',pages:[{key:'business_dashboard',label:'Business dashboard'},{key:'personal_dashboard',label:'Personal dashboard'}],actions:[]},
-  {id:'finance',label:'Finance',description:'Payments, cash and investor payouts',pages:[{key:'receipts',label:'Record payments'},{key:'cash',label:'Cash'},{key:'distributions',label:'Investor payouts'}],actions:[{key:'record_distribution',label:'Record investor payouts'}]},
+  {id:'finance',label:'Finance',description:'Payments and investor payouts',pages:[{key:'receipts',label:'Record payments'},{key:'distributions',label:'Investor payouts'}],actions:[{key:'record_distribution',label:'Record investor payouts'}]},
   {id:'reports',label:'Reports',description:'Activity log',pages:[{key:'audit',label:'Activity log'}],actions:[]},
   {id:'employees',label:'Employee Management',description:'Add and manage Employees (never Admins or the Owner)',pages:[{key:'employees',label:'Employees page'}],actions:[]},
   {id:'sensitive',label:'Sensitive actions',description:'Correct or undo finalized financial records',sensitive:true,pages:[],actions:[{key:'reverse_receipt',label:'Reverse payments'},{key:'edit_finalized_records',label:'Edit loans with confirmed payments or cheque results'}]},
@@ -19,7 +19,7 @@ export const PERMISSION_GROUPS:PermissionGroup[]=[
 export const ALL_PAGE_KEYS:string[]=PERMISSION_GROUPS.flatMap(g=>g.pages.map(p=>p.key));
 export const ALL_ACTION_KEYS:string[]=PERMISSION_GROUPS.flatMap(g=>g.actions.map(a=>a.key));
 
-const PUBLIC=[{method:'GET',path:'/api/me'},{method:'POST',path:'/api/setup'},{method:'POST',path:'/api/login'},{method:'POST',path:'/api/auth/google'}];
+const PUBLIC=[{method:'GET',path:'/api/me'},{method:'POST',path:'/api/auth/google'},{method:'POST',path:'/api/auth/test'}];
 const AUTHENTICATED=[{method:'POST',path:'/api/logout'},{method:'GET',path:'/api/settings'}];
 // Owner and Admins only, whatever pages an Employee has.
 const OWNER_ADMIN=[{method:'PUT',path:'/api/settings'}];
@@ -67,10 +67,6 @@ const ROUTES:{methods:string[];pattern:RegExp;page:PageKey;action?:ActionKey}[]=
   {methods:['GET'],pattern:/^\/api\/dashboard\/personal$/,page:'personal_dashboard'},
   {methods:['GET'],pattern:/^\/api\/dashboard\/personal\/analytics$/,page:'personal_dashboard'},
   {methods:['GET'],pattern:/^\/api\/dashboard\/personal\/outstanding(\.pdf)?$/,page:'personal_dashboard'},
-  {methods:['GET'],pattern:/^\/api\/personal\/statement\.pdf$/,page:'personal_dashboard'},
-  {methods:['GET'],pattern:/^\/api\/cash$/,page:'cash'},
-  {methods:['POST'],pattern:/^\/api\/cash\/opening$/,page:'cash'},
-  {methods:['POST'],pattern:/^\/api\/cash\/funds$/,page:'cash'},
   {methods:['GET'],pattern:/^\/api\/audit$/,page:'audit'},
   {methods:['GET','POST'],pattern:/^\/api\/admin\/employees$/,page:'employees'},
   {methods:['PATCH'],pattern:/^\/api\/admin\/employees\/[a-f0-9-]+$/,page:'employees'},

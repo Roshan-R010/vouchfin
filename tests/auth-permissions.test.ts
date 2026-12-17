@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { requiredPermission, isAuthorized } from '../src/auth/permissions.ts';
-import { db, run, one, all, transaction } from '../src/prisma-db.ts';
+import { db, run, one, all, transaction } from '../src/database.ts';
 import { uuid, now, audit } from '../src/service.prisma.ts';
 import { getOwnerPartyId } from '../src/owner-party.ts';
 
@@ -66,15 +66,15 @@ const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 
 async function seedSession(opts:{role:string;allowedPages?:string[];allowedActions?:string[];revoked?:boolean}){
   const id=uuid(),token=uuid(),csrf=uuid();
-  await run(db,'INSERT INTO users (id,username,password_hash,created_at,role,allowed_pages,allowed_actions,revoked_at) VALUES (?,?,?,?,?,?,?,?)',id,'perm-test-'+id,'test-only',now(),opts.role,opts.allowedPages||[],opts.allowedActions||[],opts.revoked?now():null);
+  await run('INSERT INTO users (id,username,password_hash,created_at,role,allowed_pages,allowed_actions,revoked_at) VALUES (?,?,?,?,?,?,?,?)',id,'perm-test-'+id,'test-only',now(),opts.role,opts.allowedPages||[],opts.allowedActions||[],opts.revoked?now():null);
   const expiresAt=new Date(Date.now()+86400000).toISOString();
-  await run(db,'INSERT INTO sessions VALUES (?,?,?,?)',digest(token),id,csrf,expiresAt);
+  await run('INSERT INTO sessions VALUES (?,?,?,?)',digest(token),id,csrf,expiresAt);
   return {id,cookie:'session='+token,csrf};
 }
 
 async function cleanup(id:string){
-  await run(db,'DELETE FROM sessions WHERE user_id=?',id);
-  await run(db,'DELETE FROM users WHERE id=?',id);
+  await run('DELETE FROM sessions WHERE user_id=?',id);
+  await run('DELETE FROM users WHERE id=?',id);
 }
 
 async function withServer(fn:(base:string)=>Promise<void>){
@@ -95,7 +95,7 @@ test('a revoked user is denied on the very next request using their still-unexpi
     await withServer(async base=>{
       const ok=await fetch(base+'/api/accounts',{headers:{cookie:seed.cookie}});
       assert.equal(ok.status,200);
-      await run(db,'UPDATE users SET revoked_at=? WHERE id=?',now(),seed.id);
+      await run('UPDATE users SET revoked_at=? WHERE id=?',now(),seed.id);
       const denied=await fetch(base+'/api/accounts',{headers:{cookie:seed.cookie}});
       assert.equal(denied.status,403);
     });
@@ -109,7 +109,7 @@ test('changing allowed_pages takes effect on the next request without re-login',
     await withServer(async base=>{
       const ok=await fetch(base+'/api/accounts',{headers:{cookie:seed.cookie}});
       assert.equal(ok.status,200);
-      await run(db,'UPDATE users SET allowed_pages=? WHERE id=?',[],seed.id);
+      await run('UPDATE users SET allowed_pages=? WHERE id=?',[],seed.id);
       const denied=await fetch(base+'/api/accounts',{headers:{cookie:seed.cookie}});
       assert.equal(denied.status,403);
     });
@@ -145,17 +145,17 @@ test('an unknown route reaching the choke point is denied, not silently allowed 
 test('/api/setup\'s owner-party INSERT flags is_owner=true, so getOwnerPartyId() resolves right after setup (Finding 7)', async () => {
   const id=uuid();
   try{
-    await transaction(db,async()=>{
+    await transaction(async()=>{
       // Mirrors the exact INSERT in POST /api/setup (server.prisma.ts) after the Finding 7 fix.
-      await run(db, 'UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
-      await run(db,'INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,'Owner','PERSON','OWNER,INVESTOR','','',now(),true);
-      await run(db,'INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,'setup-test-'+id,'test-only',now(),'ADMIN');
+      await run('UPDATE parties SET is_owner=false WHERE is_owner=true'); // this test's own owner stands in; the rollback restores the real one
+      await run('INSERT INTO parties (id,name,kind,roles,phone,notes,created_at,is_owner) VALUES (?,?,?,?,?,?,?,?)',id,'Owner','PERSON','OWNER,INVESTOR','','',now(),true);
+      await run('INSERT INTO users (id,username,password_hash,created_at,role) VALUES (?,?,?,?,?)',id,'setup-test-'+id,'test-only',now(),'ADMIN');
       await audit(id,'user',id,'created');
       assert.equal(await getOwnerPartyId(),id,'immediately after setup, the owner party must already resolve - no separate manual step required');
       throw new Error('ROLLBACK_CHECK');
     },60000);
   }catch(error:any){if(error.message!=='ROLLBACK_CHECK')throw error;}
-  assert.equal(await one(db,'SELECT id FROM parties WHERE id=?',id),undefined);
+  assert.equal(await one('SELECT id FROM parties WHERE id=?',id),undefined);
   await db.$disconnect();
 });
 
@@ -178,12 +178,12 @@ test('GET /api/me still collapses a missing or revoked session to {login:true}, 
 
 test('GET /api/me surfaces a genuine owner-misconfiguration error distinctly, not as the same {login:true} a signed-out visitor sees (Finding 7)', async t => {
   // Needs "no owner party": only staged on the isolated test database (the owner flag is put back in finally)
-  const owners=await all(db,'SELECT id FROM parties WHERE is_owner=true');
+  const owners=await all('SELECT id FROM parties WHERE is_owner=true');
   if(owners.length&&process.env.FINFAM_ISOLATED_DB_TEST!=='1'){t.skip('an owner exists; run through npm run test:postgres to stage this');await db.$disconnect();return;}
   const seed=await seedSession({role:'ADMIN',allowedPages:[]});
-  if(owners.length)await run(db,'UPDATE parties SET is_owner=false WHERE id=?',owners[0].id);
+  if(owners.length)await run('UPDATE parties SET is_owner=false WHERE id=?',owners[0].id);
   try{
-    const ownerRows=await all(db,'SELECT id FROM parties WHERE is_owner=true');
+    const ownerRows=await all('SELECT id FROM parties WHERE is_owner=true');
     assert.equal(ownerRows.length,0,'this check exercises the owner-misconfiguration path, which only arises when no party is flagged is_owner=true; revisit this fixture if that is no longer the case in this environment');
     await withServer(async base=>{
       const response=await fetch(base+'/api/me',{headers:{cookie:seed.cookie}});
@@ -192,6 +192,6 @@ test('GET /api/me surfaces a genuine owner-misconfiguration error distinctly, no
       assert.equal(body.login,undefined,'the error response must not look identical to "you are simply not logged in"');
       assert.match(body.error,/Owner party is not configured correctly/);
     });
-  }finally{if(owners.length)await run(db,'UPDATE parties SET is_owner=true WHERE id=?',owners[0].id);await cleanup(seed.id);}
+  }finally{if(owners.length)await run('UPDATE parties SET is_owner=true WHERE id=?',owners[0].id);await cleanup(seed.id);}
   await db.$disconnect();
 });

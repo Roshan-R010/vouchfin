@@ -1,5 +1,5 @@
 // Pending tab (Through installments past due and unpaid): grouping by party. Pure, no I/O.
-export type PendingRow = { account_id: string; reference: string; due_date: string; amount_paise: number; paid_paise: number; sequence_no: number; installment_count: number };
+export type PendingRow = { loan_id: string; reference: string; due_date: string; amount_paise: number; paid_paise: number; sequence_no: number; installment_count: number };
 export type PendingParty = { name: string; rows: PendingRow[]; count: number; amount: number };
 
 /** Rows (already sorted by party then date) → one group per party, in that order. Pure. */
