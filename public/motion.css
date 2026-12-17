@@ -88,13 +88,20 @@
    ========================================================================== */
 .is-confirming {
   position: relative; pointer-events: none; overflow: hidden; white-space: nowrap;
-  color: transparent;                 /* no stray label can survive the collapse */
+  /* !important is load-bearing here, not laziness. Page button rules are more specific
+     than this one class (.yesterday-page .yesterday-table .cheque-result is 0,3,0) and
+     would otherwise keep the label painted, keep the pill's min-width/min-height floor
+     so it never reaches a circle, and replace the transition list below. A state class
+     has to outrank the resting style of every button it can land on. */
+  color: transparent !important;      /* no stray label can survive the collapse */
+  min-width: 0 !important;            /* pill floors (72px wide, 36-48px tall) must go */
+  min-height: 0 !important;
   transition: width var(--duration-fast) var(--ease-smooth-out),
               height var(--duration-fast) var(--ease-smooth-out),
               padding var(--duration-fast) var(--ease-smooth-out),
               background var(--duration-fast) var(--ease-in-out),
               border-color var(--duration-fast) var(--ease-in-out),
-              border-radius var(--duration-fast) var(--ease-smooth-out);
+              border-radius var(--duration-fast) var(--ease-smooth-out) !important;
 }
 .is-confirming > * { visibility: hidden; }
 .is-confirming > .confirm-spinner,

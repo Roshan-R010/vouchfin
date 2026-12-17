@@ -9,10 +9,13 @@ const dot=(label,tone='')=>`<span class="sdot ${tone}" role="img" title="${esc(l
 const CONFIRM_TICK='<svg class="confirm-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 7"/></svg>';
 function confirmPress(btn){
   const w=btn.offsetWidth,h=btn.offsetHeight;
-  btn.style.width=`${w}px`;btn.classList.add('is-confirming');
+  btn.style.width=`${w}px`;btn.style.height=`${h}px`;btn.classList.add('is-confirming');
   btn.insertAdjacentHTML('beforeend','<span class="confirm-spinner"></span>');
-  void btn.offsetWidth; // commit the start width before transitioning to the circle
-  btn.style.width=`${h}px`;btn.style.padding='0';btn.style.borderRadius='999px';
+  void btn.offsetWidth; // commit the start box before transitioning to the circle
+  // Both sides are driven explicitly: motion.css clears the pill's min-width/min-height
+  // (they would otherwise hold a 72px-wide pill open), so nothing else is keeping the
+  // height up and a square is what makes border-radius read as a circle.
+  btn.style.width=`${h}px`;btn.style.height=`${h}px`;btn.style.padding='0';btn.style.borderRadius='999px';
   return {
     settle(tone='passed'){return new Promise(done=>{
       const colour=tone==='late'?'var(--status-late)':'var(--status-passed)';
