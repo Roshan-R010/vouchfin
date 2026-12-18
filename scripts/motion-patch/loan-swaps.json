@@ -1,0 +1,105 @@
+[
+  {
+    "name": "app.js received-date form",
+    "done": "await pressResult(save,'passed',()=>form.dataset.cheque",
+    "variants": [
+      {
+        "from": "      save.disabled=true;try{if(form.dataset.cheque)await post(`/cheques/${form.dataset.cheque}/result`,{status:'PASSED',receivedDate:input.value});else await post(`/installments/${form.dataset.id}/decision`,{decision:'PASSED',receivedDate:input.value});await renderDetail(id);}catch(err){save.disabled=false;alert(err.message);}};",
+        "to": "      await pressResult(save,'passed',()=>form.dataset.cheque?post(`/cheques/${form.dataset.cheque}/result`,{status:'PASSED',receivedDate:input.value}):post(`/installments/${form.dataset.id}/decision`,{decision:'PASSED',receivedDate:input.value}),()=>renderDetail(id));};"
+      }
+    ],
+    "detail": "Save presses through to the dot; the row stays"
+  },
+  {
+    "name": "app.js loan Passed button",
+    "done": "await pressResult(button,'passed',()=>post(",
+    "variants": [
+      {
+        "from": "    if(status!=='PASSED')return;\n    if(!confirm('Confirm this installment as Paid / Passed? This records a cleared payment and reduces the amount left to collect.'))return;button.disabled=true;try{await post(`/cheques/${button.dataset.id}/result`,{status});await renderDetail(id);}catch(err){button.disabled=false;alert(err.message);}});",
+        "to": "    if(status!=='PASSED')return;\n    await pressResult(button,'passed',()=>post(`/cheques/${button.dataset.id}/result`,{status}),()=>renderDetail(id));});"
+      }
+    ],
+    "detail": "confirm() dialog removed, press animation in its place"
+  },
+  {
+    "name": "app.js late form handler",
+    "done": "await pressResult(save,'late',()=>post(",
+    "variants": [
+      {
+        "from": "    if(!confirm(newDate?`Mark this cheque Late and move it to ${shortDate(newDate)}?`:'Mark this cheque Late with no new date yet? Add the new date when you know it.'))return;\n    if(save)save.disabled=true;try{await post(`/cheques/${form.dataset.id}/late`,newDate?{newDate}:{});await after();}catch(err){if(save)save.disabled=false;alert(err.message);}};",
+        "to": "    await pressResult(save,'late',()=>post(`/cheques/${form.dataset.id}/late`,newDate?{newDate}:{}),after);};"
+      }
+    ],
+    "detail": "the date is the ask; the dialog behind it is gone, press settles amber"
+  },
+  {
+    "name": "app.js received-date markup",
+    "done": "passed-save\">✓ Save</button><input type=\"date\" class=\"passed-date\"",
+    "variants": [
+      {
+        "from": "<label class=\"passed-form-label\">Received on<input type=\"date\" class=\"passed-date\" name=\"receivedDate\" value=\"${esc(localDate())}\" max=\"${esc(localDate())}\"${receivedMin} required aria-label=\"Date installment ${i.sequence_no} was received\"></label><span class=\"passed-form-amount\">${fmt(i.amount_paise-i.paid_paise)}</span><button type=\"submit\" class=\"cheque-result-detail passed passed-save\">✓ Save</button>",
+        "to": "<button type=\"submit\" class=\"cheque-result-detail passed passed-save\">✓ Save</button><input type=\"date\" class=\"passed-date\" name=\"receivedDate\" value=\"${esc(localDate())}\" max=\"${esc(localDate())}\"${receivedMin} required aria-label=\"Date installment ${i.sequence_no} was received\">"
+      }
+    ],
+    "detail": "Save first, date to its right; label and amount dropped"
+  },
+  {
+    "name": "app.js late form markup",
+    "done": "late-save\">Mark Late</button><input type=\"date\" class=\"late-date\"",
+    "variants": [
+      {
+        "from": "<label class=\"passed-form-label\">New date <span class=\"late-optional\">(optional)</span><input type=\"date\" class=\"late-date\" name=\"newDate\"${chequeDate?` min=\"${esc(addDays(chequeDate,1))}\"`:''} aria-label=\"New date for ${esc(label||'this cheque')}, optional\"></label><button type=\"submit\" class=\"cheque-result-detail late late-save\">Mark Late</button>",
+        "to": "<button type=\"submit\" class=\"cheque-result-detail late late-save\">Mark Late</button><input type=\"date\" class=\"late-date\" name=\"newDate\"${chequeDate?` min=\"${esc(addDays(chequeDate,1))}\"`:''} aria-label=\"New date for ${esc(label||'this cheque')}, optional (leave empty for no date yet)\">"
+      },
+      {
+        "from": "<input type=\"date\" class=\"late-date\" name=\"newDate\" data-placeholder=\"New date\"${chequeDate?` min=\"${esc(addDays(chequeDate,1))}\"`:''} aria-label=\"New date for ${esc(label||'this cheque')}, optional\"><button type=\"submit\" class=\"cheque-result-detail late late-save\">Mark Late</button>",
+        "to": "<button type=\"submit\" class=\"cheque-result-detail late late-save\">Mark Late</button><input type=\"date\" class=\"late-date\" name=\"newDate\" data-placeholder=\"New date\"${chequeDate?` min=\"${esc(addDays(chequeDate,1))}\"`:''} aria-label=\"New date for ${esc(label||'this cheque')}, optional\">"
+      }
+    ],
+    "detail": "Mark Late first, date to its right"
+  },
+  {
+    "name": "app.js Through Passed opener",
+    "done": "if(form){openRowForm(box,form);return;}}",
+    "variants": [
+      {
+        "from": "if(form){box.classList.add('hide');form.classList.remove('hide');form.querySelector('.passed-date')?.focus?.();return;}}",
+        "to": "if(form){openRowForm(box,form);return;}}"
+      }
+    ],
+    "detail": "form opens where the button stood"
+  },
+  {
+    "name": "app.js loan result opener",
+    "done": "    if(form){openRowForm(box,form);return;}",
+    "variants": [
+      {
+        "from": "    if(form){box.classList.add('hide');form.classList.remove('hide');form.querySelector(status==='LATE'?'.late-date':'.passed-date')?.focus?.();return;}",
+        "to": "    if(form){openRowForm(box,form);return;}"
+      }
+    ],
+    "detail": "form opens where the button stood"
+  },
+  {
+    "name": "app.js bulk bar arm state",
+    "done": "const disarmBulk=()=>{if(!armed)return;",
+    "variants": [
+      {
+        "from": "    const refreshBulk=()=>{const c=chosen(),total=c.reduce((n,x)=>n+Number(x.dataset.amount),0);document.querySelector('#bulkSummary').textContent=c.length?`${c.length} selected · ${fmt(total)}`:'0 selected';document.querySelector('#bulkPassedBtn').disabled=!c.length;document.querySelector('#bulkLateBtn').disabled=!c.length;const all=document.querySelector('#bulkSelectAll');all.checked=c.length>0&&c.length===picks().length;};",
+        "to": "    // Bulk Passed / Late arm before they fire. The first press puts the count and the\n    // total on the button itself and waits; the second commits. A dialog would cover the\n    // very selection its number describes, and undoing a stack means one trip through the\n    // ⋯ menu per cheque — worth one deliberate second press. Any change to the selection\n    // disarms (refreshBulk), and so does clicking away (blur), so the number on the\n    // button is never stale.\n    const BULK_LABEL={PASSED:'✓ Passed',LATE:'Late'};\n    let armed='';\n    const bulkBtn=status=>document.querySelector(status==='PASSED'?'#bulkPassedBtn':'#bulkLateBtn');\n    const disarmBulk=()=>{if(!armed)return;const b=bulkBtn(armed),was=armed;armed='';if(b){b.textContent=BULK_LABEL[was];b.classList.remove('is-armed');}};\n    const refreshBulk=()=>{disarmBulk();const c=chosen(),total=c.reduce((n,x)=>n+Number(x.dataset.amount),0);document.querySelector('#bulkSummary').textContent=c.length?`${c.length} selected · ${fmt(total)}`:'0 selected';document.querySelector('#bulkPassedBtn').disabled=!c.length;document.querySelector('#bulkLateBtn').disabled=!c.length;const all=document.querySelector('#bulkSelectAll');all.checked=c.length>0&&c.length===picks().length;};"
+      }
+    ],
+    "detail": "arm helpers added; every selection change disarms"
+  },
+  {
+    "name": "app.js bulk Passed / Late",
+    "done": "// first press: arm this button with what it is about to do",
+    "variants": [
+      {
+        "from": "      if(!confirm(status==='PASSED'?`Mark ${c.length} installment${c.length===1?'':'s'} as Passed (${fmt(total)}), received on ${shortDate(receivedDate)}? This records the payments and reduces the amount left to collect.`:`Mark ${c.length} installment${c.length===1?'':'s'} as Late (${fmt(total)})? ${newDate?`Each moves to ${shortDate(newDate)}.`:'They wait with no new date until you add one.'} The amount stays to be collected.`))return;\n      bulkBar.querySelectorAll('button').forEach(b=>{b.disabled=true;});\n      try{await post('/cheques/results',{chequeIds:c.map(x=>x.dataset.id),status,...(status==='PASSED'?{receivedDate}:newDate?{newDate}:{})});await renderDetail(id);}catch(err){alert(err.message);refreshBulk();document.querySelector('#bulkCancelBtn').disabled=false;}};\n    document.querySelector('#bulkPassedBtn').onclick=()=>markBulk('PASSED');\n    document.querySelector('#bulkLateBtn').onclick=()=>markBulk('LATE');",
+        "to": "      // first press: arm this button with what it is about to do, and leave it at that\n      if(armed!==status){disarmBulk();const b=bulkBtn(status);armed=status;b.textContent=`Confirm ${c.length} · ${fmt(total)}`;b.classList.add('is-armed');b.focus?.();return;}\n      const btn=bulkBtn(status);disarmBulk();\n      // the bar's other controls step aside so the button can become the dot; the summary\n      // (\"8 selected · ₹2,40,000\") stays, so the bar still says what was just done\n      const aside=[...bulkBar.querySelectorAll('button,label')].filter(el=>el!==btn);\n      aside.forEach(el=>el.classList.add('hide'));\n      const press=confirmPress(btn);\n      try{await post('/cheques/results',{chequeIds:c.map(x=>x.dataset.id),status,...(status==='PASSED'?{receivedDate}:newDate?{newDate}:{})});}\n      catch(err){press.fail();aside.forEach(el=>el.classList.remove('hide'));refreshBulk();alert(err.message);return;}\n      await press.settle(status==='PASSED'?'passed':'late');\n      await renderDetail(id);};\n    for(const status of ['PASSED','LATE']){const b=bulkBtn(status);b.onclick=()=>markBulk(status);b.onblur=disarmBulk;}\n    for(const sel of ['#bulkReceivedDate','#bulkLateDate']){const d=document.querySelector(sel);if(d)d.onchange=disarmBulk;} // a changed date deserves its own press"
+      }
+    ],
+    "detail": "two-press bulk: the button carries the count and total, then becomes the dot"
+  }
+]

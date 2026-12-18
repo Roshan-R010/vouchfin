@@ -61,6 +61,25 @@ const NEW_RESYNC = [
   '  const resync=()=>{clearTimeout(resyncTimer);resyncTimer=setTimeout(()=>renderCheques(view,selectedDate),600);};'
 ].join('\n');
 
+/* The loan page. Anchors and replacements live in motion-patch/loan-swaps.json rather
+   than here: they are full of ${...} template placeholders, which a JS string literal in
+   this file would interpolate (the same trap the injected helpers hit). JSON cannot. */
+const ROW_EXIT_ANCHOR = '// Row exit. A <tr> cannot animate its own height';
+/* The two trees differ in line endings (this one is CRLF on Windows), and a multi-line
+   anchor written with \n silently matches nothing in a CRLF file. Every multi-line
+   pattern is fitted to the file it is being matched against. */
+const fit = (file, s) => (file.includes('\r\n') ? s.replace(/\r?\n/g, '\r\n') : s.replace(/\r\n/g, '\n'));
+const LOAN_SWAPS = JSON.parse(await readFile(join(here, 'scripts', 'motion-patch', 'loan-swaps.json'), 'utf8'));
+/* Each helper is guarded on its own: a target can already hold one and still need the
+   next, which is exactly what happens when this script is run again after it grows. */
+/* The tests travel with the behaviour: an assertion pinning the old markup would fail in
+   the target the moment the new markup lands there. */
+const TEST_SWAPS = JSON.parse(await readFile(join(here, 'scripts', 'motion-patch', 'test-swaps.json'), 'utf8'));
+const LOAN_HELPERS = [
+  ['function openRowForm(', 'row-form.js', 'openRowForm() added: the date form opens where the button stood'],
+  ['async function pressResult(', 'loan-helpers.js', 'pressResult() added: press through to the dot, row stays'],
+];
+
 const steps = [];
 const problems = [];
 const note = (name, state, detail = '') => steps.push({ name, state, detail });
@@ -70,8 +89,9 @@ const didEdit = prefix => steps.some(s => s.name.startsWith(prefix) && s.state =
 const srcCss = join(here, 'public', 'motion.css');
 const dstCss = p('public', 'motion.css');
 if (!(await exists(srcCss))) problems.push('source public/motion.css is missing in this repo');
-else if (await exists(dstCss)) note('public/motion.css', 'skip', 'already present — delete it first to refresh');
-else note('public/motion.css', 'copy', 'new file, cannot conflict');
+else if (!(await exists(dstCss))) note('public/motion.css', 'copy', 'new file, cannot conflict');
+else if ((await readFile(srcCss, 'utf8')) === (await readFile(dstCss, 'utf8'))) note('public/motion.css', 'skip', 'identical already');
+else note('public/motion.css', 'copy', 'refreshed — this file is owned by the motion system, not hand-edited there');
 
 /* ---- 2. index.html link ------------------------------------------------- */
 const idxPath = p('public', 'index.html');
@@ -146,12 +166,49 @@ else {
     appjs = appjs.replace(OLD_HANDLER, body);
     note('app.js cheque handler', 'edit', 'one-click Passed: button becomes the dot, row collapses out, confirm() dialog removed');
   }
+
+  /* 8-11. The loan page. Same press-to-dot, but NO row exit: Installment Details is a
+     record, and a row that vanished there would take its history off the screen. The
+     date forms also stop pushing the row taller — that part is pure CSS, in motion.css. */
+  for (const [guard, file, detail] of LOAN_HELPERS) {
+    const name = 'app.js ' + file.replace('.js', '');
+    if (appjs.includes(guard)) { note(name, 'skip', 'already present'); continue; }
+    if (!appjs.includes(ROW_EXIT_ANCHOR)) { problems.push('public/app.js: row-exit comment not found — port the loan page by hand'); break; }
+    const helper = (await patch(file)).trimEnd();
+    appjs = appjs.replace(ROW_EXIT_ANCHOR, fit(appjs, helper + '\n') + ROW_EXIT_ANCHOR);
+    note(name, 'edit', detail);
+  }
+
+  for (const swap of LOAN_SWAPS) {
+    const { name, detail } = swap;
+    if (appjs.includes(fit(appjs, swap.done))) { note(name, 'skip', 'already applied'); continue; }
+    /* The trees have drifted in places (priyamfin's late form carries its own
+       data-placeholder and no label), so a step may know more than one shape of the
+       code it is replacing. The first that matches wins; none matching is an abort. */
+    const hit = swap.variants.find(v => appjs.includes(fit(appjs, v.from)));
+    if (!hit) { problems.push(`public/app.js: ${name} anchor not found — port by hand`); continue; }
+    appjs = appjs.replace(fit(appjs, hit.from), fit(appjs, hit.to));
+    note(name, 'edit', detail + (swap.variants.indexOf(hit) ? ' (matched this repo\'s own shape)' : ''));
+  }
 }
 
 /* ---- report, then write only if everything is sound ---------------------- */
 console.log(`\nTarget: ${target}`);
 console.log(`Mode:   ${apply ? 'APPLY — files will be written' : 'dry run — nothing will be written'}\n`);
 for (const s of steps) console.log(`  ${s.state === 'skip' ? '·' : '+'} ${s.name.padEnd(28)} ${s.state.padEnd(5)} ${s.detail}`);
+
+/* ---- 12. the tests that pin the markup ----------------------------------- */
+const testEdits = [];
+for (const swap of TEST_SWAPS) {
+  const path = p(...swap.file.split('/'));
+  if (!(await exists(path))) { note(swap.name, 'skip', `${swap.file} not in this repo`); continue; }
+  const text = await readFile(path, 'utf8');
+  if (text.includes(fit(text, swap.done))) { note(swap.name, 'skip', 'already applied'); continue; }
+  const hit = swap.variants.find(v => text.includes(fit(text, v.from)));
+  if (!hit) { problems.push(`${swap.file}: ${swap.name} anchor not found — update that assertion by hand`); continue; }
+  testEdits.push([path, text.replace(fit(text, hit.from), fit(text, hit.to))]);
+  note(swap.name, 'edit', swap.detail);
+}
 
 if (problems.length) {
   console.error('\nAborted. Nothing was written:\n');
@@ -167,5 +224,6 @@ if (steps.find(s => s.name === 'public/motion.css')?.state === 'copy') await cop
 if (idx !== null && didEdit('public/index.html')) await writeFile(idxPath, idx);
 if (srv !== null && didEdit('server.prisma.ts')) await writeFile(srvPath, srv);
 if (appjs !== null && didEdit('app.js')) await writeFile(appPath, appjs);
+for (const [path, text] of testEdits) await writeFile(path, text);
 
 console.log(`\nDone — ${edits} change(s) written. Restart that app, then open a cheque worklist.\n`);

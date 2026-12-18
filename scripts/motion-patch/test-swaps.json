@@ -1,0 +1,14 @@
+[
+  {
+    "file": "tests/part-payments-ui.test.ts",
+    "name": "part-payments-ui test",
+    "done": "save first, date to its right",
+    "variants": [
+      {
+        "from": "  assert.ok(open.includes('Received on') && open.includes('name=\"receivedDate\"') && open.includes('min=\"2026-11-01\"'), 'date can not go before the loan date');\n  assert.ok(open.includes('\u20b930,000') && open.includes('\u2713 Save'));",
+        "to": "  assert.ok(open.includes('name=\"receivedDate\"') && open.includes('min=\"2026-11-01\"'), 'date can not go before the loan date');\n  // Save comes before the date in the markup: it opens under the cursor, and the date is\n  // there for the times it needs changing. No label and no amount ride along.\n  assert.ok(open.indexOf('\u2713 Save') < open.indexOf('name=\"receivedDate\"'), 'save first, date to its right');\n  assert.ok(!open.includes('Received on') && !open.includes('passed-form-amount'), 'no label, no amount in the form');"
+      }
+    ],
+    "detail": "the assertion follows the markup: save first, no label, no amount"
+  }
+]

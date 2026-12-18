@@ -142,3 +142,64 @@
               padding var(--duration-medium) var(--ease-smooth-out),
               opacity var(--duration-quick) var(--ease-in-out);
 }
+
+/* ==========================================================================
+   LOAN PAGE — ask for the date without moving the page
+   The Received on / New date forms used to open inline, which made the row
+   taller and pushed everything below it down under the cursor. They float
+   over the row instead, and the buttons they replace keep their space
+   (.hide is display:none!important, so it has to be beaten on specificity),
+   which means the row's height never changes and nothing shifts.
+   ========================================================================== */
+.loan-detail-result { position: relative; }
+.loan-detail-result > .passed-form:not(.received-form),
+.loan-detail-result > .late-form {
+  position: absolute; top: 50%; right: 0; transform: translateY(-50%);
+  z-index: 40; margin: 0; padding: 8px 10px;
+  background: #fff; border: 1px solid #d3dcd5; border-radius: 10px;
+  box-shadow: 0 16px 36px #16271c26;
+  animation: popover-in var(--duration-fast) var(--ease-smooth-out) both;
+  flex-wrap: nowrap; white-space: nowrap;   /* one line, so it stays the height of the row */
+}
+@keyframes popover-in { from { opacity: 0; transform: translateY(calc(-50% - 6px)); } }
+.loan-detail-result > .decide-actions.hide { display: inline-flex !important; visibility: hidden; }
+
+/* ==========================================================================
+   LATE — one button, everywhere: white, thick black outline, nothing else.
+   It has to outrank .yesterday-table .cheque-result[data-status="LATE"] (0,3,0)
+   and the detail rule, hence !important on the few properties that carry it.
+   ========================================================================== */
+.cheque-result-detail.late,
+.cheque-result[data-status="LATE"] {
+  background: #fff !important;
+  border: 2px solid #111 !important;
+  color: #111 !important;
+  font-weight: 800 !important;
+  box-shadow: none !important;
+}
+.cheque-result-detail.late:hover,
+.cheque-result[data-status="LATE"]:hover {
+  background: #111 !important; color: #fff !important;
+}
+.cheque-result-detail.late:focus-visible,
+.cheque-result[data-status="LATE"]:focus-visible { outline: 2px solid #111; outline-offset: 2px; }
+
+/* ==========================================================================
+   BULK BAR — the button arms before it fires
+   Passed / Late in the selection bar act on a whole stack at once, and undo is
+   one cheque at a time. The first press puts the count and the total on the
+   button itself and waits; the second press fires it, and the button becomes
+   the dot like everywhere else. Armed reads as "waiting on you": the fill goes
+   a step deeper and a soft ring lifts it off the bar. No pulse — a financial
+   bar should not blink at someone counting cheques.
+   ========================================================================== */
+.cheque-result-detail.is-armed {
+  box-shadow: 0 0 0 3px #277b5233;
+  transition: box-shadow var(--duration-fast) var(--ease-smooth-out),
+              background var(--duration-fast) var(--ease-smooth-out);
+}
+.cheque-result-detail.passed.is-armed { background: #145e38; border-color: #145e38; }
+.cheque-result-detail.late.is-armed {
+  background: #111 !important; color: #fff !important;
+  box-shadow: 0 0 0 3px #1111111f !important;
+}

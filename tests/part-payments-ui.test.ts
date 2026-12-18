@@ -222,7 +222,10 @@ test('loan page: part-paid installment shows a bar, one icon at most, panel help
   await runInNewContext('route()', context);
   const open = rowOf(app.innerHTML, 2);
   assert.ok(open.includes('data-decision="PASSED"') && open.includes('class="passed-form hide" data-id="tinst-2"'), 'Passed comes with a date form');
-  assert.ok(open.includes('Received on') && open.includes('name="receivedDate"') && open.includes('min="2026-11-01"'), 'date can not go before the loan date');
-  assert.ok(open.includes('₹30,000') && open.includes('✓ Save'));
+  assert.ok(open.includes('name="receivedDate"') && open.includes('min="2026-11-01"'), 'date can not go before the loan date');
+  // Save comes before the date in the markup: it opens under the cursor, and the date is
+  // there for the times it needs changing. No label and no amount ride along.
+  assert.ok(open.indexOf('✓ Save') < open.indexOf('name="receivedDate"'), 'save first, date to its right');
+  assert.ok(!open.includes('Received on') && !open.includes('passed-form-amount'), 'no label, no amount in the form');
 
 });

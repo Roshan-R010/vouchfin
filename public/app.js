@@ -48,6 +48,34 @@ function confirmPress(btn){
       for(const k of ['width','height','minHeight','padding','borderRadius','background','borderColor'])btn.style[k]='';}
   };
 }
+// Open a row's date form where the button that opened it was standing, so the next
+// click is in the same place instead of a trip to the right of the row. The save button
+// comes first in the form for the same reason; the date sits to its right, for the times
+// it needs changing.
+function openRowForm(box,form){
+  box.classList.add('hide');form.classList.remove('hide');
+  const save=form.querySelector('button');
+  if(save){
+    form.style.right='auto';form.style.left=`${box.offsetLeft-save.offsetLeft}px`;
+    const wrap=form.closest('.table-wrap'),edge=(wrap||document.documentElement).getBoundingClientRect().right;
+    const over=form.getBoundingClientRect().right-edge+8;
+    if(over>0)form.style.left=`${parseFloat(form.style.left)-over}px`; // never off the table
+    save.focus?.();
+  }
+  return form;
+}
+// Press a button through to its result without a row exit. The loan page is a record,
+// not a worklist: the row stays and its status column carries the dot, so nothing
+// disappears from under someone who is reading the history.
+async function pressResult(btn,tone,work,after){
+  const mates=[...(btn.parentElement?.children||[])].filter(el=>el!==btn&&el.tagName==='BUTTON');
+  mates.forEach(el=>el.classList.add('hide'));
+  const press=confirmPress(btn);
+  try{await work();}catch(err){press.fail();mates.forEach(el=>el.classList.remove('hide'));alert(err.message);return false;}
+  await press.settle(tone);
+  await after();
+  return true;
+}
 // Row exit. A <tr> cannot animate its own height, so each cell's content is wrapped in a
 // .cell-inner on the way out, measured, then driven to zero. Wrapping here rather than in
 // every table's markup keeps this to one function.
@@ -304,10 +332,9 @@ function wireLateForms(after){document.querySelectorAll('.late-form').forEach(fo
   const cancel=form.querySelector('.late-cancel');if(cancel)cancel.onclick=()=>{form.classList.add('hide');form.parentElement?.querySelector('.result-actions, .decide-actions')?.classList.remove('hide');};
   form.onsubmit=async ev=>{ev.preventDefault();const input=form.querySelector('.late-date'),save=form.querySelector('.late-save'),newDate=input?.value||'';
     if(newDate&&input.min&&newDate<input.min){alert('The new date must be after the cheque date.');return;}
-    if(!confirm(newDate?`Mark this cheque Late and move it to ${shortDate(newDate)}?`:'Mark this cheque Late with no new date yet? Add the new date when you know it.'))return;
-    if(save)save.disabled=true;try{await post(`/cheques/${form.dataset.id}/late`,newDate?{newDate}:{});await after();}catch(err){if(save)save.disabled=false;alert(err.message);}};
+    await pressResult(save,'late',()=>post(`/cheques/${form.dataset.id}/late`,newDate?{newDate}:{}),after);};
 });}
-function lateForm(chequeId,chequeDate,label=''){return `<form class="late-form hide" data-id="${esc(chequeId)}"><label class="passed-form-label">New date <span class="late-optional">(optional)</span><input type="date" class="late-date" name="newDate"${chequeDate?` min="${esc(addDays(chequeDate,1))}"`:''} aria-label="New date for ${esc(label||'this cheque')}, optional"></label><button type="submit" class="cheque-result-detail late late-save">Mark Late</button><button type="button" class="late-cancel" aria-label="Cancel">✕</button></form>`;}
+function lateForm(chequeId,chequeDate,label=''){return `<form class="late-form hide" data-id="${esc(chequeId)}"><button type="submit" class="cheque-result-detail late late-save">Mark Late</button><input type="date" class="late-date" name="newDate"${chequeDate?` min="${esc(addDays(chequeDate,1))}"`:''} aria-label="New date for ${esc(label||'this cheque')}, optional (leave empty for no date yet)"><button type="button" class="late-cancel" aria-label="Cancel">✕</button></form>`;}
 function partyDisplay(item){
   const name=borrowerName(item);
   return name?`<div class="party-primary"><strong>${esc(name)}</strong></div>`:item.type==='EXTERNAL'?`<div class="party-primary"><strong>Through ${esc(item.manager_name||'external manager')}</strong></div>`:'Borrower not set';
@@ -1012,7 +1039,7 @@ async function renderDetail(id,openEdit=false){
   const canEditReceived=i=>['ACTIVE','COMPLETED'].includes(a.status)&&canDo('receipts','edit_finalized_records')&&i.decision!=='CANCELLED'&&!partMode(i)&&(external?Number(i.passed_receipts)>0:i.cheque_status==='PASSED');
   const receivedMin=a.agreement_date&&a.agreement_date<=localDate()?` min="${esc(a.agreement_date)}"`:'';
   // inline "Received on" form that replaces the Passed buttons; data-cheque marks a Solo / Joint cheque, otherwise a Through installment
-  const passedForm=(i,chequeId='')=>`<form class="passed-form hide" data-id="${esc(i.id)}"${chequeId?` data-cheque="${esc(chequeId)}"`:''}><label class="passed-form-label">Received on<input type="date" class="passed-date" name="receivedDate" value="${esc(localDate())}" max="${esc(localDate())}"${receivedMin} required aria-label="Date installment ${i.sequence_no} was received"></label><span class="passed-form-amount">${fmt(i.amount_paise-i.paid_paise)}</span><button type="submit" class="cheque-result-detail passed passed-save">✓ Save</button><button type="button" class="passed-cancel" aria-label="Cancel">✕</button></form>`;
+  const passedForm=(i,chequeId='')=>`<form class="passed-form hide" data-id="${esc(i.id)}"${chequeId?` data-cheque="${esc(chequeId)}"`:''}><button type="submit" class="cheque-result-detail passed passed-save">✓ Save</button><input type="date" class="passed-date" name="receivedDate" value="${esc(localDate())}" max="${esc(localDate())}"${receivedMin} required aria-label="Date installment ${i.sequence_no} was received"><button type="button" class="passed-cancel" aria-label="Cancel">✕</button></form>`;
   const receivedTag=i=>canEditReceived(i)
     ?`<button type="button" class="received-on received-edit" data-id="${esc(i.id)}" title="Change the received date" aria-label="Received ${esc(detailDate(i.received_on))}, change date">Received ${esc(detailDate(i.received_on))} <span aria-hidden="true">✎</span></button><form class="passed-form received-form hide" data-id="${esc(i.id)}" data-current="${esc(i.received_on)}"><label class="passed-form-label">Received on<input type="date" class="passed-date" value="${esc(i.received_on)}" max="${esc(localDate())}"${receivedMin} required aria-label="Date installment ${i.sequence_no} was received"></label><button type="submit" class="cheque-result-detail passed passed-save">✓ Save</button><button type="button" class="passed-cancel" aria-label="Cancel">✕</button></form>`
     :`<span class="received-on" title="Date the money was received">Received ${esc(detailDate(i.received_on))}</span>`;
@@ -1194,7 +1221,17 @@ async function renderDetail(id,openEdit=false){
   const selectBtn=document.querySelector('#selectInstallmentsBtn'),bulkBar=document.querySelector('#bulkResultBar'),tableWrap=document.querySelector('#installmentTableWrap');
   if(selectBtn&&bulkBar&&tableWrap){
     const picks=()=>[...document.querySelectorAll('.bulk-pick')],chosen=()=>picks().filter(x=>x.checked);
-    const refreshBulk=()=>{const c=chosen(),total=c.reduce((n,x)=>n+Number(x.dataset.amount),0);document.querySelector('#bulkSummary').textContent=c.length?`${c.length} selected · ${fmt(total)}`:'0 selected';document.querySelector('#bulkPassedBtn').disabled=!c.length;document.querySelector('#bulkLateBtn').disabled=!c.length;const all=document.querySelector('#bulkSelectAll');all.checked=c.length>0&&c.length===picks().length;};
+    // Bulk Passed / Late arm before they fire. The first press puts the count and the
+    // total on the button itself and waits; the second commits. A dialog would cover the
+    // very selection its number describes, and undoing a stack means one trip through the
+    // ⋯ menu per cheque — worth one deliberate second press. Any change to the selection
+    // disarms (refreshBulk), and so does clicking away (blur), so the number on the
+    // button is never stale.
+    const BULK_LABEL={PASSED:'✓ Passed',LATE:'Late'};
+    let armed='';
+    const bulkBtn=status=>document.querySelector(status==='PASSED'?'#bulkPassedBtn':'#bulkLateBtn');
+    const disarmBulk=()=>{if(!armed)return;const b=bulkBtn(armed),was=armed;armed='';if(b){b.textContent=BULK_LABEL[was];b.classList.remove('is-armed');}};
+    const refreshBulk=()=>{disarmBulk();const c=chosen(),total=c.reduce((n,x)=>n+Number(x.dataset.amount),0);document.querySelector('#bulkSummary').textContent=c.length?`${c.length} selected · ${fmt(total)}`:'0 selected';document.querySelector('#bulkPassedBtn').disabled=!c.length;document.querySelector('#bulkLateBtn').disabled=!c.length;const all=document.querySelector('#bulkSelectAll');all.checked=c.length>0&&c.length===picks().length;};
     const setSelecting=on=>{tableWrap.classList.toggle('selecting',on);bulkBar.classList.toggle('hide',!on);if(!on)picks().forEach(x=>{x.checked=false;});refreshBulk();};
     selectBtn.onclick=()=>{selectBtn.closest('details')?.removeAttribute('open');setSelecting(true);document.querySelector('#installmentBody')?.classList.remove('hide');bulkBar.scrollIntoView({behavior:'smooth',block:'center'});};
     document.querySelector('#bulkCancelBtn').onclick=()=>setSelecting(false);
@@ -1204,11 +1241,20 @@ async function renderDetail(id,openEdit=false){
       const receivedDate=document.querySelector('#bulkReceivedDate')?.value||localDate(),newDate=status==='LATE'?document.querySelector('#bulkLateDate')?.value||'':'';
       if(newDate&&c.some(x=>newDate<=x.dataset.due)){alert('The new date must be after every selected cheque date.');return;}
       if(status==='PASSED'&&receivedDate>localDate()){alert('The received date cannot be in the future.');return;}
-      if(!confirm(status==='PASSED'?`Mark ${c.length} installment${c.length===1?'':'s'} as Passed (${fmt(total)}), received on ${shortDate(receivedDate)}? This records the payments and reduces the amount left to collect.`:`Mark ${c.length} installment${c.length===1?'':'s'} as Late (${fmt(total)})? ${newDate?`Each moves to ${shortDate(newDate)}.`:'They wait with no new date until you add one.'} The amount stays to be collected.`))return;
-      bulkBar.querySelectorAll('button').forEach(b=>{b.disabled=true;});
-      try{await post('/cheques/results',{chequeIds:c.map(x=>x.dataset.id),status,...(status==='PASSED'?{receivedDate}:newDate?{newDate}:{})});await renderDetail(id);}catch(err){alert(err.message);refreshBulk();document.querySelector('#bulkCancelBtn').disabled=false;}};
-    document.querySelector('#bulkPassedBtn').onclick=()=>markBulk('PASSED');
-    document.querySelector('#bulkLateBtn').onclick=()=>markBulk('LATE');
+      // first press: arm this button with what it is about to do, and leave it at that
+      if(armed!==status){disarmBulk();const b=bulkBtn(status);armed=status;b.textContent=`Confirm ${c.length} · ${fmt(total)}`;b.classList.add('is-armed');b.focus?.();return;}
+      const btn=bulkBtn(status);disarmBulk();
+      // the bar's other controls step aside so the button can become the dot; the summary
+      // ("8 selected · ₹2,40,000") stays, so the bar still says what was just done
+      const aside=[...bulkBar.querySelectorAll('button,label')].filter(el=>el!==btn);
+      aside.forEach(el=>el.classList.add('hide'));
+      const press=confirmPress(btn);
+      try{await post('/cheques/results',{chequeIds:c.map(x=>x.dataset.id),status,...(status==='PASSED'?{receivedDate}:newDate?{newDate}:{})});}
+      catch(err){press.fail();aside.forEach(el=>el.classList.remove('hide'));refreshBulk();alert(err.message);return;}
+      await press.settle(status==='PASSED'?'passed':'late');
+      await renderDetail(id);};
+    for(const status of ['PASSED','LATE']){const b=bulkBtn(status);b.onclick=()=>markBulk(status);b.onblur=disarmBulk;}
+    for(const sel of ['#bulkReceivedDate','#bulkLateDate']){const d=document.querySelector(sel);if(d)d.onchange=disarmBulk;} // a changed date deserves its own press
   }
   const closeBtn=document.querySelector('#closeLoanBtn'),closePanel=document.querySelector('#closeLoanPanel');
   if(closeBtn&&closePanel){
@@ -1255,7 +1301,7 @@ async function renderDetail(id,openEdit=false){
   document.querySelectorAll('.installment-date').forEach(input=>input.onchange=async()=>{input.disabled=true;try{await post(`/installments/${input.dataset.id}/date`,{dueDate:input.value});await renderDetail(id);}catch(err){input.disabled=false;alert(err.message);}});
   document.querySelectorAll('.installment-decision').forEach(button=>button.onclick=async ev=>{ev.stopImmediatePropagation();const decision=button.dataset.decision;
     // Through Passed: ask for the received date inline instead of a confirm box
-    if(decision==='PASSED'){const box=button.closest('.decide-actions'),form=box?.parentElement?.querySelector('.passed-form:not(.received-form)');if(form){box.classList.add('hide');form.classList.remove('hide');form.querySelector('.passed-date')?.focus?.();return;}}
+    if(decision==='PASSED'){const box=button.closest('.decide-actions'),form=box?.parentElement?.querySelector('.passed-form:not(.received-form)');if(form){openRowForm(box,form);return;}}
     const message={PASSED:'Mark this installment as Passed? This records the remaining amount as received into cash held for lending.',CANCELLED:'Cancel this installment? No money will be expected for it.',OPEN:'Undo the cancel and expect this installment again?'}[decision];if(!confirm(message))return;button.disabled=true;try{await post(`/installments/${button.dataset.id}/decision`,{decision});await renderDetail(id);}catch(err){button.disabled=false;alert(err.message);}});
   document.querySelectorAll('.received-edit').forEach(button=>button.onclick=()=>{const form=button.parentElement.querySelector(`.received-form[data-id="${button.dataset.id}"]`);if(!form)return;button.classList.add('hide');form.classList.remove('hide');form.querySelector('.passed-date')?.focus?.();});
   document.querySelectorAll('.received-form').forEach(form=>{
@@ -1272,7 +1318,7 @@ async function renderDetail(id,openEdit=false){
     form.onsubmit=async ev=>{ev.preventDefault();const input=form.querySelector('.passed-date'),save=form.querySelector('.passed-save');
       if(!input.value)return alert('Choose the date the money was received.');
       if(input.value>localDate())return alert('The received date cannot be in the future.');
-      save.disabled=true;try{if(form.dataset.cheque)await post(`/cheques/${form.dataset.cheque}/result`,{status:'PASSED',receivedDate:input.value});else await post(`/installments/${form.dataset.id}/decision`,{decision:'PASSED',receivedDate:input.value});await renderDetail(id);}catch(err){save.disabled=false;alert(err.message);}};
+      await pressResult(save,'passed',()=>form.dataset.cheque?post(`/cheques/${form.dataset.cheque}/result`,{status:'PASSED',receivedDate:input.value}):post(`/installments/${form.dataset.id}/decision`,{decision:'PASSED',receivedDate:input.value}),()=>renderDetail(id));};
   });
   document.querySelectorAll('.redeposit-open').forEach(button=>button.onclick=()=>{const form=button.parentElement.querySelector('.redeposit-form');button.classList.add('hide');form.classList.remove('hide');});
   document.querySelectorAll('.redeposit-save').forEach(button=>button.onclick=async()=>{const input=button.parentElement.querySelector('.redeposit-date');if(!input.value)return alert('Choose the new date.');button.disabled=true;try{await post(`/cheques/${button.dataset.id}/redeposit`,{date:input.value});await renderDetail(id);}catch(err){button.disabled=false;alert(err.message);}});
@@ -1280,9 +1326,9 @@ async function renderDetail(id,openEdit=false){
   // rows only: the selection bar's buttons share the class but have their own handlers
   document.querySelectorAll('.loan-detail-installments .cheque-result-detail[data-status]:not(.installment-decision)').forEach(button=>button.onclick=async()=>{const status=button.dataset.status;
     const box=button.closest('.decide-actions'),form=box?.parentElement?.querySelector(status==='LATE'?'.late-form':'.passed-form:not(.received-form)');
-    if(form){box.classList.add('hide');form.classList.remove('hide');form.querySelector(status==='LATE'?'.late-date':'.passed-date')?.focus?.();return;}
+    if(form){openRowForm(box,form);return;}
     if(status!=='PASSED')return;
-    if(!confirm('Confirm this installment as Paid / Passed? This records a cleared payment and reduces the amount left to collect.'))return;button.disabled=true;try{await post(`/cheques/${button.dataset.id}/result`,{status});await renderDetail(id);}catch(err){button.disabled=false;alert(err.message);}});
+    await pressResult(button,'passed',()=>post(`/cheques/${button.dataset.id}/result`,{status}),()=>renderDetail(id));});
   wireLateForms(()=>renderDetail(id));
   const fundForm=document.querySelector('#fund-form');if(fundForm)fundForm.onsubmit=async ev=>{ev.preventDefault();try{await post(`/accounts/${id}/fund`,{fundedDate:fundForm.fundedDate.value});await renderDetail(id);}catch(err){error(fundForm,err);}};
   const receiptForm=document.querySelector('#receipt-form');if(receiptForm)receiptForm.onsubmit=async ev=>{ev.preventDefault();try{await post(`/accounts/${id}/receipts`,{amount:receiptForm.elements.namedItem('amount').value.trim(),method:receiptForm.elements.namedItem('method').value,cashDestination:receiptForm.elements.namedItem('cashDestination')?.value||'MANAGED',installmentId:receiptForm.elements.namedItem('installmentId')?.value||null,receivedDate:receiptForm.elements.namedItem('receivedDate').value,reference:receiptForm.elements.namedItem('reference').value});await renderDetail(id);}catch(err){error(receiptForm,err);}};
