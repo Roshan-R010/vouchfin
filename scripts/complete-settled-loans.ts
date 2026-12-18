@@ -9,7 +9,7 @@ const owner = await one("SELECT id FROM users WHERE role='OWNER' AND revoked_at 
 if (!owner) throw new Error('No owner login found.');
 const loans = await all(`SELECT a.id,a.reference FROM loans a WHERE a.status='ACTIVE'
   AND COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.loan_id=a.id),0)
-   >= a.face_paise-COALESCE((SELECT SUM(i.amount_paise) FROM installments i JOIN installment_decisions d ON d.installment_id=i.id AND d.decision='CANCELLED' WHERE i.loan_id=a.id),0)
+   >= a.face_paise
   ORDER BY a.reference`);
 console.log(`${loans.length} fully paid loan(s) still Active: ${loans.map((l: any) => l.reference).join(', ') || 'none'}`);
 if (apply && loans.length) {

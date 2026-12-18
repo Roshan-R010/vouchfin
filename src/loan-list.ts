@@ -2,7 +2,6 @@ import { all } from './database.ts';
 import { lateOutcome } from './domain/late-cheques.ts';
 
 const PAID = `COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0)`;
-const CANCELLED = `EXISTS(SELECT 1 FROM installment_decisions d WHERE d.installment_id=i.id AND d.decision='CANCELLED')`;
 // every loan a borrower or partner is connected to, including a company's linked people
 const PARTY_SCOPE = `(a.borrower_id=? OR a.through_partner_id=? OR EXISTS(SELECT 1 FROM contributions c WHERE c.loan_id=a.id AND c.party_id=?) OR EXISTS(SELECT 1 FROM parties member WHERE member.id=a.borrower_id AND member.organization_id=?))`;
 
@@ -29,9 +28,9 @@ export async function loanListRows(today: string, partyId?: string) {
     LEFT JOIN LATERAL (
       SELECT MIN(due_date) FILTER (WHERE paid_paise<amount_paise) next_due_date,
         COUNT(*) FILTER (WHERE paid_paise<amount_paise) installments_left,
-        COUNT(*) FILTER (WHERE paid_paise<amount_paise AND due_date<? AND NOT cancelled) missed_count
+        COUNT(*) FILTER (WHERE paid_paise<amount_paise AND due_date<?) missed_count
       FROM (
-        SELECT i.due_date,i.amount_paise,${PAID} paid_paise,${CANCELLED} cancelled
+        SELECT i.due_date,i.amount_paise,${PAID} paid_paise
         FROM installments i WHERE i.loan_id=a.id
       ) scheduled
     ) schedule ON true
@@ -44,7 +43,7 @@ export async function partyLoans(partyId: string, today: string) {
   const late = await all(`SELECT a.id loan_id,a.reference,i.due_date,i.amount_paise-${PAID} due_paise,EXISTS(SELECT 1 FROM cheques ch WHERE ch.installment_id=i.id AND ch.late_marked_on IS NOT NULL) late_cheque
     FROM installments i
     JOIN loans a ON a.id=i.loan_id
-    WHERE ${PARTY_SCOPE} AND i.due_date<? AND ${PAID}<i.amount_paise AND NOT ${CANCELLED}
+    WHERE ${PARTY_SCOPE} AND i.due_date<? AND ${PAID}<i.amount_paise
       AND a.status<>'COMPLETED'
       AND NOT (a.face_paise>0 AND a.face_paise<=COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.loan_id=a.id),0))
     ORDER BY i.due_date,a.reference`, partyId, partyId, partyId, partyId, today);

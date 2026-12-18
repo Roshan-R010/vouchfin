@@ -14,7 +14,7 @@ applyTypeParsers({ setTypeParser: (oid, fn) => { parsers[oid] = fn; } });
 /** Tables a lender's records live in, child rows before parents. */
 export const LENDER_TABLES = [
   'audit_events', 'request_keys',
-  'distributions', 'cheques', 'receipts', 'installment_decisions', 'installments',
+  'distributions', 'cheques', 'receipts', 'installments',
   'contributions', 'loan_documents', 'loans', 'party_contacts', 'parties',
 ];
 const ALL_TABLES = [...LENDER_TABLES, 'sessions', 'business_members', 'businesses', 'users'];

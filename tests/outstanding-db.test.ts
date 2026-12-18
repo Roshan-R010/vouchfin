@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, one, all, transaction } from '../src/database.ts';
-import { uuid, now, today, shiftDate, createAccount, updateAccount, confirmChequeResult, addRedeposit, setInstallmentDecision, resetChequeResult, markChequeLate } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, updateAccount, confirmChequeResult, addRedeposit, markInstallmentPaid, resetChequeResult, markChequeLate } from '../src/service.prisma.ts';
 import { outstandingReport } from '../src/outstanding.ts';
 
 // Outstanding Amount against real rows: one loan of each type, with a Late cheque, a new date, a cancel and a reversal.
@@ -48,12 +48,11 @@ test('outstanding amount: my share of what is still owed, per type, from the dat
       const jointRow = (await rowOf(joint.id))!;
       assert.deepEqual([jointRow.key, jointRow.ownShare, jointRow.ownReceived, jointRow.ownOwed, jointRow.loanOwed], ['joint', 2000000, 666667, 1333333, 2000000]);
 
-      // Agent One: one Passed (₹10,000) and one Cancelled (₹10,000 no longer expected) → ₹30,000 owed
+      // Agent One: ₹50,000 lent, one installment Paid (₹10,000) → ₹40,000 owed
       const agentOneInst = await all('SELECT id FROM installments WHERE loan_id=? ORDER BY sequence_no', viaAgentOne.id);
-      await setInstallmentDecision(agentOneInst[0].id, 'PASSED', actor);
-      await setInstallmentDecision(agentOneInst[1].id, 'CANCELLED', actor);
+      await markInstallmentPaid(agentOneInst[0].id, actor);
       const agentOneRow = (await rowOf(viaAgentOne.id))!;
-      assert.deepEqual([agentOneRow.key, agentOneRow.loanDue, agentOneRow.ownReceived, agentOneRow.ownOwed, agentOneRow.untracked], [agentOne, 4000000, 1000000, 3000000, false]);
+      assert.deepEqual([agentOneRow.key, agentOneRow.loanDue, agentOneRow.ownReceived, agentOneRow.ownOwed, agentOneRow.untracked], [agentOne, 5000000, 1000000, 4000000, false]);
 
       // Agent Two pool: my part only, flagged as having no collections recorded
       const poolRow = (await rowOf(viaPool.id))!;

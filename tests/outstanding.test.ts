@@ -9,7 +9,7 @@ const L = 100_000_00; // ₹1L in paise
 const ids = { a: '11111111-1111-4111-8111-111111111111', b: '22222222-2222-4222-8222-222222222222' };
 const loan = (over: Partial<OutstandingLoan>): OutstandingLoan => ({
   id: 'l', reference: 'LNNOV1-1', type: 'SOLO_SELF_MANAGED', status: 'ACTIVE', agreement_date: '2026-11-01',
-  face_paise: 10 * L, collected_paise: 0, cancelled_paise: 0, receipt_count: 0, through_partner_id: null, borrower_name: 'AB Traders',
+  face_paise: 10 * L, collected_paise: 0, receipt_count: 0, through_partner_id: null, borrower_name: 'AB Traders',
   contributions: [{ id: 'c-own', party_id: 'owner', face_paise: 10 * L }], ...over,
 });
 
@@ -27,9 +27,9 @@ test('Joint: only my share of what the borrower owes', () => {
   assert.equal(odd.ownShare, odd.ownReceived + odd.ownOwed);
 });
 
-test('Through: cancelled installments are not owed; overpayment never goes negative', () => {
-  const through = loan({ type: 'EXTERNAL', through_partner_id: ids.a, cancelled_paise: 2 * L, collected_paise: 3 * L });
-  assert.equal(ownShareOf(through, 'owner')!.ownOwed, 5 * L);
+test('Through: my share of what is still owed; overpayment never goes negative', () => {
+  const through = loan({ type: 'EXTERNAL', through_partner_id: ids.a, collected_paise: 3 * L });
+  assert.equal(ownShareOf(through, 'owner')!.ownOwed, 7 * L);
   assert.equal(ownShareOf(loan({ collected_paise: 12 * L }), 'owner')!.ownOwed, 0);
   assert.equal(ownShareOf(loan({ contributions: [{ id: 'x', party_id: 'someone', face_paise: 10 * L }] }), 'owner'), null, 'not my loan');
 });

@@ -6,12 +6,11 @@ export type { PendingRow, PendingParty } from './domain/through-pending.ts';
 /**
  * Pending installments of Through loans for one Through partner, grouped by party.
  * Pending = the same rule as the amber "Pending" pill on the loan page: due before today,
- * not fully paid, not Cancelled. same loan statuses as Outstanding (Active, Defaulted, Stopped paying). Remaining amounts.
+ * not fully paid. same loan statuses as Outstanding (Active, Defaulted, Stopped paying). Remaining amounts.
  */
 export type PendingReport = { partnerId: string | null; partnerName: string; partners: { id: string; name: string }[]; asOf: string; parties: PendingParty[]; count: number; amount: number };
 
 const PAID = `COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0)`;
-const CANCELLED = `EXISTS(SELECT 1 FROM installment_decisions d WHERE d.installment_id=i.id AND d.decision='CANCELLED')`;
 
 /** `partnerId` missing or not a Through partner → the first Through partner by name; none at all → an empty report. */
 export async function throughPendingInstallments(partnerId?: string | null, asOf = today()): Promise<PendingReport> {
@@ -25,7 +24,7 @@ export async function throughPendingInstallments(partnerId?: string | null, asOf
       COALESCE(org.name,p.name,a.contact_name,'') party_name
     FROM installments i JOIN loans a ON a.id=i.loan_id
     LEFT JOIN parties p ON p.id=a.borrower_id LEFT JOIN parties org ON org.id=p.organization_id
-    WHERE a.type='EXTERNAL' AND a.through_partner_id=? AND a.status IN ('ACTIVE','DEFAULTED','STOPPED_PAYING') AND i.due_date<? AND NOT ${CANCELLED}
+    WHERE a.type='EXTERNAL' AND a.through_partner_id=? AND a.status IN ('ACTIVE','DEFAULTED','STOPPED_PAYING') AND i.due_date<?
   ) t WHERE amount_paise>0 ORDER BY LOWER(party_name),due_date,reference,sequence_no`, managerId, asOf);
   const parties = groupPending(rows.map((r: any) => ({ ...r, amount_paise: Number(r.amount_paise), paid_paise: Number(r.paid_paise), sequence_no: Number(r.sequence_no), installment_count: Number(r.installment_count) })));
   return {

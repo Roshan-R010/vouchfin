@@ -11,7 +11,6 @@ export async function outstandingReport(only?: string | null, from?: string | nu
   const loans = await all(`SELECT a.id,a.reference,a.type,a.status,a.agreement_date,a.face_paise,a.through_partner_id,m.name manager_name,COALESCE(b.organization_id,a.borrower_id) borrower_id,
       COALESCE(o.name,b.name) borrower_name,
       COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.loan_id=a.id),0) collected_paise,
-      COALESCE((SELECT SUM(i.amount_paise) FROM installments i JOIN installment_decisions d ON d.installment_id=i.id AND d.decision='CANCELLED' WHERE i.loan_id=a.id),0) cancelled_paise,
       (SELECT COUNT(*) FROM receipts r WHERE r.loan_id=a.id) receipt_count
     FROM loans a JOIN contributions own ON own.loan_id=a.id AND own.party_id=?
     LEFT JOIN parties b ON b.id=a.borrower_id LEFT JOIN parties o ON o.id=b.organization_id LEFT JOIN parties m ON m.id=a.through_partner_id

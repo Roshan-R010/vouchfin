@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, one, all, transaction } from '../src/database.ts';
-import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, confirmChequeResults, resetChequeResult, setInstallmentDecision, undoInstallmentPassed, savePartPayments, completeIfSettled, markChequeLate } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, confirmChequeResults, resetChequeResult, markInstallmentPaid, undoInstallmentPassed, savePartPayments, completeIfSettled, markChequeLate } from '../src/service.prisma.ts';
 
 // A loan completes by itself once nothing is left to collect, whichever way the last money came in; undo reopens it.
 test('loans complete when the last installment is paid, and reopen when that is undone', async () => {
@@ -44,26 +44,22 @@ test('loans complete when the last installment is paid, and reopen when that is 
       await markChequeLate(cc[0].id, actor);
       assert.equal(await status(c.id), 'ACTIVE', 'late: still owed');
 
-      // Through: Passed + Cancelled covers everything → Completed; undoing the Cancel reopens
+      // Through: every installment Paid → Completed
       const t = await createAccount({ type: 'EXTERNAL', managerId: agentOne, face: '2000', rate: '10', agreementDate: start, basis: 'FACE_SHARE', partners: [], schedule: { mode: 'COUNT', count: 2, firstDate: start, intervalDays: 7 } }, actor);
       const ti = await all('SELECT id FROM installments WHERE loan_id=? ORDER BY sequence_no', t.id);
-      await setInstallmentDecision(ti[0].id, 'PASSED', actor);
-      assert.equal(await status(t.id), 'ACTIVE');
-      await setInstallmentDecision(ti[1].id, 'CANCELLED', actor);
-      assert.equal(await status(t.id), 'COMPLETED', 'nothing left to collect');
-      await setInstallmentDecision(ti[1].id, 'OPEN', actor);
-      assert.equal(await status(t.id), 'ACTIVE', 'undoing the cancel reopens the loan');
+      await markInstallmentPaid(ti[0].id, actor);
+      assert.equal(await status(t.id), 'ACTIVE', 'half collected is still owed');
 
       // Through: Undo Passed reverses the payment (and its cash), the amount is owed again, a completed loan reopens
       const owed = async (id: string) => Number((await one('SELECT COALESCE(SUM(CASE WHEN reversal_of IS NULL THEN amount_paise ELSE -amount_paise END),0) n FROM receipts WHERE installment_id=?', id)).n);
-      await setInstallmentDecision(ti[1].id, 'PASSED', actor);
-      assert.equal(await status(t.id), 'COMPLETED', 'both passed');
+      await markInstallmentPaid(ti[1].id, actor);
+      assert.equal(await status(t.id), 'COMPLETED', 'both paid');
       await undoInstallmentPassed(ti[1].id, actor);
       assert.equal(await owed(ti[1].id), 0, 'payment reversed');
       assert.equal(await status(t.id), 'ACTIVE', 'undo Passed reopens the loan');
       await assert.rejects(undoInstallmentPassed(ti[1].id, actor), /Nothing was marked Passed/);
-      await setInstallmentDecision(ti[1].id, 'PASSED', actor);
-      assert.equal(await status(t.id), 'COMPLETED', 'can be passed again after the undo');
+      await markInstallmentPaid(ti[1].id, actor);
+      assert.equal(await status(t.id), 'COMPLETED', 'can be paid again after the undo');
       await assert.rejects(undoInstallmentPassed(ca[0].installment_id, actor), /Undo the cheque result/);
 
       // A loan set Defaulted by hand is never completed automatically

@@ -239,7 +239,7 @@ export async function pendingInstallmentsPdf(input: PendingPdfInput): Promise<Bu
   figure(1, 'Pending installments', [{ t: `${count}  ·  ${plural(input.parties.length, 'party').replace('partys', 'parties')}` }]);
   figure(2, 'Total still owed', [{ m: total }], PILL_INK);
   let y = boxTop - boxH - 26;
-  if (!input.parties.length) page.drawText('Nothing pending. Every installment due before this date is paid or cancelled.', { x: MARGIN, y: y - 20, size: 11, font: regular, color: SUB });
+  if (!input.parties.length) page.drawText('Nothing pending. Every installment due before this date is paid.', { x: MARGIN, y: y - 20, size: 11, font: regular, color: SUB });
 
   for (const party of input.parties) {
     const amount = party.rows.reduce((n, r) => n + r.amountPaise, 0);

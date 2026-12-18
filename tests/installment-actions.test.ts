@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/database.ts';
-import { uuid, now, today, shiftDate, createAccount, accountView, setInstallmentDate, setInstallmentDecision, setInstallmentReceivedDate, confirmChequeResult, confirmChequeResults, resetChequeResult } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, accountView, setInstallmentDate, markInstallmentPaid, setInstallmentReceivedDate, confirmChequeResult, confirmChequeResults, resetChequeResult } from '../src/service.prisma.ts';
 
 // Requires migration 20261118_installment_cancelled. Everything below rolls back.
 test('external installments: optional schedule, date change, cancel / undo / passed', async () => {
@@ -25,21 +25,17 @@ test('external installments: optional schedule, date change, cancel / undo / pas
       await setInstallmentDate(first.id, '2030-01-17', owner);
       assert.equal((await one('SELECT due_date FROM installments WHERE id=?', first.id)).due_date, '2030-01-17');
 
-      await setInstallmentDecision(first.id, 'CANCELLED', owner);
-      await assert.rejects(setInstallmentDecision(first.id, 'PASSED', owner), /cancelled/);
-      await setInstallmentDecision(first.id, 'OPEN', owner);
-      await setInstallmentDecision(first.id, 'PASSED', owner);
+      await markInstallmentPaid(first.id, owner);
       const paid = await one('SELECT SUM(amount_paise) total FROM receipts WHERE installment_id=?', first.id);
-      assert.equal(Number(paid.total), Number(first.amount_paise), 'passed records the remaining amount');
-      await assert.rejects(setInstallmentDecision(first.id, 'CANCELLED', owner), /Reverse it/);
-      await assert.rejects(setInstallmentDecision(first.id, 'PASSED', owner), /already paid/);
+      assert.equal(Number(paid.total), Number(first.amount_paise), 'paid records the remaining amount');
+      await assert.rejects(markInstallmentPaid(first.id, owner), /already paid/);
 
       // Passed takes the received date; it cannot be in the future or before the loan date
       const dated = await createAccount({ type: 'EXTERNAL', managerId: manager, face: '100000', rate: '10', agreementDate: shiftDate(day, -30), basis: 'FACE_SHARE', partners: [], schedule: { mode: 'COUNT', count: 2, firstDate: shiftDate(day, -20), intervalDays: 7 } }, owner);
       const [d1, d2] = await all('SELECT * FROM installments WHERE loan_id=? ORDER BY sequence_no', dated.id);
-      await assert.rejects(setInstallmentDecision(d1.id, 'PASSED', owner, shiftDate(day, 1)), /future/);
-      await assert.rejects(setInstallmentDecision(d1.id, 'PASSED', owner, shiftDate(day, -31)), /before the loan date/);
-      await setInstallmentDecision(d1.id, 'PASSED', owner, shiftDate(day, -18));
+      await assert.rejects(markInstallmentPaid(d1.id, owner, shiftDate(day, 1)), /future/);
+      await assert.rejects(markInstallmentPaid(d1.id, owner, shiftDate(day, -31)), /before the loan date/);
+      await markInstallmentPaid(d1.id, owner, shiftDate(day, -18));
       const receivedOn = async (instId: string) => (await accountView(dated.id)).installments.find((i: any) => i.id === instId).received_on;
       assert.equal(await receivedOn(d1.id), shiftDate(day, -18), 'the loan page shows the received date');
       // an already Passed installment can change its date: same amount, new date, nothing else changes
@@ -50,7 +46,7 @@ test('external installments: optional schedule, date change, cancel / undo / pas
       await assert.rejects(setInstallmentReceivedDate(d1.id, shiftDate(day, 2), owner), /future/);
       await assert.rejects(setInstallmentReceivedDate(d2.id, day, owner), /Nothing was marked Passed/);
       // changing the date of the last installment keeps the loan Completed
-      await setInstallmentDecision(d2.id, 'PASSED', owner);
+      await markInstallmentPaid(d2.id, owner);
       assert.equal((await one('SELECT status FROM loans WHERE id=?', dated.id)).status, 'COMPLETED');
       await setInstallmentReceivedDate(d2.id, shiftDate(day, -3), owner);
       assert.equal((await one('SELECT status FROM loans WHERE id=?', dated.id)).status, 'COMPLETED');
@@ -60,7 +56,7 @@ test('external installments: optional schedule, date change, cancel / undo / pas
       const soloInst = await one('SELECT id FROM installments WHERE loan_id=?', solo.id);
       await setInstallmentDate(soloInst.id, '2030-02-14', owner);
       assert.equal((await one('SELECT scheduled_date FROM cheques WHERE installment_id=?', soloInst.id)).scheduled_date, '2030-02-14', 'cheque date follows the installment');
-      await assert.rejects(setInstallmentDecision(soloInst.id, 'CANCELLED', owner), /cheque result/);
+      await assert.rejects(markInstallmentPaid(soloInst.id, owner), /cheque result/);
 
       // Solo / Joint: cheque Passed takes the received date too (single and several at once), and it can be changed later
       const own = await createAccount({ type: 'SOLO_SELF_MANAGED', arrangement: 'NONE', borrowerId: borrower, face: '300000', rate: '10', agreementDate: shiftDate(day, -40), basis: 'FACE_SHARE', partners: [], schedule: { mode: 'COUNT', count: 3, firstDate: shiftDate(day, -30), intervalDays: 7 } }, owner);

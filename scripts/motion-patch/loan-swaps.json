@@ -86,7 +86,7 @@
     "variants": [
       {
         "from": "    const refreshBulk=()=>{const c=chosen(),total=c.reduce((n,x)=>n+Number(x.dataset.amount),0);document.querySelector('#bulkSummary').textContent=c.length?`${c.length} selected · ${fmt(total)}`:'0 selected';document.querySelector('#bulkPassedBtn').disabled=!c.length;document.querySelector('#bulkLateBtn').disabled=!c.length;const all=document.querySelector('#bulkSelectAll');all.checked=c.length>0&&c.length===picks().length;};",
-        "to": "    // Bulk Passed / Late arm before they fire. The first press puts the count and the\n    // total on the button itself and waits; the second commits. A dialog would cover the\n    // very selection its number describes, and undoing a stack means one trip through the\n    // ⋯ menu per cheque — worth one deliberate second press. Any change to the selection\n    // disarms (refreshBulk), and so does clicking away (blur), so the number on the\n    // button is never stale.\n    const BULK_LABEL={PASSED:'✓ Passed',LATE:'Late'};\n    let armed='';\n    const bulkBtn=status=>document.querySelector(status==='PASSED'?'#bulkPassedBtn':'#bulkLateBtn');\n    const disarmBulk=()=>{if(!armed)return;const b=bulkBtn(armed),was=armed;armed='';if(b){b.textContent=BULK_LABEL[was];b.classList.remove('is-armed');}};\n    const refreshBulk=()=>{disarmBulk();const c=chosen(),total=c.reduce((n,x)=>n+Number(x.dataset.amount),0);document.querySelector('#bulkSummary').textContent=c.length?`${c.length} selected · ${fmt(total)}`:'0 selected';document.querySelector('#bulkPassedBtn').disabled=!c.length;document.querySelector('#bulkLateBtn').disabled=!c.length;const all=document.querySelector('#bulkSelectAll');all.checked=c.length>0&&c.length===picks().length;};"
+        "to": "    // Bulk Passed / Late arm before they fire. The first press puts the count and the\n    // total on the button itself and waits; the second commits. A dialog would cover the\n    // very selection its number describes, and undoing a stack means one trip through the\n    // ⋯ menu per cheque — worth one deliberate second press. Any change to the selection\n    // disarms (refreshBulk), and so does clicking away (blur), so the number on the\n    // button is never stale.\n    const BULK_LABEL={PASSED:'✓ Paid',LATE:'Late'};\n    let armed='';\n    const bulkBtn=status=>document.querySelector(status==='PASSED'?'#bulkPassedBtn':'#bulkLateBtn');\n    const disarmBulk=()=>{if(!armed)return;const b=bulkBtn(armed),was=armed;armed='';if(b){b.textContent=BULK_LABEL[was];b.classList.remove('is-armed');}};\n    const refreshBulk=()=>{disarmBulk();const c=chosen(),total=c.reduce((n,x)=>n+Number(x.dataset.amount),0);document.querySelector('#bulkSummary').textContent=c.length?`${c.length} selected · ${fmt(total)}`:'0 selected';document.querySelector('#bulkPassedBtn').disabled=!c.length;document.querySelector('#bulkLateBtn').disabled=!c.length;const all=document.querySelector('#bulkSelectAll');all.checked=c.length>0&&c.length===picks().length;};"
       }
     ],
     "detail": "arm helpers added; every selection change disarms"
@@ -101,5 +101,27 @@
       }
     ],
     "detail": "two-press bulk: the button carries the count and total, then becomes the dot"
+  },
+  {
+    "name": "app.js Paid label (row)",
+    "done": "data-status=\"PASSED\">✓ Paid</button>",
+    "variants": [
+      {
+        "from": "data-status=\"PASSED\">✓ Paid / Passed</button>",
+        "to": "data-status=\"PASSED\">✓ Paid</button>"
+      }
+    ],
+    "detail": "the result button says Paid, one word"
+  },
+  {
+    "name": "app.js Paid label (bulk)",
+    "done": "id=\"bulkPassedBtn\" disabled>✓ Paid</button>",
+    "variants": [
+      {
+        "from": "id=\"bulkPassedBtn\" disabled>✓ Passed</button>",
+        "to": "id=\"bulkPassedBtn\" disabled>✓ Paid</button>"
+      }
+    ],
+    "detail": "the bulk button says Paid too"
   }
 ]

@@ -12,7 +12,7 @@ const TITLES: Record<string, string> = {
   'receipt.recorded': 'Payment received', 'receipt.reversed': 'Payment reversed',
   'cheque.passed_confirmed': 'Cheque passed', 'cheque.late_marked': 'Cheque late', 'cheque.bounced_confirmed': 'Cheque late', 'cheque.result_undone': 'Cheque result undone',
   'cheque.redeposit_added': 'Late cheque given a new date', 'cheque.redeposit_removed': 'New date removed', 'cheque.redeposit_date_changed': 'New date moved',
-  'installment.date_changed': 'Installment date moved', 'installment.cancelled': 'Installment cancelled', 'installment.cancel_undone': 'Installment cancel undone',
+  'installment.date_changed': 'Installment date moved',
   'installment.part_payments_saved': 'Part payments updated',
   'document.created': 'Document uploaded', 'document.deleted': 'Document deleted',
   'bounce_reminder.collected': 'Bounced cheque marked collected', 'bounce_reminder.seen': 'Bounce reminder seen', 'distribution.recorded': 'Partner payout',

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/database.ts';
-import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, resetChequeResult, setInstallmentDate, setInstallmentDecision, markChequeLate, accountView, addRedeposit, savePartPayments, chequeList } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, confirmChequeResult, resetChequeResult, setInstallmentDate, markInstallmentPaid, markChequeLate, accountView, addRedeposit, savePartPayments, chequeList } from '../src/service.prisma.ts';
 
 // Rules the loan page shows must also hold in the server. Everything below rolls back.
 test('server enforces the loan-page rules for dates, Through decisions and Late cheques', async () => {
@@ -63,7 +63,7 @@ test('server enforces the loan-page rules for dates, Through decisions and Late 
         const through = await createAccount({ type: 'EXTERNAL', managerId: manager, face: '10000', rate: '10', agreementDate: day, basis: 'FACE_SHARE', partners: [], schedule: { mode: 'COUNT', count: 1, firstDate: day, intervalDays: 7 } }, actor);
         const inst = await one('SELECT id FROM installments WHERE loan_id=?', through.id);
         await run("UPDATE loans SET status='DEFAULTED' WHERE id=?", through.id);
-        await assert.rejects(setInstallmentDecision(inst.id, 'PASSED', actor), /not active/);
+        await assert.rejects(markInstallmentPaid(inst.id, actor), /not active/);
       }
 
       throw new Error('ROLLBACK_CHECK');

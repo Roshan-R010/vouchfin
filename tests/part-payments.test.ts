@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/database.ts';
-import { uuid, now, today, shiftDate, createAccount, accountView, recordReceipt, chequeList, savePartPayments, confirmChequeResult, resetChequeResult, setInstallmentDate, setInstallmentDecision, reverseReceipt, addRedeposit, markChequeLate } from '../src/service.prisma.ts';
+import { uuid, now, today, shiftDate, createAccount, accountView, recordReceipt, chequeList, savePartPayments, confirmChequeResult, resetChequeResult, setInstallmentDate, reverseReceipt, addRedeposit, markChequeLate } from '../src/service.prisma.ts';
 
 // Requires migration 20261201_cheque_set_aside. Everything below rolls back.
 // Reuses the real owner party when one exists (parties_single_owner).
@@ -97,11 +97,9 @@ test('part payments: set aside the cheque, edit, limits, leave part mode', async
       await confirmChequeResult(next.id, 'PASSED', actor);
       await assert.rejects(savePartPayments(inst2, [{ receivedDate: day, amount: '100' }], actor), /Undo the cheque result first/);
 
-      // Through loans: cancelled refused, open installment works without a cheque
+      // Through loans: an open installment takes part payments without a cheque
       const through = await createAccount({ type: 'EXTERNAL', arrangement: 'OWN_STAKE_EXTERNALLY_MANAGED', managerId: manager, face: '100000', rate: '10', agreementDate: day, basis: 'FACE_SHARE', partners: [], schedule: { mode: 'COUNT', count: 2, firstDate: day, intervalDays: 7 } }, actor);
       const [t1, t2] = await all('SELECT id FROM installments WHERE loan_id=? ORDER BY sequence_no', through.id);
-      await setInstallmentDecision(t1.id, 'CANCELLED', actor);
-      await assert.rejects(savePartPayments(t1.id, [{ receivedDate: day, amount: '100' }], actor), /cancelled/);
       saved = await savePartPayments(t2.id, [{ receivedDate: day, amount: '1000' }], actor);
       assert.equal(saved.paid_paise, 100000);
 

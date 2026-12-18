@@ -180,16 +180,6 @@ CREATE TABLE installments (
 );
 CREATE INDEX ON installments (business_id, due_date);
 
-CREATE TABLE installment_decisions (
-  installment_id uuid PRIMARY KEY,
-  business_id    uuid NOT NULL REFERENCES businesses(id),
-  decision       text NOT NULL CHECK (decision IN ('CANCELLED')),
-  decided_on     date NOT NULL,
-  user_id        uuid NOT NULL REFERENCES users(id),
-  updated_at     timestamptz NOT NULL DEFAULT now(),
-  FOREIGN KEY (business_id, installment_id) REFERENCES installments (business_id, id)
-);
-
 CREATE TABLE loan_documents (
   id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_id       uuid NOT NULL REFERENCES businesses(id),

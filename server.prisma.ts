@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile, stat } from 'node:fs/promises';
 import { randomBytes, createHash } from 'node:crypto';
 import { one, all, run, transaction, withBusiness, withoutBusiness, currentBusinessId } from './src/database.ts';
-import { uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, listThroughPartners, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, completeIfSettled, reverseReceipt, savePartPayments, businessDashboard, personalDashboard, chequeList, confirmChequeResult, confirmChequeResults, markChequeLate, closeLoan, resetChequeResult, addRedeposit, removeRedeposit, setInstallmentDate, setInstallmentDecision, undoInstallmentPassed, setInstallmentReceivedDate, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployee } from './src/service.prisma.ts';
+import { uuid, now, today, fail, date, str, optional, money, num, audit, idempotent, scheduleInput, createAccount, listThroughPartners, updateAccount, deleteAccount, deleteParty, accountView, recordReceipt, completeIfSettled, reverseReceipt, savePartPayments, businessDashboard, personalDashboard, chequeList, confirmChequeResult, confirmChequeResults, markChequeLate, closeLoan, resetChequeResult, addRedeposit, removeRedeposit, setInstallmentDate, markInstallmentPaid, undoInstallmentPassed, setInstallmentReceivedDate, collectionsForecast, collectionsDetail, listDocuments, createDocumentRecord, getDocumentOrFail, deleteDocumentRecord, listContacts, saveContacts, borrowerProfile, completeGoogleLogin, listEmployees, inviteEmployee, updateEmployee } from './src/service.prisma.ts';
 import { verifyGoogleIdToken } from './src/auth/google.ts';
 import { requiredPermission, isAuthorized } from './src/auth/permissions.ts';
 import { membershipsFor, startSession } from './src/service.prisma.ts';
@@ -380,8 +380,8 @@ async function apiRoutes(req:IncomingMessage,res:ServerResponse,url:URL,path:str
   }
   const installmentDate=path.match(/^\/api\/installments\/([a-f0-9-]+)\/date$/);
   if(req.method==='POST'&&installmentDate){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await setInstallmentDate(installmentDate[1],data.dueDate,actor);invalidateCache();return result;}));}
-  const installmentDecision=path.match(/^\/api\/installments\/([a-f0-9-]+)\/decision$/);
-  if(req.method==='POST'&&installmentDecision){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await setInstallmentDecision(installmentDecision[1],data.decision,actor,data.receivedDate);invalidateCache();return result;}));}
+  const installmentPaid=path.match(/^\/api\/installments\/([a-f0-9-]+)\/paid$/);
+  if(req.method==='POST'&&installmentPaid){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await markInstallmentPaid(installmentPaid[1],actor,data.receivedDate);invalidateCache();return result;}));}
   const receivedDateRoute=path.match(/^\/api\/installments\/([a-f0-9-]+)\/received-date$/);
   if(req.method==='POST'&&receivedDateRoute){const data=await readBody(req);return respond(res,200,await idempotent(req.headers['idempotency-key'] as string,actor,async()=>{const result=await setInstallmentReceivedDate(receivedDateRoute[1],data.receivedDate,actor);invalidateCache();return result;}));}
   const undoPassedRoute=path.match(/^\/api\/installments\/([a-f0-9-]+)\/undo-passed$/);

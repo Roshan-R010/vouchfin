@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { db, run, transaction, one, all } from '../src/database.ts';
-import { uuid, now, today, createAccount, setInstallmentDecision, savePartPayments } from '../src/service.prisma.ts';
+import { uuid, now, today, createAccount, markInstallmentPaid, savePartPayments } from '../src/service.prisma.ts';
 import { expectedCollections } from '../src/expected-collections.ts';
 
 // Everything below rolls back. Uses far-future dates and filters by the loans it creates.
@@ -23,8 +23,7 @@ test('expected collections: own cheques, then one section per Through partner, w
       const viaTrue = await createAccount({ type: 'EXTERNAL', arrangement: 'MANAGED_POOL', managerId: agentTwo, face: '400000', rate: '10', agreementDate: '2031-03-01', basis: 'FACE_SHARE', partners: [], schedule }, actor);
 
       const agentOneInst = await all('SELECT * FROM installments WHERE loan_id=? ORDER BY sequence_no', viaAgentOne.id);
-      await setInstallmentDecision(agentOneInst[0].id, 'CANCELLED', actor);  // cancelled: not expected
-      await setInstallmentDecision(agentOneInst[1].id, 'PASSED', actor);     // fully paid: not expected
+      await markInstallmentPaid(agentOneInst[1].id, actor);     // fully paid: not expected
       await run("INSERT INTO receipts (id,loan_id,installment_id,source,method,amount_paise,received_date,created_at) VALUES (?,?,?,'BORROWER','CASH',?,?,?)",
         uuid(), viaAgentOne.id, agentOneInst[2].id, 1000000, first, now());     // partly paid: remaining only
 

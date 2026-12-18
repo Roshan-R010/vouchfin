@@ -26,14 +26,14 @@ export function parseMonthRange(from: string | null | undefined, to: string | nu
 
 export type OutstandingLoan = {
   id: string; reference: string; type: string; status: string; agreement_date: string;
-  face_paise: number | bigint; collected_paise: number | bigint; cancelled_paise: number | bigint; receipt_count: number | bigint;
+  face_paise: number | bigint; collected_paise: number | bigint; receipt_count: number | bigint;
   through_partner_id: string | null; manager_name?: string | null; borrower_id?: string | null; borrower_name?: string | null;
   contributions: { id: string; party_id: string; face_paise: number | bigint }[];
 };
 export type OwnShare = { loanDue: number; loanOwed: number; ownShare: number; ownReceived: number; ownOwed: number };
 
 /**
- * Your piece of one loan. Due = loan amount − cancelled installments; it and the money received are split
+ * Your piece of one loan. Due is the loan amount; it and the money received are split
  * by loan share (largest remainder, as everywhere else), so share = received + owed to the paisa.
  */
 export function ownShareOf(loan: OutstandingLoan, ownerPartyId: string): OwnShare | null {
@@ -41,7 +41,7 @@ export function ownShareOf(loan: OutstandingLoan, ownerPartyId: string): OwnShar
   if (!own) return null;
   const weights = loan.contributions.map(c => ({ id: c.id, weight: BigInt(c.face_paise) }));
   const big = (v: number | bigint) => BigInt(v);
-  const due = big(loan.face_paise) - big(loan.cancelled_paise);
+  const due = big(loan.face_paise);
   const dueSafe = due > 0n ? due : 0n;
   const collected = big(loan.collected_paise) > 0n ? big(loan.collected_paise) : 0n;
   const received = collected < dueSafe ? collected : dueSafe;

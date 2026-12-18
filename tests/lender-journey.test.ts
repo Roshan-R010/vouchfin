@@ -8,7 +8,7 @@ import { withBusiness, one, all } from '../src/database.ts';
 import {
   today, createAccount, accountView, updateAccount, recordReceipt,
   confirmChequeResult, markChequeLate, addRedeposit, resetChequeResult, savePartPayments,
-  setInstallmentDecision, undoInstallmentPassed, setInstallmentDate, setInstallmentReceivedDate,
+  markInstallmentPaid, undoInstallmentPassed, setInstallmentDate, setInstallmentReceivedDate,
   closeLoan, businessDashboard, collectionsForecast, collectionsDetail, chequeList,
   personalDashboard, listThroughPartners, saveContacts, listContacts, borrowerProfile,
   listEmployees, inviteEmployee,
@@ -228,17 +228,13 @@ test('a Through loan has no cheques and is settled installment by installment', 
     assert.equal(await one('SELECT count(*) n FROM cheques WHERE loan_id=?', throughId).then(r => Number(r.n)), 0,
       'Through loans never get cheques');
 
-    await setInstallmentDecision(view.installments[0].id, 'PASSED', lender.userId, today());
+    await markInstallmentPaid(view.installments[0].id, lender.userId, today());
     let after = await accountView(throughId);
     assert.equal(Number(after.collected_paise), Number(view.installments[0].amount_paise));
 
     await undoInstallmentPassed(view.installments[0].id, lender.userId);
     after = await accountView(throughId);
     assert.equal(Number(after.collected_paise), 0, 'and Passed can be undone');
-
-    await setInstallmentDecision(view.installments[1].id, 'CANCELLED', lender.userId);
-    after = await accountView(throughId);
-    assert.equal(after.installments[1].decision, 'CANCELLED', 'a cancelled installment expects no money');
   });
 
   await asLender(async () => {

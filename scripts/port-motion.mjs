@@ -1,6 +1,14 @@
 #!/usr/bin/env node
 // Port the Vouch motion system into a sibling codebase (priyamfin).
 //
+// SCOPE: the motion system and the button labels only — the dot, the row exit, the loan
+// page's floating date forms, the two-press bulk bar, and "Paid" on the result buttons.
+// It does NOT carry the removal of the Through "Cancel" feature: that one spans the
+// schema, a migration, the service layer and a dozen tests, which is a patch series, not a
+// text swap. The two trees share ancestry — cherry-pick that commit over there instead.
+// Because of that, the swaps below still post Through Paid to /installments/:id/decision,
+// which is the route the target still serves.
+//
 //   node scripts/port-motion.mjs "C:\\Users\\arunr\\Downloads\\finfam\\finance"
 //   node scripts/port-motion.mjs "...\\finance" --apply
 //

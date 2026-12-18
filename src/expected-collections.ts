@@ -4,7 +4,6 @@ import { parseCollectionSections, filterCollectionSections } from './domain/coll
 
 const PAID = `COALESCE((SELECT SUM(CASE WHEN r.reversal_of IS NULL THEN r.amount_paise ELSE -r.amount_paise END) FROM receipts r WHERE r.installment_id=i.id),0)`;
 const PART_PAID = `EXISTS(SELECT 1 FROM receipts r WHERE r.installment_id=i.id AND r.method='PART' AND r.reversal_of IS NULL AND NOT EXISTS(SELECT 1 FROM receipts x WHERE x.reversal_of=r.id))`;
-const CANCELLED = `EXISTS(SELECT 1 FROM installment_decisions d WHERE d.installment_id=i.id AND d.decision='CANCELLED')`;
 const BORROWER = `CASE WHEN p.kind='PERSON' THEN p.name ELSE '' END AS borrower_person_name,
       CASE WHEN p.kind='ORGANIZATION' THEN p.name ELSE org.name END AS organization_name,
       COALESCE(org.name,p.name) borrower_name,
@@ -41,12 +40,12 @@ export async function expectedCollections(from?: string, to?: string, only?: str
     WHERE a.type IN ('SOLO_SELF_MANAGED','JOINT_SELF_MANAGED') AND a.status='ACTIVE' AND c.scheduled_date>=? AND c.scheduled_date<=?
   ) t WHERE status IN ('PENDING','SET_ASIDE') AND paid_paise<installment_amount ORDER BY due_date,borrower_name,sequence_no`, start, end);
 
-  // Through loans have no cheques: an installment is expected until it is fully paid or marked Cancelled
+  // Through loans have no cheques: an installment is expected until it is fully paid
   const through = await all(`SELECT * FROM (
     SELECT i.due_date,i.amount_paise-${PAID} amount_paise,CASE WHEN ${PART_PAID} THEN ${PAID} END part_paid_paise,a.through_partner_id,${BORROWER}
     FROM installments i JOIN loans a ON a.id=i.loan_id
     LEFT JOIN parties p ON p.id=a.borrower_id LEFT JOIN parties org ON org.id=p.organization_id
-    WHERE a.type='EXTERNAL' AND a.status='ACTIVE' AND i.due_date>=? AND i.due_date<=? AND NOT ${CANCELLED}
+    WHERE a.type='EXTERNAL' AND a.status='ACTIVE' AND i.due_date>=? AND i.due_date<=?
   ) t WHERE amount_paise>0 ORDER BY due_date,borrower_name,sequence_no`, start, end);
 
   // one section per Through partner, by name (id breaks ties); partners with no Through loans are left out
@@ -60,7 +59,7 @@ export async function expectedCollections(from?: string, to?: string, only?: str
     SELECT i.due_date,i.amount_paise-${PAID} amount_paise,${PAID} part_paid_paise,a.type,a.through_partner_id,${BORROWER}
     FROM installments i JOIN loans a ON a.id=i.loan_id
     LEFT JOIN parties p ON p.id=a.borrower_id LEFT JOIN parties org ON org.id=p.organization_id
-    WHERE a.status='ACTIVE' AND i.due_date<? AND ${PART_PAID} AND NOT ${CANCELLED}
+    WHERE a.status='ACTIVE' AND i.due_date<? AND ${PART_PAID}
   ) t WHERE amount_paise>0 ORDER BY due_date,borrower_name,sequence_no`, start);
   const sectionOf = (row: any): string | null => row.type !== 'EXTERNAL' ? 'self' : row.through_partner_id || null;
   const leftoverRows = leftover.map(row => ({ ...row, section: sectionOf(row) })).filter(row => row.section) as LeftoverRow[];

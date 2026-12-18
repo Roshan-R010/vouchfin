@@ -17,7 +17,6 @@ async function main() {
 
   // 2. Clean existing accounts and children
   console.log('Cleaning existing accounts, cheques, receipts...');
-  await run('DELETE FROM installment_decisions');
   await run('DELETE FROM cheques');
   await run('DELETE FROM receipts');
   await run('DELETE FROM distributions');
